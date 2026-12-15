@@ -2,6 +2,7 @@
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
 import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDate, fmtInt, ago, I, LOGO, countUp } from '../ui.js';
+import { fitScreen } from '../screen.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { crashAlarm } from './record.js';
@@ -164,7 +165,10 @@ export async function viewSettings(app) {
     <h3>Account</h3>
     <div class="stack"><button class="btn danger" id="out">Esci</button></div>
     <p class="small muted" style="margin-top:24px">Piega · mappe © OpenStreetMap, © CARTO.</p>
+    <details class="small muted"><summary>Info schermo</summary><p id="scrInfo" style="margin:6px 0 0"></p></details>
   </div>${nav('home')}`;
+  const scr = fitScreen();
+  $('#scrInfo').textContent = `${scr.standalone ? 'App dalla Home' : 'Nel browser'} · ${scr.ios ? 'iOS' : 'non iOS'} · ${scr.land ? 'orizzontale' : 'verticale'} · schermo ${scr.screenH} px, pagina ${scr.pageH} px · margini alto ${scr.envT} / basso ${scr.envB} px · correzione ${scr.gap} px`;
   $('#saveDn').onclick = async () => { const v = $('#dn').value.trim(); if (!v) return; await api.updateProfile(v.slice(0, 40)); toast('Nome salvato'); };
   $('#pw').onclick = async () => {
     const p = await promptBox('Nuova password (almeno 6 caratteri)', { type: 'password' });

@@ -6,8 +6,8 @@
 const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:8080/';
 const SS = process.env.SHOTS || null;
-const SAFE = process.env.SAFE ? `:root{--safe-t:47px!important;--safe-b:34px!important}
-@media (orientation: landscape){:root{--safe-t:0px!important;--safe-b:21px!important;--safe-l:47px!important;--safe-r:47px!important}}` : null;
+const SAFE = process.env.SAFE ? `:root{--env-t:47px!important;--env-b:34px!important}
+@media (orientation: landscape){:root{--env-t:0px!important;--env-b:21px!important;--env-l:47px!important;--env-r:47px!important}}` : null;
 const stamp = Date.now().toString(36);
 const user = 'zz_e2e_' + stamp, user2 = 'zz_e2f_' + stamp;
 let fails = 0;

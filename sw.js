@@ -1,9 +1,9 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v3';
+const CACHE = 'piega-v4';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js',
-  'js/app.js', 'js/api.js', 'js/config.js', 'js/idb.js', 'js/track.js', 'js/recorder.js', 'js/ui.js', 'js/charts.js', 'js/map.js',
+  'js/app.js', 'js/api.js', 'js/config.js', 'js/idb.js', 'js/track.js', 'js/recorder.js', 'js/ui.js', 'js/charts.js', 'js/map.js', 'js/screen.js',
   'js/views/record.js', 'js/views/rides.js', 'js/views/groups.js', 'js/views/misc.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];

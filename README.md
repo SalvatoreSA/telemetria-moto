@@ -18,7 +18,8 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   (Android e iPhone usano convenzioni opposte).
 - **Cruscotto**: velocità, piega con massimi destro/sinistro, cerchio G, distanza. Schermo sempre acceso
   (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
-  e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barra rispettate).
+  e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; il
+  margine in basso si misura sul telefono, perché alcune versioni di iOS lo contano due volte).
   Nelle uscite di gruppo c'è la scheda **Gruppo**: mappa e lista dei compagni con distanza, direzione
   rispetto alla tua, velocità e da quanto non si aggiornano; un allarme caduta compare in alto con
   «Vedi sulla mappa» e «Portami lì».

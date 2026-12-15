@@ -6,8 +6,12 @@
   --left: #4fb4ff; --right: #ff5a1f; --g: #b7f34a; --ok: #6fe0a0; --bad: #ff6b6b; --warn: #ffc24a;
   --display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
   --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
-  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
+  /* margini segnalati dal telefono; --gap-b (js/screen.js) toglie la parte del margine basso che
+     su alcuni iPhone a tutto schermo è già fuori dalla pagina */
+  --env-t: env(safe-area-inset-top, 0px); --env-b: env(safe-area-inset-bottom, 0px);
+  --env-l: env(safe-area-inset-left, 0px); --env-r: env(safe-area-inset-right, 0px);
+  --safe-t: var(--env-t); --safe-b: max(0px, calc(var(--env-b) - var(--gap-b, 0px)));
+  --safe-l: var(--env-l); --safe-r: var(--env-r);
   --ease: cubic-bezier(.2, .8, .2, 1);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -38,7 +42,7 @@ p { margin: 8px 0; }
 .brand { display: flex; align-items: center; gap: 10px; flex: 1; }
 .brand svg { width: 34px; height: 34px; }
 .brand b { font: 800 30px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
-.nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: rgba(10,10,12,.94); backdrop-filter: blur(10px); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px calc(4px + var(--safe-r)) calc(6px + var(--safe-b)) calc(4px + var(--safe-l)); }
+.nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: rgba(10,10,12,.94); backdrop-filter: blur(10px); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px calc(4px + var(--safe-r)) max(6px, var(--safe-b)) calc(4px + var(--safe-l)); }
 .nav a { display: flex; flex-direction: column; align-items: center; gap: 2px; text-decoration: none; color: var(--muted); font-size: 11px; font-weight: 600; padding: 4px 0; position: relative; }
 .nav a svg { width: 24px; height: 24px; }
 .nav a.on { color: var(--text); }
@@ -46,7 +50,7 @@ p { margin: 8px 0; }
 .nav a::after { content: ""; position: absolute; top: -6px; left: 50%; width: 28px; height: 3px; margin-left: -14px; border-radius: 0 0 3px 3px; background: var(--accent); transform: scaleX(0); transition: transform .25s var(--ease); }
 .nav a.on::after { transform: scaleX(1); }
 @media (orientation: landscape) and (max-height: 500px) {
-  .nav { padding-top: 3px; padding-bottom: calc(3px + var(--safe-b)); }
+  .nav { padding-top: 3px; padding-bottom: max(3px, var(--safe-b)); }
   .nav a { flex-direction: row; justify-content: center; gap: 6px; font-size: 12px; }
   .nav a svg { width: 20px; height: 20px; }
   .nav .badge { position: static; margin-left: -2px; }
