@@ -14,12 +14,14 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   Il supporto storto si corregge da solo sui rettilinei; la deriva del giroscopio si stima da fermi e
   si corregge anche in curva; su strade sconnesse il filtro si fida meno dell'accelerometro; a fine
   giro la piega viene ricalcolata avanti e indietro nel tempo per togliere ritardi e deriva residua.
+  Se il supporto è di lato e il telefono è girato verso il pilota, l'«avanti» della moto si ricava
+  da solo confrontando accelerazioni e frenate in rettilineo con il GPS (e resta salvato).
   Destra/sinistra e accelera/frena vengono imparati da soli confrontando i sensori con il GPS
   (Android e iPhone usano convenzioni opposte).
 - **Cruscotto**: velocità, piega con massimi destro/sinistro, cerchio G, distanza. Schermo sempre acceso
   (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
-  e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; il
-  margine in basso si misura sul telefono, perché alcune versioni di iOS lo contano due volte).
+  e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; aperta
+  dalla Home la barra in basso arriva al bordo con le icone appena sopra la barretta, solo CSS).
   Durante il giro l'orientamento resta quello della partenza: in piega forte il sistema crede che il
   telefono sia stato girato; dove si può (Android) l'orientamento si blocca, altrimenti (iPhone) il
   cruscotto viene ruotato al contrario dello schermo.

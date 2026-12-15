@@ -6,14 +6,21 @@
   --left: #4fb4ff; --right: #ff5a1f; --g: #b7f34a; --ok: #6fe0a0; --bad: #ff6b6b; --warn: #ffc24a;
   --display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
   --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  /* margini segnalati dal telefono; --gap-b (js/screen.js) toglie la parte del margine basso che
-     su alcuni iPhone a tutto schermo è già fuori dalla pagina */
+  /* margini sicuri dichiarati dal sistema (tacca, barretta Home, bordi in orizzontale) */
   --env-t: env(safe-area-inset-top, 0px); --env-b: env(safe-area-inset-bottom, 0px);
   --env-l: env(safe-area-inset-left, 0px); --env-r: env(safe-area-inset-right, 0px);
-  --safe-t: var(--env-t); --safe-b: max(0px, calc(var(--env-b) - var(--gap-b, 0px)));
+  --safe-t: var(--env-t); --safe-b: var(--env-b);
+  /* spazio sotto le icone della barra in basso. Nel browser tutto il margine della barretta Home;
+     nell'app aperta dalla Home la barra arriva fino al bordo dello schermo e le icone stanno appena
+     sopra la barretta (che è sottile e sta in fondo al margine), come nelle barre native: niente
+     spazio vuoto che sembra riservato alla barra del browser. Solo CSS: stesso risultato su
+     qualunque telefono e versione. */
+  --nav-b: max(6px, var(--env-b));
   --safe-l: var(--env-l); --safe-r: var(--env-r);
   --ease: cubic-bezier(.2, .8, .2, 1);
 }
+@media (display-mode: standalone), (display-mode: fullscreen) { :root { --nav-b: max(8px, calc(var(--env-b) - 20px)); } }
+html.standalone { --nav-b: max(8px, calc(var(--env-b) - 20px)); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 /* l'attributo hidden deve vincere sulle classi che impostano display (.btn, .pill…) */
 [hidden] { display: none !important; }
@@ -36,13 +43,16 @@ p { margin: 8px 0; }
 
 /* layout */
 #app { min-height: 100%; }
-.page { max-width: 720px; margin: 0 auto; padding: calc(12px + var(--safe-t)) calc(16px + var(--safe-r)) calc(96px + var(--safe-b)) calc(16px + var(--safe-l)); }
+.page { max-width: 720px; margin: 0 auto; padding: calc(12px + var(--safe-t)) calc(16px + var(--safe-r)) calc(90px + var(--nav-b)) calc(16px + var(--safe-l)); }
 .top { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-bottom: 8px; }
 .top h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brand { display: flex; align-items: center; gap: 10px; flex: 1; }
 .brand svg { width: 34px; height: 34px; }
 .brand b { font: 800 30px/1 var(--display); text-transform: uppercase; letter-spacing: .02em; }
-.nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: rgba(10,10,12,.94); backdrop-filter: blur(10px); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px calc(4px + var(--safe-r)) max(6px, var(--safe-b)) calc(4px + var(--safe-l)); }
+.nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: rgba(10,10,12,.94); backdrop-filter: blur(10px); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px calc(4px + var(--safe-r)) var(--nav-b) calc(4px + var(--safe-l)); }
+/* lo sfondo della barra continua oltre il bordo: se la pagina viene tirata o il sistema la disegna
+   un po' più corta, sotto non resta mai una striscia vuota */
+.nav::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: rgb(10,10,12); }
 .nav a { display: flex; flex-direction: column; align-items: center; gap: 2px; text-decoration: none; color: var(--muted); font-size: 11px; font-weight: 600; padding: 4px 0; position: relative; }
 .nav a svg { width: 24px; height: 24px; }
 .nav a.on { color: var(--text); }
@@ -50,11 +60,11 @@ p { margin: 8px 0; }
 .nav a::after { content: ""; position: absolute; top: -6px; left: 50%; width: 28px; height: 3px; margin-left: -14px; border-radius: 0 0 3px 3px; background: var(--accent); transform: scaleX(0); transition: transform .25s var(--ease); }
 .nav a.on::after { transform: scaleX(1); }
 @media (orientation: landscape) and (max-height: 500px) {
-  .nav { padding-top: 3px; padding-bottom: max(3px, var(--safe-b)); }
+  .nav { padding-top: 3px; padding-bottom: max(3px, calc(var(--nav-b) - 3px)); }
   .nav a { flex-direction: row; justify-content: center; gap: 6px; font-size: 12px; }
   .nav a svg { width: 20px; height: 20px; }
   .nav .badge { position: static; margin-left: -2px; }
-  .page { padding-bottom: calc(70px + var(--safe-b)); }
+  .page { padding-bottom: calc(64px + var(--nav-b)); }
 }
 .badge { position: absolute; top: 0; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 
@@ -224,7 +234,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .sheet { position: fixed; inset: 0; z-index: 150; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
 .sheet > div { width: 100%; max-width: 720px; max-height: calc(88vh - var(--safe-t)); overflow: auto; overscroll-behavior: contain; background: var(--surface); border-radius: 20px 20px 0 0; padding: 18px calc(16px + var(--safe-r)) calc(20px + var(--safe-b)) calc(16px + var(--safe-l)); border-top: 1px solid var(--line); }
 .sheet > div::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: -8px auto 12px; }
-.toast { position: fixed; left: 50%; bottom: calc(86px + var(--safe-b)); transform: translateX(-50%); z-index: 300; background: var(--text); color: var(--ink); padding: 10px 16px; border-radius: 12px; font-weight: 650; max-width: calc(100vw - 32px); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.toast { position: fixed; left: 50%; bottom: calc(80px + var(--nav-b)); transform: translateX(-50%); z-index: 300; background: var(--text); color: var(--ink); padding: 10px 16px; border-radius: 12px; font-weight: 650; max-width: calc(100vw - 32px); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
 .banner { padding: 12px 14px; border-radius: 12px; background: rgba(255,194,74,.12); border: 1px solid rgba(255,194,74,.35); color: #ffe2a3; font-size: 14px; }
 .banner.info { background: var(--surface); border-color: var(--line); color: var(--text); }
 .progress { height: 8px; border-radius: 4px; background: var(--raised); overflow: hidden; }

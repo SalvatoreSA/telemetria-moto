@@ -76,7 +76,9 @@ export function calibrationFrom(mean, previous) {
   const fwd = unit(f), lat = unit(cross(up, fwd));
   // i versi imparati valgono finché il telefono è montato allo stesso modo
   const same = previous && previous.up && previous.fwd && dot(previous.up, up) > 0.8 && dot(previous.fwd, fwd) > 0.8;
-  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null };
+  let fwdAdj = null;
+  if (same && previous.fwdAdj) { const fa = sub(previous.fwdAdj, scale(up, dot(previous.fwdAdj, up))); if (norm(fa) > 0.5) fwdAdj = unit(fa); }
+  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj };
 }
 
 // Calibrazione: moto dritta e ferma per qualche secondo. Le vibrazioni del motore acceso
@@ -202,7 +204,7 @@ export class Recorder {
     this.v = 0; this.heading = null; this.pos = null; this.alt = null; this.corr = null;
     this.lean = 0; this.leanK = 0; this.gLat = 0; this.gLong = 0; this.along = 0;
     this.omega = 0; this.roll = 0; this.lastMotion = 0;
-    this.prevLeanK = 0; this.prevLeanKt = 0; this._yawSign = undefined;
+    this.prevLeanK = 0; this.prevLeanKt = 0; this._yawSign = undefined; this._rollSum = 0; this._rollT = 0;
     this.lastCourse = null;
     this._omegaAvg = 0; this._omegaN = 0; this._alongAvg = 0; this._alongN = 0;
     this.accMag = 1; this.tiltDeg = 0; this.sideTilt = 0;
@@ -214,6 +216,13 @@ export class Recorder {
     // laterale imparato sui rettilinei, deriva residua del rollio
     this.fU = this.cal ? this.cal.g0 : G; this.fR = 0; this.offRaw = 0; this.leanAbs = 0;
     this.mountOff = this.cal?.mountOff || 0; this.straightS = 0; this.rollBias = 0;
+    // "avanti" della moto negli assi del telefono. In calibrazione si prende il retro del telefono;
+    // se il supporto è di lato e il telefono è girato verso il pilota, l'avanti vero è un altro e
+    // frenate e accelerazioni finirebbero in parte nel laterale (piega sbagliata in staccata).
+    // Si corregge confrontando in rettilineo l'accelerazione sentita con quella del GPS.
+    this.fwd = this.cal ? this.cal.fwdAdj || this.cal.fwd : null;
+    this.lat = this.cal ? unit(cross(this.cal.up, this.fwd)) : null;
+    this.alS = [0, 0, 0]; this.alW = 0; this.alN = this.cal?.fwdAdj ? 8 : 0; this._linSum = [0, 0, 0]; this._linN = 0;
     this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, sw: 0, st: 0 };
   }
 
@@ -270,6 +279,7 @@ export class Recorder {
     };
     // errore di montaggio: si tiene quando è stato misurato su abbastanza rettilineo
     if (this.straightS > 20) this.cal.mountOff = Math.round(this.mountOff * 10) / 10;
+    if (this.alN >= 8 && this.fwd) this.cal.fwdAdj = this.fwd.map(x => Math.round(x * 1e4) / 1e4);
     try { saveCalibration(this.cal); } catch {}
   }
 
@@ -323,10 +333,25 @@ export class Recorder {
         }
         const dv = (gpsSpeed - this.lastGpsSpeed) / dt;
         if (Math.abs(dv) > 0.8 && gpsSpeed > 3 && this._alongN) this.sLong.add(dv, this._alongAvg / this._alongN);
+        // allineamento dell'avanti: solo in rettilineo (moto dritta) e con un'accelerazione vera
+        if (this.cal && Math.abs(dv) > 0.8 && gpsSpeed > 5 && this._linN > 5 && this._omegaN && Math.abs(this._omegaAvg / this._omegaN) < 3 * RAD && this.sideTilt < 30) {
+          const up = this.cal.up, la = scale(this._linSum, 1 / this._linN);
+          this.alS = add(this.alS, scale(sub(la, scale(up, dot(la, up))), dv));
+          this.alW += dv * dv; this.alN++;
+          if (this.alN >= 8 && this.alW > 30 && norm(this.alS) > 0) {
+            // il verso dell'accelerometro cambia tra telefoni: si sceglie quello vicino al retro del telefono
+            let c = unit(this.alS); if (dot(c, this.cal.fwd) < 0) c = scale(c, -1);
+            if (dot(c, this.cal.fwd) > Math.cos(50 * RAD)) {
+              const f = add(this.fwd, scale(sub(c, this.fwd), 0.3));
+              this.fwd = unit(sub(f, scale(up, dot(f, up))));
+              this.lat = unit(cross(up, this.fwd));
+            }
+          }
+        }
         this.gpsAcc = clamp(dv, -15, 15);
       } else this.gpsAcc = 0;
     }
-    this._omegaAvg = 0; this._omegaN = 0; this._alongAvg = 0; this._alongN = 0;
+    this._omegaAvg = 0; this._omegaN = 0; this._alongAvg = 0; this._alongN = 0; this._linSum = [0, 0, 0]; this._linN = 0;
     // fusione velocità: il GPS corregge l'integrazione dell'accelerometro (che parte solo
     // quando se ne conosce il verso: prima conta il GPS e basta)
     const sensors = this.lastMotion && now - this.lastMotion < 1000;
@@ -369,12 +394,13 @@ export class Recorder {
     // inclinazione rispetto alla moto dritta: totale (caduta) e laterale (moto sdraiata)
     const tilt = Math.acos(clamp(dot(unit(a), cal.up), -1, 1)) / RAD;
     this.tiltDeg += (tilt - this.tiltDeg) * lp(dt, 0.2);
-    const side = Math.abs(Math.atan2(dot(a, cal.lat), dot(a, cal.up))) / RAD;
+    const side = Math.abs(Math.atan2(dot(a, this.lat), dot(a, cal.up))) / RAD;
     this.sideTilt += (side - this.sideTilt) * lp(dt, 0.2);
     // accelerazione lineare lungo l'asse di marcia
     const lin = (e.acceleration && e.acceleration.x != null) ? [e.acceleration.x, e.acceleration.y, e.acceleration.z]
       : sub(a, scale(cal.up, cal.g0));
-    const along = clamp(dot(lin, cal.fwd), -15, 15);
+    const along = clamp(dot(lin, this.fwd), -15, 15);
+    this._linSum = add(this._linSum, lin); this._linN++;
     this.along += (along - this.along) * lp(dt, 0.1);
     this._alongAvg += this.along; this._alongN++;
     // velocità angolari (gradi/s → rad/s) negli assi della moto
@@ -389,7 +415,7 @@ export class Recorder {
         this.gyroBias = this.gyroBias.map((b, i) => clamp(b + (w0[i] - b) * k, -2 * RAD, 2 * RAD));
       }
       const w = sub(w0, this.gyroBias);
-      const wu = dot(w, cal.up), wl = dot(w, cal.lat), wf = dot(w, cal.fwd);
+      const wu = dot(w, cal.up), wl = dot(w, this.lat), wf = dot(w, this.fwd);
       let om;
       if (this.sYaw.known) {
         // rotazione attorno alla verticale vera: con la moto piegata di φ la verticale sta tra
@@ -419,17 +445,22 @@ export class Recorder {
     // piega "cinematica" φk: inclinazione della forza che si sente in curva (gravità + centripeta)
     const leanK = v > 3 ? Math.atan(v * omega / G) / RAD : 0;
     this.leanK += (leanK - this.leanK) * lp(dt, 0.05);
+    // verso del rollio: variazione di φk confrontata col rollio medio dello stesso intervallo; i
+    // rollii piccoli non votano (col telefono girato sul supporto un po' d'imbardata finisce nel
+    // rollio e, quasi a zero, potrebbe dare il segno sbagliato)
+    this._rollSum += this.roll * dt; this._rollT += dt;
     if (now - this.prevLeanKt > 200) {
       const dLk = (this.leanK - this.prevLeanK) / ((now - this.prevLeanKt) / 1000);
-      if (this.sYaw.known && Math.abs(dLk) > 8 && v > 8) this.sRoll.add(dLk, this.roll);
-      this.prevLeanK = this.leanK; this.prevLeanKt = now;
+      const rAvg = this._rollT ? this._rollSum / this._rollT : 0;
+      if (this.sYaw.known && Math.abs(dLk) > 8 && v > 8 && Math.abs(rAvg) > 3 * RAD) this.sRoll.add(dLk, rAvg);
+      this.prevLeanK = this.leanK; this.prevLeanKt = now; this._rollSum = 0; this._rollT = 0;
     }
     // forza specifica negli assi della moto (+ verso destra), filtrata dalle vibrazioni.
     // Il verso di lat non dipende dalla convenzione del telefono: se l'accelerometro ha il segno
     // opposto, anche "su" (misurato in calibrazione) è opposto e il prodotto non cambia.
     const kf = lp(dt, 0.15);
     this.fU += (dot(a, cal.up) - this.fU) * kf;
-    this.fR += (-dot(a, cal.lat) - this.fR) * kf;
+    this.fR += (-dot(a, this.lat) - this.fR) * kf;
     this.offRaw = Math.atan2(this.fR, Math.max(1, this.fU)) / RAD;
     // rettilineo: la moto è dritta, quel che resta è l'errore di montaggio (calibrazione storta)
     // (a velocità costante: se la calibrazione è storta, accelerazioni e frenate "sporcano" il laterale)

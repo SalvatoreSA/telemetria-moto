@@ -18,6 +18,7 @@ const G = 9.81, RAD = Math.PI / 180;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const add = (...v) => v.reduce((s, x) => [s[0] + x[0], s[1] + x[1], s[2] + x[2]]);
 const sc = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 let seed = 7;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 for (let i = 0; i < 20; i++) rnd();  // i primi valori di questo generatore sono piccoli: si scartano
@@ -32,6 +33,11 @@ function deviceAxes(psi, phi, mount) {
   const r = add(sc(rh, Math.cos(phi)), sc(z, -Math.sin(phi)));  // destra della moto
   const th = mount.tilt;   // schermo inclinato verso l'alto
   let x = r, y = add(sc(u, Math.cos(th)), sc(f, Math.sin(th))), zd = add(sc(u, Math.sin(th)), sc(f, -Math.cos(th)));
+  if (mount.yaw) {         // supporto di lato, telefono girato verso il pilota (attorno al "su" della moto)
+    const c = Math.cos(mount.yaw), s = Math.sin(mount.yaw);
+    const rot = v => add(sc(v, c), sc(cross(u, v), s), sc(u, dot(u, v) * (1 - c)));
+    [x, y, zd] = [rot(x), rot(y), rot(zd)];
+  }
   if (mount.roll) {        // telefono storto sul supporto (ruotato attorno al proprio asse z)
     const c = Math.cos(mount.roll), s = Math.sin(mount.roll);
     [x, y] = [add(sc(x, c), sc(y, s)), add(sc(x, -s), sc(y, c))];
@@ -40,7 +46,8 @@ function deviceAxes(psi, phi, mount) {
 }
 
 const H = 1.0;   // altezza del telefono da terra (m)
-function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0 } = {}) {
+// side: telefono spostato di lato rispetto al centro della moto (m, + a destra)
+function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0 } = {}) {
   const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0, P: [] };
   const crashes = [];
   const sgn = ios ? -1 : 1;
@@ -92,7 +99,8 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
       if (phoneOff || st.phoneOff) { st.phoneOff = true; axes = { ...deviceAxes(st.psi, 0, { tilt: 80 * RAD }), f: axes.f, rh: axes.rh }; }
       // accelerazione vera del telefono: derivata seconda della sua posizione (contatto + H·su)
       const up = add(sc([0, 0, 1], Math.cos(phi)), sc(axes.rh, Math.sin(phi)));
-      const P = add([st.x, st.y, 0], sc(up, H));
+      const right = add(sc(axes.rh, Math.cos(phi)), sc([0, 0, 1], -Math.sin(phi)));
+      const P = add([st.x, st.y, 0], sc(up, H), sc(right, side));
       st.P.push(P); if (st.P.length > 3) st.P.shift();
       const aKin = st.P.length === 3 ? st.P[2].map((x, i) => (x - 2 * st.P[1][i] + st.P[0][i]) / (dt * dt))
         : add(sc(axes.f, aLong), sc(axes.rh, st.v * st.psiDot));
@@ -199,6 +207,15 @@ leanRun('moto ferma inclinata (piede a terra)', {}, [...warm, [6, { v: 0, accel:
   [['inclinata a sinistra, dal vivo', 40, 45, true]]);
 leanRun('strada sconnessa in curva', {}, [...warm, [14, { v: 60 / 3.6, R: 80, bump: 6, hang: -0.15 }]],
   [['fine giro', 37, 46]], 3);
+// supporto di lato (30 cm a destra) con il telefono girato di 20° verso il pilota: l'avanti del
+// telefono non è quello della moto. Qualche accelerazione e frenata in rettilineo, poi staccate in curva.
+const brakes = [...warm, ...Array.from({ length: 4 }, () => [[6, { v: 90 / 3.6, accel: 4 }], [4, { v: 45 / 3.6, accel: 6 }]]).flat(),
+  [3, { v: 60 / 3.6, R: 70 }], [3, { v: 60 / 3.6 }], [3, { v: 60 / 3.6, R: -70 }],
+  [6, { v: 90 / 3.6, accel: 4 }], [6, { v: 50 / 3.6, R: 60, accel: 6 }], [4, { v: 60 / 3.6 }], [5, { v: 90 / 3.6, accel: 4 }], [6, { v: 50 / 3.6, R: -60, accel: 6 }]];
+const brakeWin = [['staccata in curva a destra, fine giro', 88, 94], ['staccata in curva a sinistra, fine giro', 103, 109],
+  ['staccata in curva a destra, dal vivo', 88, 94, true], ['staccata in curva a sinistra, dal vivo', 103, 109, true]];
+leanRun('telefono al centro, staccate in curva', {}, brakes, brakeWin, 2.5);
+leanRun('telefono di lato e girato di 20°, staccate in curva', { side: 0.3, mount: { tilt: 25 * RAD, roll: 4 * RAD, yaw: 20 * RAD } }, brakes, brakeWin, 2.5);
 
 // ---------------------------------------------------------------- cadute e falsi allarmi
 function scenario(name, steps, expectCrash, opts = {}) {

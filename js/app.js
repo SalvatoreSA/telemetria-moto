@@ -3,16 +3,15 @@ import * as api from './api.js';
 import { sb, me } from './api.js';
 import { $, esc, go, toast, I, LOGO, ago } from './ui.js';
 import { idb } from './idb.js';
-import { standalone, watchScreen } from './screen.js';
 import { viewRecord, checkInterrupted, dashNotice } from './views/record.js';
 import { viewRides, viewRide, viewShared, viewExplore } from './views/rides.js';
 import { viewGroups, viewGroup, viewJoin, viewSession } from './views/groups.js';
 import { viewHome, viewAuth, viewNotifications, viewSettings, viewAlert, viewFollow } from './views/misc.js';
 
 const app = $('#app');
-// app aggiunta alla Home (niente barre del browser): alcuni ritocchi di stile e margini misurati
-document.documentElement.classList.toggle('standalone', standalone());
-watchScreen();
+// app aggiunta alla Home (niente barre del browser): alcuni ritocchi di stile
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+document.documentElement.classList.toggle('standalone', standalone);
 // barra di caricamento in alto, solo se la pagina ci mette più di un attimo
 const loadbar = document.createElement('div');
 loadbar.className = 'loadbar'; loadbar.setAttribute('aria-hidden', 'true');
