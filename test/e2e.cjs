@@ -40,7 +40,13 @@ const SENSORS = () => {
   page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errs.push('console: ' + m.text()); });
   page.on('requestfailed', r => { if (!/basemaps\.cartocdn\.com|tile\.openstreetmap\.org|nominatim\.openstreetmap\.org/.test(r.url())) errs.push('richiesta fallita: ' + r.url()); });
   page.on('response', r => { if (r.status() >= 400 && !(r.status() === 400 && r.url().includes('/functions/v1/account-recovery'))) errs.push(`HTTP ${r.status()}: ${r.url()}`); });
-  const shot = async (name, full) => SS && page.screenshot({ path: `${SS}/${name}.png`, fullPage: !!full });
+  const shot = async (name, full) => {
+    if (!SS) return;
+    // la pagina scorre dentro #app: per la foto intera lo si stende per un attimo
+    if (full) await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}#app{position:static!important;overflow:visible!important}', }).then(h => h.evaluate(e => e.id = 'shotfull'));
+    await page.screenshot({ path: `${SS}/${name}.png`, fullPage: !!full });
+    if (full) await page.evaluate(() => document.getElementById('shotfull')?.remove());
+  };
   // schermata in orizzontale (telefono girato), poi si torna in verticale
   const shotLand = async (name, pg = page) => {
     if (!SS) return;

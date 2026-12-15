@@ -21,7 +21,7 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 - **Cruscotto**: velocità, piega con massimi destro/sinistro, cerchio G, distanza. Schermo sempre acceso
   (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
   e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; aperta
-  dalla Home la barra in basso arriva al bordo con le icone appena sopra la barretta, solo CSS).
+  dalla Home la barra in basso arriva al bordo con le icone appena sopra la barretta, solo CSS; il documento non scorre mai, scorre solo il contenuto dell'app, così la barra resta giù in tutte le schede).
   Durante il giro l'orientamento resta quello della partenza: in piega forte il sistema crede che il
   telefono sia stato girato; dove si può (Android) l'orientamento si blocca, altrimenti (iPhone) il
   cruscotto viene ruotato al contrario dello schermo.

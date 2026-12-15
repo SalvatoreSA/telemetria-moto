@@ -26,7 +26,9 @@ html.standalone { --nav-b: max(8px, calc(var(--env-b) - 20px)); }
 [hidden] { display: none !important; }
 html { touch-action: manipulation; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 400 16px/1.45 var(--body); -webkit-text-size-adjust: 100%; }
-body { overscroll-behavior-y: none; }
+/* il documento non scorre mai: scorre solo #app. Su iOS (app a schermo intero) se scorre l'intera
+   pagina il sistema tratta gli elementi fissati in basso come se ci fosse la barra del browser */
+html, body { overflow: hidden; overscroll-behavior: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
@@ -42,7 +44,7 @@ p { margin: 8px 0; }
 .err { color: var(--bad); }
 
 /* layout */
-#app { min-height: 100%; }
+#app { position: fixed; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
 .page { max-width: 720px; margin: 0 auto; padding: calc(12px + var(--safe-t)) calc(16px + var(--safe-r)) calc(90px + var(--nav-b)) calc(16px + var(--safe-l)); }
 .top { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-bottom: 8px; }
 .top h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

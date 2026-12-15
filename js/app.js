@@ -73,7 +73,7 @@ async function route() {
       sessionStorage.setItem('piega_after', h);
       return go('#/accedi');
     }
-    window.scrollTo(0, 0);
+    app.scrollTop = 0;
     loading(true);
     try {
       const c = await view(app, { params: m.slice(1), tab });
