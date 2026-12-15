@@ -29,6 +29,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 /* il documento non scorre mai: scorre solo #app. Su iOS (app a schermo intero) se scorre l'intera
    pagina il sistema tratta gli elementi fissati in basso come se ci fosse la barra del browser */
 html, body { overflow: hidden; overscroll-behavior: none; }
+/* App aperta dalla Home su iPhone: iOS la avvia più corta dello schermo di quanto è alta la barra di stato
+   e sotto lascia una fascia dove non disegna nulla (la barra in basso sembra sollevata). Se la radice è
+   alta quanto lo schermo intero, iOS allarga l'app fino al bordo entro un attimo. Il min() evita di
+   sforare quando la barra di stato è opaca e l'app è già della misura giusta. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html, body { height: 100vh; height: min(100lvh, calc(100% + var(--env-t))); }
+}
+html.standalone, html.standalone body { height: 100vh; height: min(100lvh, calc(100% + var(--env-t))); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
