@@ -1,0 +1,272 @@
+// Giri: elenco, analisi, condivisione, confronto ed esplorazione dei giri pubblici.
+import * as api from '../api.js';
+import { me } from '../api.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I } from '../ui.js';
+import { nav, topbar } from '../app.js';
+import { decode, cumulative, thin } from '../track.js';
+import { makeMap, coloredTrack, METRICS, dotIcon } from '../map.js';
+import { lineChart, ggChart } from '../charts.js';
+import { idb } from '../idb.js';
+
+export function rideItem(r, { showOwner } = {}) {
+  const lean = Math.max(r.max_lean_left || 0, r.max_lean_right || 0, r.max_lean || 0);
+  const sub = [fmtDate(r.started_at), r.place, showOwner && (r.profiles?.display_name || r.owner_name), r.groups?.name].filter(Boolean).map(esc).join(' · ');
+  return `<a class="item" href="#/giro/${r.id}"><div class="grow"><div class="t">${esc(r.title)}${r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</div><div class="s">${sub}</div><div class="s">${fmtDur(r.duration_s)} · max ${fmtInt(r.max_speed)} km/h · piega ${fmtInt(lean)}°</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></a>`;
+}
+
+export async function viewRides(app) {
+  const tab = sessionStorage.getItem('piega_rides_tab') || 'mine';
+  const [mine, shared, pending] = await Promise.all([api.myRides(), api.sharedWithMe().catch(() => []), idb.allPending()]);
+  const list = tab === 'mine' ? mine : shared;
+  app.innerHTML = `<div class="page">${topbar('Giri')}
+    <div class="seg" role="tablist"><button data-t="mine" class="${tab === 'mine' ? 'on' : ''}">I miei (${mine.length})</button><button data-t="shared" class="${tab === 'shared' ? 'on' : ''}">Condivisi con me (${shared.length})</button></div>
+    ${pending.length ? `<div class="banner" style="margin-top:12px">${pending.length === 1 ? '1 giro è' : pending.length + ' giri sono'} sul telefono in attesa di rete. <button class="btn sm" id="up">Carica ora</button></div>` : ''}
+    <div class="list" style="margin-top:12px">${list.length ? list.map(r => rideItem(r, { showOwner: tab !== 'mine' })).join('') : `<p class="empty">${tab === 'mine' ? 'Nessun giro ancora. Dalla Home premi «Inizia un giro».' : 'Nessuno ti ha ancora condiviso un giro.'}</p>`}</div>
+  </div>${nav('rides')}`;
+  $$('[data-t]').forEach(b => b.onclick = () => { sessionStorage.setItem('piega_rides_tab', b.dataset.t); viewRides(app); });
+  const up = $('#up');
+  if (up) up.onclick = async () => { up.disabled = true; const n = await api.uploadPending(); toast(n ? 'Caricato' : 'Ancora niente rete'); viewRides(app); };
+}
+
+export async function viewRide(app, { params: [id] }) {
+  const p = (await idb.allPending()).find(x => x.id === id);
+  if (p) {
+    const clean = renderRide(app, { ride: { ...p.ride, owner_id: me.id, profiles: { display_name: me.profile?.display_name } }, track: p.track, pending: true });
+    // appena il caricamento finisce, ricarica la pagina con le opzioni di condivisione
+    const t = setInterval(async () => {
+      if (!(await idb.allPending()).some(x => x.id === id)) { clearInterval(t); location.hash === '#/giro/' + id && window.dispatchEvent(new HashChangeEvent('hashchange')); }
+      else api.uploadPending();
+    }, 3000);
+    return () => { clearInterval(t); clean && clean(); };
+  }
+  const got = await api.getRide(id).catch(() => null);
+  if (!got) {
+    app.innerHTML = `<div class="page">${topbar('Giro', '#/giri')}<p class="empty">Giro non trovato o non condiviso con te.</p></div>${nav('rides')}`;
+    return;
+  }
+  return renderRide(app, got);
+}
+export async function viewShared(app, { params: [token] }) {
+  const got = await api.getSharedRide(token).catch(() => null);
+  if (!got) { app.innerHTML = `<div class="page">${topbar('Giro')}<p class="empty">Link non valido o non più condiviso.</p><a class="btn" href="#/">Apri Piega</a></div>`; return; }
+  return renderRide(app, { ...got, shared: true });
+}
+
+function renderRide(app, { ride, track, pending, shared }) {
+  const samples = decode(track);
+  const cum = cumulative(samples);
+  const own = me.id && ride.owner_id === me.id;
+  let metric = 'speed', cmp = null;
+  const back = shared ? (me.id ? '#/' : null) : '#/giri';
+  app.innerHTML = `<div class="page">
+    <div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1 id="ttl">${esc(ride.title)}</h1>${own && !pending ? `<button class="btn icon ghost" id="shareBtn" aria-label="Condividi">${I.share}</button>` : ''}</div>
+    <p class="muted small" style="margin-top:-4px">${[fmtDate(ride.started_at), ride.place, ride.profiles?.display_name, ride.groups?.name ? 'Gruppo ' + ride.groups.name : null].filter(Boolean).map(esc).join(' · ')}${pending ? ' · <b>sul telefono, non ancora caricato</b>' : ''}</p>
+    <div class="stats" style="margin:12px 0">
+      <div class="stat"><b>${fmtKm(ride.distance_m)}<small>km</small></b><span>Distanza</span></div>
+      <div class="stat"><b>${fmtDur(ride.moving_s || ride.duration_s)}</b><span>In movimento</span></div>
+      <div class="stat"><b>${fmtInt(ride.avg_speed)}<small>km/h</small></b><span>Media</span></div>
+      <div class="stat"><b>${fmtInt(ride.max_speed)}<small>km/h</small></b><span>Velocità max</span></div>
+      <div class="stat l"><b>${fmtInt(ride.max_lean_left)}°</b><span>Piega max sx</span></div>
+      <div class="stat r"><b>${fmtInt(ride.max_lean_right)}°</b><span>Piega max dx</span></div>
+      <div class="stat g"><b>${fmt2(ride.max_g_lat)}</b><span>G laterale max</span></div>
+      <div class="stat g"><b>${fmt2(ride.max_g_brake)}</b><span>G frenata max</span></div>
+      <div class="stat g"><b>${fmt2(ride.max_g_accel)}</b><span>G accel. max</span></div>
+    </div>
+    ${samples.length < 2 ? '<p class="empty">Traccia non disponibile.</p>' : `
+    <div class="seg" id="met">${Object.entries(METRICS).map(([k, m]) => `<button data-m="${k}" class="${k === metric ? 'on' : ''}">${m.label}</button>`).join('')}</div>
+    <div class="map" id="map" style="margin-top:8px"></div>
+    <div class="legend" id="leg" style="margin-top:6px"></div>
+    <div class="readout" id="ro"></div>
+    <h3>Velocità</h3><div class="chart" id="cS"></div>
+    <h3>Piega <span class="small" style="text-transform:none;letter-spacing:0">(sopra destra, sotto sinistra)</span></h3><div class="chart" id="cL"></div>
+    <h3>Forze G</h3><div class="chart" id="cG"></div>
+    <div class="legend"><span><i style="background:var(--g)"></i>laterale</span><span><i style="background:#ff9a6b"></i>longitudinale</span><span id="cmpLeg"></span></div>
+    <h3>Cerchio G</h3><div class="gg" id="gg"></div>
+    <div class="row" style="margin-top:16px"><button class="btn grow" id="cmpBtn">Confronta con un altro giro</button></div>`}
+    ${own && !pending ? `<h3>Gestisci</h3><div class="stack">
+      <button class="btn" id="ren">Rinomina</button>
+      ${ride.group_id ? '<p class="small muted" style="margin:0">Giro di gruppo: lo vedono tutti i membri del gruppo.</p>' : ''}
+      <label class="check"><input type="checkbox" id="pub" ${ride.visibility === 'public' ? 'checked' : ''}><span><b>Pubblico</b><span class="small muted">Chiunque lo trova in Esplora.</span></span></label>
+      <button class="btn danger" id="del">${I.trash} Elimina il giro</button></div>` : ''}
+    ${shared && !me.id ? '<p class="banner info" style="margin-top:16px">Ti piace? Registra anche tu i tuoi giri con Piega. <a href="#/accedi">Crea un account</a></p>' : ''}
+  </div>${me.id ? nav('rides') : ''}`;
+
+  if (own && !pending) wireOwner(app, ride);
+  if (samples.length < 2) return;
+
+  const pts = thin(samples, 3000);
+  const map = makeMap($('#map'));
+  const bounds = L.latLngBounds(pts.map(p => [p.la, p.lo]));
+  map.fitBounds(bounds, { padding: [20, 20] });
+  let tl = coloredTrack(map, pts, metric);
+  const cmpLayer = L.layerGroup().addTo(map);
+  L.marker([samples[0].la, samples[0].lo], { icon: dotIcon('#6fe0a0') }).addTo(map);
+  L.marker([samples[samples.length - 1].la, samples[samples.length - 1].lo], { icon: dotIcon('#ff6b6b') }).addTo(map);
+  const cursorMk = L.marker([samples[0].la, samples[0].lo], { icon: dotIcon('#fff'), zIndexOffset: 1000 }).addTo(map);
+  const legend = () => {
+    const m = METRICS[metric];
+    $('#leg').innerHTML = `<span>${m.label}: da ${metric === 'g' ? fmt2(tl.min) : fmtInt(tl.min)} ${m.unit} (blu) a ${metric === 'g' ? fmt2(tl.max) : fmtInt(tl.max)} ${m.unit} (rosso)</span>`;
+  };
+  legend();
+  $$('#met button').forEach(b => b.onclick = () => {
+    metric = b.dataset.m; $$('#met button').forEach(x => x.classList.toggle('on', x === b));
+    tl = coloredTrack(map, pts, metric, tl.layer); legend();
+  });
+
+  const charts = [];
+  const ro = $('#ro');
+  const gg = ggChart($('#gg'), samples);
+  function setCursor(i) {
+    const p = samples[i];
+    cursorMk.setLatLng([p.la, p.lo]);
+    ro.innerHTML = `<div><b>${fmtInt(p.s)}</b><span>km/h</span></div><div><b style="color:${p.l < 0 ? 'var(--left)' : 'var(--right)'}">${fmtInt(Math.abs(p.l))}° ${p.l < -1 ? 'sx' : p.l > 1 ? 'dx' : ''}</b><span>piega</span></div><div><b>${fmt2(Math.hypot(p.gx, p.gy))}</b><span>G</span></div><div><b>${fmtKm(cum[i])}</b><span>km · ${fmtDur(p.t / 1000)}</span></div>`;
+    charts.forEach(c => c.setCursor(i));
+    gg.set(p);
+  }
+  const mk = () => {
+    charts.length = 0;
+    const sx = cmp ? { x: cmp.cum } : null;
+    charts.push(lineChart($('#cS'), { x: cum, yLabel: 'km/h', onCursor: setCursor, series: [
+      ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.s), color: 'rgba(255,255,255,.45)' }] : []),
+      { y: samples.map(p => p.s), color: '#ff5a1f' }] }));
+    charts.push(lineChart($('#cL'), { x: cum, yLabel: '°', symmetric: true, onCursor: setCursor, series: [
+      ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.l), color: 'rgba(255,255,255,.45)' }] : []),
+      { y: samples.map(p => p.l), color: '#4fb4ff' }] }));
+    charts.push(lineChart($('#cG'), { x: cum, yLabel: 'G', symmetric: true, onCursor: setCursor, series: [
+      { y: samples.map(p => p.gy), color: '#ff9a6b', width: 1.2 }, { y: samples.map(p => p.gx), color: '#b7f34a' }] }));
+  };
+  mk();
+  setCursor(0);
+  map.on('click', e => {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < samples.length; i += 2) {
+      const d = (samples[i].la - e.latlng.lat) ** 2 + (samples[i].lo - e.latlng.lng) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    setCursor(best);
+  });
+
+  $('#cmpBtn').onclick = () => pickCompare(ride, async other => {
+    const t = other.track ? other : await api.getRide(other.id);
+    const s2 = decode(t.track);
+    if (s2.length < 2) return toast('Quel giro non ha una traccia.');
+    cmp = { samples: s2, cum: cumulative(s2), ride: t.ride };
+    cmpLayer.clearLayers();
+    L.polyline(thin(s2, 2000).map(p => [p.la, p.lo]), { color: '#fff', weight: 3, opacity: 0.5, dashArray: '6 6' }).addTo(cmpLayer);
+    $('#cmpLeg').innerHTML = `<i style="background:rgba(255,255,255,.6)"></i>confronto: ${esc(t.ride.title)} (${fmtDate(t.ride.started_at, false)})`;
+    mk(); setCursor(0);
+    $('#cmpBtn').textContent = 'Cambia giro da confrontare';
+  });
+  return () => map.remove();
+}
+
+async function pickCompare(ride, cb) {
+  const [mine, group] = await Promise.all([
+    me.id ? api.myRides() : [],
+    ride.group_id && me.id ? api.groupRides(ride.group_id).catch(() => []) : [],
+  ]);
+  const seen = new Set([ride.id]);
+  const all = [...group, ...mine].filter(r => !seen.has(r.id) && seen.add(r.id));
+  if (!all.length) return toast('Non ci sono altri giri da confrontare.');
+  sheet(`<h2>Confronta con</h2><p class="small muted">Il confronto allinea i giri per distanza percorsa: ha senso sullo stesso percorso.</p><div class="list">${all.map(r => `<button class="item" data-id="${r.id}" style="text-align:left;width:100%"><div class="grow"><div class="t">${esc(r.title)}</div><div class="s">${esc([fmtDate(r.started_at), r.profiles?.display_name].filter(Boolean).join(' · '))}</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></button>`).join('')}</div>`,
+    (el, close) => el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { close(); cb(all.find(r => r.id === b.dataset.id)); }));
+}
+
+function wireOwner(app, ride) {
+  $('#ren').onclick = async () => {
+    const t = await promptBox('Titolo del giro', { value: ride.title });
+    if (!t) return;
+    await api.updateRide(ride.id, { title: t }); ride.title = t; $('#ttl').textContent = t; toast('Rinominato');
+  };
+  $('#pub').onchange = async e => {
+    const v = e.target.checked ? 'public' : 'private';
+    try { await api.updateRide(ride.id, { visibility: v }); ride.visibility = v; toast(v === 'public' ? 'Ora è pubblico' : 'Non è più pubblico'); }
+    catch (er) { e.target.checked = !e.target.checked; toast(api.errText(er)); }
+  };
+  $('#del').onclick = async () => {
+    if (!(await confirmBox('Eliminare il giro? Non si potrà recuperare.', 'Elimina', true))) return;
+    await api.deleteRide(ride.id); toast('Giro eliminato'); go('#/giri');
+  };
+  $('#shareBtn').onclick = () => shareSheet(ride);
+}
+
+async function shareSheet(ride) {
+  const link = location.origin + location.pathname + '#/s/' + ride.share_token;
+  const render = async (el) => {
+    const shares = await api.rideShares(ride.id);
+    el.innerHTML = `<h2>Condividi</h2>
+      <h3>Con un link</h3>
+      <label class="check"><input type="checkbox" id="ls" ${ride.link_shared ? 'checked' : ''}><span><b>Chi ha il link può vederlo</b><span class="small muted">Anche senza account.</span></span></label>
+      <button class="btn block" id="sl" style="margin-top:8px" ${ride.link_shared ? '' : 'disabled'}>${I.share} Manda il link</button>
+      <h3>Con persone di Piega</h3>
+      <form id="sf" class="row"><input type="text" id="su" placeholder="Nome utente" autocomplete="off" autocapitalize="none" class="grow" style="flex:1"><button class="btn primary">Condividi</button></form>
+      <div class="list" style="margin-top:8px">${shares.map(s => `<div class="item"><div class="grow"><div class="t">${esc(s.profiles?.display_name)}</div><div class="s">@${esc(s.profiles?.username)}</div></div><button class="btn sm danger" data-un="${s.user_id}">Togli</button></div>`).join('') || '<p class="small muted">Non condiviso con nessuno.</p>'}</div>
+      <button class="btn block" data-close style="margin-top:16px">Chiudi</button>`;
+    el.querySelector('#ls').onchange = async e => {
+      await api.updateRide(ride.id, { link_shared: e.target.checked }); ride.link_shared = e.target.checked;
+      el.querySelector('#sl').disabled = !ride.link_shared;
+    };
+    el.querySelector('#sl').onclick = () => share({ title: ride.title, text: `Il mio giro «${ride.title}» su Piega`, url: link });
+    el.querySelector('#sf').onsubmit = async e => {
+      e.preventDefault();
+      const u = el.querySelector('#su').value.trim(); if (!u) return;
+      try { const p = await api.shareRideWith(ride.id, u); toast(`Condiviso con ${p.display_name}`); render(el); }
+      catch (er) { toast(api.errText(er)); }
+    };
+    el.querySelectorAll('[data-un]').forEach(b => b.onclick = async () => { await api.unshareRide(ride.id, b.dataset.un); render(el); });
+  };
+  sheet('<p class="muted">Carico…</p>', el => render(el));
+}
+
+// --------------------------------------------------------------- esplora
+export async function viewExplore(app) {
+  const st = JSON.parse(sessionStorage.getItem('piega_explore') || '{}');
+  const f = { q: '', sort: 'recent', near: false, radius: 50, period: 'all', min: '', ...st };
+  app.innerHTML = `<div class="page">${topbar('Esplora')}
+    <p class="muted small" style="margin-top:-4px">I giri che i piloti hanno reso pubblici.</p>
+    <form id="ff" class="stack">
+      <input type="search" id="q" placeholder="Cerca per titolo, luogo o pilota" value="${esc(f.q)}">
+      <div class="row">
+        <select id="sort" class="grow" style="flex:1"><option value="recent">Più recenti</option><option value="speed">Più veloci</option><option value="lean">Più piega</option><option value="distance">Più lunghi</option><option value="near">Più vicini a me</option></select>
+        <select id="period" class="grow" style="flex:1"><option value="all">Sempre</option><option value="7">Ultima settimana</option><option value="30">Ultimo mese</option><option value="365">Ultimo anno</option></select>
+      </div>
+      <div class="row">
+        <label class="check grow" style="flex:1;padding:8px 10px"><input type="checkbox" id="near" ${f.near ? 'checked' : ''}><span><b>Vicino a me</b></span></label>
+        <select id="radius" style="width:auto"><option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option><option value="100">100 km</option><option value="250">250 km</option></select>
+        <input type="number" id="min" placeholder="Min km" min="0" value="${esc(f.min)}" style="width:100px">
+      </div>
+      <button class="btn primary">Cerca</button>
+    </form>
+    <div class="list" id="res" style="margin-top:14px"><p class="empty">Carico…</p></div>
+    <button class="btn block" id="more" hidden style="margin-top:10px">Altri risultati</button>
+  </div>${nav('explore')}`;
+  $('#sort').value = f.sort; $('#period').value = f.period; $('#radius').value = String(f.radius);
+  let pos = null, off = 0;
+  const run = async (append) => {
+    f.q = $('#q').value.trim(); f.sort = $('#sort').value; f.period = $('#period').value;
+    f.near = $('#near').checked; f.radius = +$('#radius').value; f.min = $('#min').value;
+    sessionStorage.setItem('piega_explore', JSON.stringify(f));
+    if ((f.near || f.sort === 'near') && !pos) {
+      try { pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(p => res(p.coords), rej, { timeout: 10000, maximumAge: 600000 })); }
+      catch { toast('Posizione non disponibile: cerco senza filtro di distanza.'); }
+    }
+    if (!append) off = 0;
+    const params = {
+      q: f.q || null, sort: f.sort, lim: 30, off,
+      near_lat: pos ? pos.latitude : null, near_lon: pos ? pos.longitude : null,
+      radius_km: f.near && pos ? f.radius : null,
+      min_km: f.min ? +f.min : null,
+      since: f.period === 'all' ? null : new Date(Date.now() - (+f.period) * 864e5).toISOString(),
+    };
+    const rows = await api.searchPublic(params);
+    const html = rows.map(r => rideItem(r, { showOwner: true }).replace('</div></div><div class="k">', `${r.km_away != null ? ` · a ${fmtInt(r.km_away)} km` : ''}</div></div><div class="k">`)).join('');
+    if (append) $('#res').insertAdjacentHTML('beforeend', html);
+    else $('#res').innerHTML = html || '<p class="empty">Nessun giro pubblico con questi filtri.</p>';
+    $('#more').hidden = rows.length < 30;
+    off += rows.length;
+  };
+  $('#ff').onsubmit = e => { e.preventDefault(); run(false).catch(er => toast(api.errText(er))); };
+  $('#sort').onchange = () => run(false); $('#period').onchange = () => run(false);
+  $('#more').onclick = () => run(true);
+  run(false).catch(er => { $('#res').innerHTML = `<p class="err">${esc(api.errText(er))}</p>`; });
+}

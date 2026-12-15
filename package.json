@@ -1,0 +1,28 @@
+{
+  "name": "telemetria-moto",
+  "version": "1.0.0",
+  "description": "App di telemetria per moto (PWA): GPS, piega, forze G, giri e uscite di gruppo.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SalvatoreSA/telemetria-moto.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/SalvatoreSA/telemetria-moto/issues"
+  },
+  "homepage": "https://github.com/SalvatoreSA/telemetria-moto#readme",
+  "devDependencies": {
+    "supabase": "^3.6.0"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "leaflet": "1.9",
+    "web-push": "^4.0.0"
+  }
+}

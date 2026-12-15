@@ -1,0 +1,120 @@
+// Piega: avvio, navigazione e schermate comuni.
+import * as api from './api.js';
+import { sb, me } from './api.js';
+import { $, esc, go, toast, I, LOGO, ago } from './ui.js';
+import { idb } from './idb.js';
+import { viewRecord, checkInterrupted } from './views/record.js';
+import { viewRides, viewRide, viewShared, viewExplore } from './views/rides.js';
+import { viewGroups, viewGroup, viewJoin, viewSession } from './views/groups.js';
+import { viewHome, viewAuth, viewNotifications, viewSettings, viewAlert, viewFollow } from './views/misc.js';
+
+const app = $('#app');
+let cleanup = null;
+let unread = 0;
+
+const ROUTES = [
+  [/^#\/?$/, viewHome, 'home'],
+  [/^#\/accedi$/, viewAuth, null, true],
+  [/^#\/registra(?:\/([\w-]+))?$/, viewRecord, null],
+  [/^#\/giri$/, viewRides, 'rides'],
+  [/^#\/giro\/([\w-]+)$/, viewRide, 'rides'],
+  [/^#\/s\/([\w-]+)$/, viewShared, null, true],
+  [/^#\/esplora$/, viewExplore, 'explore'],
+  [/^#\/gruppi$/, viewGroups, 'groups'],
+  [/^#\/gruppo\/([\w-]+)$/, viewGroup, 'groups'],
+  [/^#\/entra\/([\w-]+)$/, viewJoin, 'groups'],
+  [/^#\/uscita\/([\w-]+)$/, viewSession, 'groups'],
+  [/^#\/notifiche$/, viewNotifications, 'bell'],
+  [/^#\/impostazioni$/, viewSettings, 'home'],
+  [/^#\/allarme\/([\w-]+)$/, viewAlert, 'bell'],
+  [/^#\/segui\/([\w-]+)$/, viewFollow, null, true],
+];
+
+export function nav(active) {
+  const a = (h, k, icon, label) => `<a href="${h}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''}>${icon}<span>${label}</span>${k === 'bell' && unread ? `<i class="badge">${unread > 9 ? '9+' : unread}</i>` : ''}</a>`;
+  return `<nav class="nav">${a('#/', 'home', I.home, 'Home')}${a('#/giri', 'rides', I.rides, 'Giri')}${a('#/esplora', 'explore', I.explore, 'Esplora')}${a('#/gruppi', 'groups', I.group, 'Gruppi')}${a('#/notifiche', 'bell', I.bell, 'Avvisi')}</nav>`;
+}
+export function topbar(title, back) {
+  return `<div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1>${esc(title)}</h1></div>`;
+}
+export function setUnread(n) {
+  unread = n;
+  const b = document.querySelector('.nav a[href="#/notifiche"]');
+  if (!b) return;
+  let el = b.querySelector('.badge');
+  if (!n) { el && el.remove(); return; }
+  if (!el) { el = document.createElement('i'); el.className = 'badge'; b.appendChild(el); }
+  el.textContent = n > 9 ? '9+' : n;
+}
+
+async function route() {
+  const h = location.hash || '#/';
+  if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  for (const [rx, view, tab, open] of ROUTES) {
+    const m = h.match(rx);
+    if (!m) continue;
+    if (!open && !me.id) {
+      sessionStorage.setItem('piega_after', h);
+      return go('#/accedi');
+    }
+    window.scrollTo(0, 0);
+    try {
+      const c = await view(app, { params: m.slice(1), tab });
+      if (typeof c === 'function') cleanup = c;
+    } catch (e) {
+      console.error(e);
+      app.innerHTML = `<div class="page">${topbar('Ops', '#/')}<p class="err">${esc(api.errText(e))}</p><button class="btn" onclick="location.reload()">Riprova</button></div>${me.id ? nav(tab) : ''}`;
+    }
+    return;
+  }
+  go('#/');
+}
+
+let realtime = null;
+function listen() {
+  if (realtime) { sb.removeChannel(realtime); realtime = null; }
+  if (!me.id) return;
+  realtime = sb.channel('me-' + me.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${me.id}` }, p => {
+      setUnread(unread + 1);
+      const n = p.new;
+      toast(n.title);
+      if (n.kind === 'alert' && !document.querySelector('.dash')) go(n.url || '#/notifiche');
+    })
+    .subscribe();
+  api.unreadCount().then(setUnread).catch(() => {});
+}
+
+export function afterLogin() {
+  listen();
+  api.uploadPending().then(n => { if (n) toast(n === 1 ? 'Giro caricato' : `${n} giri caricati`); });
+  const next = sessionStorage.getItem('piega_after');
+  sessionStorage.removeItem('piega_after');
+  go(next && next !== '#/accedi' ? next : '#/');
+}
+
+async function boot() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));
+    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.url) go(e.data.url); });
+  }
+  app.innerHTML = `<div class="auth" style="text-align:center"><div class="logo" style="margin:30vh auto 0">${LOGO}</div></div>`;
+  await api.loadMe().catch(() => {});
+  sb.auth.onAuthStateChange((ev) => {
+    if (ev === 'SIGNED_OUT') { me.id = null; me.profile = null; listen(); }
+  });
+  if (me.id) listen();
+  window.addEventListener('hashchange', route);
+  // ?go=#/... dalle notifiche quando l'app era chiusa
+  const q = new URLSearchParams(location.search).get('go');
+  if (q) { history.replaceState(null, '', location.pathname + q); }
+  await route();
+  if (me.id) {
+    api.uploadPending().then(n => { if (n) toast(n === 1 ? 'Giro caricato' : `${n} giri caricati`); });
+    checkInterrupted();
+  }
+}
+boot();
+
+// per le altre schermate
+export { idb, ago };
