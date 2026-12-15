@@ -4,7 +4,9 @@
   "description": "App di telemetria per moto (PWA): GPS, piega, forze G, giri e uscite di gruppo.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node test/sim-recorder.mjs",
+    "test:backend": "node test/backend.mjs",
+    "test:e2e": "node test/e2e.cjs"
   },
   "repository": {
     "type": "git",

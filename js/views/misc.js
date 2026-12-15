@@ -1,26 +1,27 @@
 // Home, accesso, avvisi, impostazioni, allarme, segui un amico.
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
-import { $, $$, esc, go, toast, confirmBox, promptBox, share, fmtKm, fmtDate, fmtInt, ago, I, LOGO } from '../ui.js';
-import { nav, topbar, afterLogin, setUnread } from '../app.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDate, fmtInt, ago, I, LOGO } from '../ui.js';
+import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { crashAlarm } from './record.js';
 import { loadCalibration, saveCalibration } from '../recorder.js';
 import { makeMap, dotIcon } from '../map.js';
-import { idb } from '../idb.js';
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 export async function viewHome(app) {
-  const [rides, active, invites, pending] = await Promise.all([
-    api.myRides().catch(() => []), api.activeSessions().catch(() => []), api.myInvites().catch(() => []), idb.allPending(),
+  const [rides, active, invites, pending, hasCode] = await Promise.all([
+    api.myRides().catch(() => []), api.activeSessions().catch(() => []), api.myInvites().catch(() => []), api.myPending(),
+    api.hasRecoveryCode().catch(() => true),
   ]);
   const total = rides.reduce((s, r) => s + r.distance_m, 0);
   const maxLean = Math.max(0, ...rides.map(r => Math.max(r.max_lean_left, r.max_lean_right)));
   app.innerHTML = `<div class="page">
     <div class="top"><div class="brand">${LOGO}<b>Piega</b></div><a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
     ${!standalone() ? `<p class="banner info">${isIOS ? 'Per le notifiche e per usarla a tutto schermo, aggiungi Piega alla Home: tocca Condividi in Safari, poi «Aggiungi alla schermata Home».' : 'Installa Piega sul telefono: dal menu del browser scegli «Installa app» o «Aggiungi a schermata Home».'}</p>` : ''}
+    ${hasCode ? '' : '<a class="banner" href="#/impostazioni" style="display:block;margin-top:8px;text-decoration:none">Crea il tuo <b>codice di recupero</b>: senza, se dimentichi la password non puoi più entrare. Tocca qui.</a>'}
     ${invites.map(i => `<div class="banner" style="margin-top:8px">${esc(i.profiles?.display_name || 'Qualcuno')} ti ha invitato nel gruppo <b>${esc(i.groups?.name)}</b>. <span class="row" style="margin-top:8px"><button class="btn sm primary" data-acc="${i.id}">Entra</button><button class="btn sm" data-dec="${i.id}">No, grazie</button></span></div>`).join('')}
     ${active.map(s => `<a class="item" href="#/uscita/${s.id}" style="margin-top:8px;border-color:var(--accent)"><div class="grow"><span class="pill live">Uscita in corso</span><div class="t" style="margin-top:4px">${esc(s.name)}</div><div class="s">${esc(s.groups?.name)} · iniziata ${ago(s.started_at)}</div></div><span class="btn sm primary" data-rec="${s.id}">Unisciti</span></a>`).join('')}
     <div class="hero" style="margin-top:12px">
@@ -36,7 +37,7 @@ export async function viewHome(app) {
   </div>${nav('home')}`;
   $$('[data-rec]').forEach(b => b.onclick = e => { e.preventDefault(); go('#/registra/' + b.dataset.rec); });
   $$('[data-acc]').forEach(b => b.onclick = async () => { try { const g = await api.answerInvite(b.dataset.acc, true); toast('Sei nel gruppo'); go('#/gruppo/' + g); } catch (e) { toast(api.errText(e)); } });
-  $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); viewHome(app); });
+  $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); refresh(); });
 }
 
 export async function viewAuth(app) {
@@ -51,23 +52,73 @@ export async function viewAuth(app) {
         <label class="f">Nome utente<input type="text" id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         ${mode === 'signup' ? '<label class="f">Nome visibile agli altri<input type="text" id="dn" maxlength="40" placeholder="Come ti chiamano in gruppo"></label>' : ''}
         <label class="f">Password<input type="password" id="p" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" minlength="6" required></label>
-        ${mode === 'signup' ? '<p class="small muted" style="margin:0">Niente email: ricordati la password. Se la perdi, chi ha creato un tuo gruppo può impostartene una nuova.</p>' : ''}
+        ${mode === 'signup' ? '<p class="small muted" style="margin:0">Niente email: appena creato l\'account ricevi un codice di recupero da conservare, che ti serve se dimentichi la password.</p>' : ''}
         <p class="err small" id="ae" role="alert"></p>
         <button class="btn primary go">${mode === 'login' ? 'Accedi' : 'Crea account'}</button>
-      </form></div>`;
+      </form>
+      ${mode === 'login' ? '<button type="button" class="btn ghost block" id="forgot" style="margin-top:10px">Password dimenticata?</button>' : ''}</div>`;
     $$('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
+    const fg = $('#forgot'); if (fg) fg.onclick = () => forgotPassword($('#u').value.trim());
     $('#af').onsubmit = async e => {
       e.preventDefault();
       const u = $('#u').value.trim(), p = $('#p').value, btn = e.target.querySelector('button.primary');
       btn.disabled = true; $('#ae').textContent = '';
       try {
         if (mode === 'login') await api.signIn(u, p);
-        else await api.signUp(u, p, $('#dn').value.trim());
+        else {
+          await api.signUp(u, p, $('#dn').value.trim());
+          // senza email il codice è l'unico modo per rientrare da soli: si mostra subito
+          const code = await api.createRecoveryCode().catch(() => null);
+          if (code) await showRecoveryCode(code, 'Account creato.');
+        }
         afterLogin();
       } catch (er) { $('#ae').textContent = api.errText(er); btn.disabled = false; }
     };
   };
   draw();
+}
+
+// Il codice si vede solo qui, una volta: niente chiusura toccando fuori dal pannello.
+export function showRecoveryCode(code, intro = '') {
+  return new Promise(res => sheet(`<h2>Codice di recupero</h2>
+    <p>${esc(intro)} Se dimentichi la password, con questo codice ne imposti una nuova. <b>Conservalo adesso</b> (screenshot o note): non lo vedrai più.</p>
+    <div class="code" style="font-size:24px;letter-spacing:.08em;text-align:center;margin:16px 0;user-select:all;-webkit-user-select:all">${esc(code)}</div>
+    <div class="stack"><button class="btn" id="copy">Copia il codice</button><button class="btn primary" id="done">L'ho conservato</button></div>`,
+    (el, close) => {
+      el.querySelector('#copy').onclick = async () => {
+        try { await navigator.clipboard.writeText(code); toast('Codice copiato'); } catch { toast('Copia non riuscita: scrivilo a mano.'); }
+      };
+      el.querySelector('#done').onclick = () => { close(); res(); };
+    }, { modal: true }));
+}
+
+function forgotPassword(username = '') {
+  sheet(`<form id="rf" class="stack"><h2>Nuova password</h2>
+    <p class="small muted" style="margin:0">Ti serve il codice di recupero avuto quando hai creato l'account (o l'ultimo generato nelle impostazioni).</p>
+    <label class="f">Nome utente<input type="text" id="ru" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc(username)}"></label>
+    <label class="f">Codice di recupero<input type="text" id="rc" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required></label>
+    <label class="f">Nuova password<input type="password" id="rp" autocomplete="new-password" minlength="6" required></label>
+    <p class="err small" id="re" role="alert"></p>
+    <div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">Imposta</button></div>
+    <p class="small muted" style="margin:0">Non hai il codice? Se nella pagina di un tuo gruppo hai permesso a chi l'ha creato di reimpostare la tua password, chiedilo a quella persona.</p></form>`,
+    (el, close) => {
+      el.querySelector('#rf').onsubmit = async e => {
+        e.preventDefault();
+        const u = el.querySelector('#ru').value.trim(), c = el.querySelector('#rc').value, p = el.querySelector('#rp').value;
+        const btn = el.querySelector('button.primary'), err = el.querySelector('#re');
+        btn.disabled = true; err.textContent = '';
+        try {
+          await api.recoverAccount(u, c, p);
+          await api.signIn(u, p);
+          close();
+          // il codice usato non vale più: se ne crea subito uno nuovo
+          const code = await api.createRecoveryCode().catch(() => null);
+          if (code) await showRecoveryCode(code, 'Password cambiata. Il codice che hai usato non vale più: ecco quello nuovo.');
+          else toast('Password cambiata. Crea un nuovo codice di recupero nelle impostazioni.', 5000);
+          afterLogin();
+        } catch (er) { err.textContent = api.errText(er); btn.disabled = false; }
+      };
+    }, { modal: true });
 }
 
 export async function viewNotifications(app) {
@@ -78,19 +129,24 @@ export async function viewNotifications(app) {
     <div class="list">${list.length ? list.map(n => `<a class="item" href="${esc(n.url || '#/notifiche')}" style="${n.read ? '' : 'border-color:var(--accent)'}"><div class="grow"><div class="t">${esc(n.title)}</div><div class="s" style="white-space:normal">${esc(n.body)}</div><div class="s">${ago(n.created_at)}</div></div></a>`).join('') : '<p class="empty">Nessuna notifica.</p>'}</div>
   </div>${nav('bell')}`;
   $$('[data-acc]').forEach(b => b.onclick = async () => { try { const g = await api.answerInvite(b.dataset.acc, true); toast('Sei nel gruppo'); go('#/gruppo/' + g); } catch (e) { toast(api.errText(e)); } });
-  $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); viewNotifications(app); });
+  $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); refresh(); });
   api.markRead().then(() => setUnread(0));
 }
 
 export async function viewSettings(app) {
   const cal = loadCalibration();
-  const ps = await api.pushState().catch(() => 'unsupported');
+  const [ps, hasCode] = await Promise.all([api.pushState().catch(() => 'unsupported'), api.hasRecoveryCode().catch(() => true)]);
   app.innerHTML = `<div class="page">${topbar('Impostazioni', '#/')}
     <h3>Profilo</h3>
     <div class="card stack"><div><div class="small muted">Nome utente</div><b>@${esc(me.profile?.username)}</b></div>
       <label class="f">Nome visibile<input type="text" id="dn" maxlength="40" value="${esc(me.profile?.display_name)}"></label>
       <button class="btn" id="saveDn">Salva nome</button>
       <button class="btn" id="pw">Cambia password</button></div>
+    <h3>Codice di recupero</h3>
+    <div class="card stack">
+      <p style="margin:0" class="small">${hasCode ? 'Hai un codice di recupero: con quello imposti una nuova password se la dimentichi. Se l\'hai perso, generane uno nuovo: il vecchio smette di funzionare.' : '<b>Non hai un codice di recupero.</b> Senza, se dimentichi la password non puoi più entrare.'}</p>
+      <button class="btn ${hasCode ? '' : 'primary'}" id="rcode">${hasCode ? 'Genera un nuovo codice' : 'Crea il codice di recupero'}</button>
+    </div>
     <h3>Notifiche</h3>
     <div class="card stack">
       <p style="margin:0">Inviti, uscite di gruppo, giri condivisi e soprattutto <b>allarmi di caduta</b> dei compagni.</p>
@@ -114,15 +170,19 @@ export async function viewSettings(app) {
     if (!p) return; if (p.length < 6) return toast('Almeno 6 caratteri.');
     try { await api.changePassword(p); toast('Password cambiata'); } catch (e) { toast(api.errText(e)); }
   };
+  $('#rcode').onclick = async () => {
+    if (hasCode && !(await confirmBox('Generare un nuovo codice? Quello vecchio smetterà di funzionare.', 'Genera'))) return;
+    try { await showRecoveryCode(await api.createRecoveryCode()); refresh(); } catch (e) { toast(api.errText(e)); }
+  };
   const pb = $('#push');
   if (pb) pb.onclick = async () => {
     pb.disabled = true;
     try { if (ps === 'on') { await api.unsubscribePush(); toast('Notifiche disattivate'); } else { await api.subscribePush(); toast('Notifiche attive'); } }
     catch (e) { toast(api.errText(e)); }
-    viewSettings(app);
+    refresh();
   };
   const rs = $('#resetSigns');
-  if (rs) rs.onclick = () => { const c = loadCalibration(); c.signs = null; saveCalibration(c); toast('Orientamento azzerato'); viewSettings(app); };
+  if (rs) rs.onclick = () => { const c = loadCalibration(); c.signs = null; saveCalibration(c); toast('Orientamento azzerato'); refresh(); };
   $('#testAlarm').onclick = () => crashAlarm({ test: true });
   $('#out').onclick = async () => { if (await confirmBox('Uscire dall\'account su questo telefono?', 'Esci')) { await api.signOut(); go('#/accedi'); } };
 }
@@ -146,7 +206,7 @@ export async function viewAlert(app, { params: [id] }) {
     L.marker([a.lat, a.lon], { icon: dotIcon('#ff6b6b', esc(name)) }).addTo(map);
   }
   const r = $('#res');
-  if (r) r.onclick = async () => { await api.resolveAlert(id, own); toast('Allarme chiuso'); viewAlert(app, { params: [id] }); };
+  if (r) r.onclick = async () => { await api.resolveAlert(id, own); toast('Allarme chiuso'); refresh(); };
   return () => map && map.remove();
 }
 
@@ -156,8 +216,9 @@ export async function viewFollow(app, { params: [token] }) {
   const map = makeMap($('#map')); map.setView([42.5, 12.5], 6);
   let mk = null, first = true;
   const load = async () => {
-    const p = await api.followPosition(token).catch(() => null);
-    if (!p) { $('#st').textContent = 'Link non valido o condivisione finita.'; return; }
+    const p = await api.followPosition(token).catch(() => undefined);
+    if (p === undefined) { $('#st').textContent = 'Connessione assente: riprovo tra poco.'; return; }
+    if (!p) { $('#st').textContent = mk ? 'Condivisione finita: il giro è terminato. Il punto sulla mappa è l\'ultimo ricevuto.' : 'Link non valido o condivisione finita.'; return; }
     const stale = (Date.now() - new Date(p.updated_at)) / 1000 > 120;
     $('#st').innerHTML = `<b>${esc(p.display_name)}</b> · ${p.active ? `${fmtInt(p.speed || 0)} km/h · aggiornato ${ago(p.updated_at)}${stale ? ' (segnale perso?)' : ''}` : 'ha finito il giro'}`;
     const ll = [p.lat, p.lon];

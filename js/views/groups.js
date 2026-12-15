@@ -2,7 +2,7 @@
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
 import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, ago, I } from '../ui.js';
-import { nav, topbar } from '../app.js';
+import { nav, topbar, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { decode } from '../track.js';
 import { makeMap, dotIcon, RIDER_COLORS } from '../map.js';
@@ -46,6 +46,7 @@ export async function viewGroup(app, { params: [id] }) {
   if (!g) { app.innerHTML = `<div class="page">${topbar('Gruppo', '#/gruppi')}<p class="empty">Gruppo non trovato o non ne fai parte.</p></div>${nav('groups')}`; return; }
   const [members, sessions, rides] = await Promise.all([api.groupMembers(id), api.groupSessions(id), api.groupRides(id)]);
   const owner = g.owner_id === me.id;
+  const mine = members.find(m => m.user_id === me.id);
   const active = sessions.filter(s => !s.ended_at && Date.now() - new Date(s.started_at) < 18 * 3600e3);
   const past = sessions.filter(s => !active.includes(s));
   const link = base() + '#/entra/' + g.invite_code;
@@ -64,6 +65,7 @@ export async function viewGroup(app, { params: [id] }) {
     <div class="list">${rides.length ? rides.slice(0, 30).map(r => rideItem(r, { showOwner: true })).join('') : '<p class="empty">Nessun giro ancora: avviate un\'uscita.</p>'}</div>
     ${past.length ? `<h3>Uscite passate</h3><div class="list">${past.map(s => `<a class="item" href="#/uscita/${s.id}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="s">${fmtDate(s.started_at)}</div></div><span class="btn sm">Replay</span></a>`).join('')}</div>` : ''}
     <h3>Gruppo</h3>
+    ${!owner && mine ? `<label class="check" style="margin-bottom:10px"><input type="checkbox" id="allowReset" ${mine.allow_reset ? 'checked' : ''}><span><b>Chi ha creato il gruppo può reimpostare la mia password</b><span class="small muted">Utile se perdi sia la password sia il codice di recupero. Attivalo solo se ti fidi: con una nuova password potrebbe entrare nel tuo account. Se lo fa, ricevi una notifica.</span></span></label>` : ''}
     <div class="stack">${owner ? '<button class="btn" id="ren">Rinomina il gruppo</button><button class="btn danger" id="delG">Elimina il gruppo</button>' : '<button class="btn danger" id="leave">Esci dal gruppo</button>'}</div>
   </div>${nav('groups')}`;
 
@@ -80,14 +82,18 @@ export async function viewGroup(app, { params: [id] }) {
     try { const p = await api.inviteUser(id, u); toast(`Invito mandato a ${p.display_name}`); $('#invU').value = ''; } catch (er) { toast(api.errText(er)); }
   };
   if (owner) {
-    $('#newCode').onclick = async () => { if (await confirmBox('Cambiare il codice? I link già mandati smetteranno di funzionare.', 'Cambia')) { await api.newInviteCode(id); viewGroup(app, { params: [id] }); } };
-    $('#ren').onclick = async () => { const n = await promptBox('Nome del gruppo', { value: g.name }); if (n) { await api.renameGroup(id, n.slice(0, 60)); viewGroup(app, { params: [id] }); } };
-    $('#delG').onclick = async () => { if (await confirmBox('Eliminare il gruppo? I giri restano ai loro autori, ma non saranno più condivisi col gruppo.', 'Elimina', true)) { await api.deleteGroup(id); go('#/gruppi'); } };
+    $('#newCode').onclick = async () => { if (await confirmBox('Cambiare il codice? I link già mandati smetteranno di funzionare.', 'Cambia')) { await api.newInviteCode(id); refresh(); } };
+    $('#ren').onclick = async () => { const n = await promptBox('Nome del gruppo', { value: g.name }); if (n) { await api.renameGroup(id, n.slice(0, 60)); refresh(); } };
+    $('#delG').onclick = async () => {
+      if (!(await confirmBox('Eliminare il gruppo? I giri restano ai loro autori, ma non saranno più condivisi col gruppo.', 'Elimina', true))) return;
+      try { await api.deleteGroup(id); go('#/gruppi'); } catch (e) { toast(api.errText(e)); }
+    };
     $$('[data-menu]').forEach(b => b.onclick = () => {
       const m = members.find(x => x.user_id === b.dataset.menu);
-      sheet(`<h2>${esc(m.profiles?.display_name)}</h2><div class="stack" style="margin-top:12px"><button class="btn" id="pw">Imposta una nuova password</button><button class="btn danger" id="rm">Togli dal gruppo</button><button class="btn" data-close>Chiudi</button></div>`,
+      sheet(`<h2>${esc(m.profiles?.display_name)}</h2><div class="stack" style="margin-top:12px">${m.allow_reset ? '<button class="btn" id="pw">Imposta una nuova password</button>' : '<p class="small muted" style="margin:0">Se dimentica password e codice di recupero, puoi impostargliene una nuova solo se te lo permette dalla pagina del gruppo.</p>'}<button class="btn danger" id="rm">Togli dal gruppo</button><button class="btn" data-close>Chiudi</button></div>`,
         (el, close) => {
-          el.querySelector('#pw').onclick = async () => {
+          const pw = el.querySelector('#pw');
+          if (pw) pw.onclick = async () => {
             close();
             const p = await promptBox(`Nuova password per ${m.profiles?.display_name} (almeno 6 caratteri). Comunicagliela tu.`, { type: 'text', ok: 'Imposta' });
             if (!p) return;
@@ -96,11 +102,16 @@ export async function viewGroup(app, { params: [id] }) {
           };
           el.querySelector('#rm').onclick = async () => {
             close();
-            if (await confirmBox(`Togliere ${m.profiles?.display_name} dal gruppo?`, 'Togli', true)) { await api.removeMember(id, m.user_id); viewGroup(app, { params: [id] }); }
+            if (await confirmBox(`Togliere ${m.profiles?.display_name} dal gruppo?`, 'Togli', true)) { await api.removeMember(id, m.user_id); refresh(); }
           };
         });
     });
   } else {
+    const ar = $('#allowReset');
+    if (ar) ar.onchange = async () => {
+      try { await api.setAllowReset(id, ar.checked); toast(ar.checked ? 'Permesso dato' : 'Permesso tolto'); }
+      catch (e) { ar.checked = !ar.checked; toast(api.errText(e)); }
+    };
     $('#leave').onclick = async () => { if (await confirmBox('Uscire dal gruppo?', 'Esci', true)) { await api.removeMember(id, me.id); go('#/gruppi'); } };
   }
 }
@@ -166,6 +177,7 @@ export async function viewSession(app, { params: [sid] }) {
       .subscribe();
     // rete di sicurezza: rilegge ogni 20 s (chi esce dall'uscita non manda eventi con session_id)
     poll = setInterval(async () => {
+      showAlerts().catch(() => {});
       const rows = await api.sessionPositions(sid).catch(() => null);
       if (!rows) return;
       const here = new Set(rows.map(r => r.user_id));
@@ -236,7 +248,7 @@ export async function viewSession(app, { params: [sid] }) {
   const endBtn = $('#end');
   if (endBtn) endBtn.onclick = async () => {
     if (!(await confirmBox('Chiudere l\'uscita per tutti? Chi sta registrando potrà comunque salvare il proprio giro.', 'Chiudi'))) return;
-    await api.endSession(sid); toast('Uscita chiusa'); viewSession(app, { params: [sid] });
+    await api.endSession(sid); toast('Uscita chiusa'); refresh();
   };
   mode === 'live' ? live() : replay();
   return () => { stopAll(); map.remove(); };

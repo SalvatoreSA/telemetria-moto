@@ -2,7 +2,7 @@
 import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I } from '../ui.js';
-import { nav, topbar } from '../app.js';
+import { nav, topbar, refresh } from '../app.js';
 import { decode, cumulative, thin } from '../track.js';
 import { makeMap, coloredTrack, METRICS, dotIcon } from '../map.js';
 import { lineChart, ggChart } from '../charts.js';
@@ -16,20 +16,20 @@ export function rideItem(r, { showOwner } = {}) {
 
 export async function viewRides(app) {
   const tab = sessionStorage.getItem('piega_rides_tab') || 'mine';
-  const [mine, shared, pending] = await Promise.all([api.myRides(), api.sharedWithMe().catch(() => []), idb.allPending()]);
+  const [mine, shared, pending] = await Promise.all([api.myRides(), api.sharedWithMe().catch(() => []), api.myPending()]);
   const list = tab === 'mine' ? mine : shared;
   app.innerHTML = `<div class="page">${topbar('Giri')}
     <div class="seg" role="tablist"><button data-t="mine" class="${tab === 'mine' ? 'on' : ''}">I miei (${mine.length})</button><button data-t="shared" class="${tab === 'shared' ? 'on' : ''}">Condivisi con me (${shared.length})</button></div>
     ${pending.length ? `<div class="banner" style="margin-top:12px">${pending.length === 1 ? '1 giro è' : pending.length + ' giri sono'} sul telefono in attesa di rete. <button class="btn sm" id="up">Carica ora</button></div>` : ''}
     <div class="list" style="margin-top:12px">${list.length ? list.map(r => rideItem(r, { showOwner: tab !== 'mine' })).join('') : `<p class="empty">${tab === 'mine' ? 'Nessun giro ancora. Dalla Home premi «Inizia un giro».' : 'Nessuno ti ha ancora condiviso un giro.'}</p>`}</div>
   </div>${nav('rides')}`;
-  $$('[data-t]').forEach(b => b.onclick = () => { sessionStorage.setItem('piega_rides_tab', b.dataset.t); viewRides(app); });
+  $$('[data-t]').forEach(b => b.onclick = () => { sessionStorage.setItem('piega_rides_tab', b.dataset.t); refresh(); });
   const up = $('#up');
-  if (up) up.onclick = async () => { up.disabled = true; const n = await api.uploadPending(); toast(n ? 'Caricato' : 'Ancora niente rete'); viewRides(app); };
+  if (up) up.onclick = async () => { up.disabled = true; const n = await api.uploadPending(); toast(n ? 'Caricato' : 'Ancora niente rete'); refresh(); };
 }
 
 export async function viewRide(app, { params: [id] }) {
-  const p = (await idb.allPending()).find(x => x.id === id);
+  const p = (await api.myPending()).find(x => x.id === id);
   if (p) {
     const clean = renderRide(app, { ride: { ...p.ride, owner_id: me.id, profiles: { display_name: me.profile?.display_name } }, track: p.track, pending: true });
     // appena il caricamento finisce, ricarica la pagina con le opzioni di condivisione
@@ -49,6 +49,8 @@ export async function viewRide(app, { params: [id] }) {
 export async function viewShared(app, { params: [token] }) {
   const got = await api.getSharedRide(token).catch(() => null);
   if (!got) { app.innerHTML = `<div class="page">${topbar('Giro')}<p class="empty">Link non valido o non più condiviso.</p><a class="btn" href="#/">Apri Piega</a></div>`; return; }
+  // il proprietario va alla pagina completa (con le opzioni di condivisione)
+  if (me.id && got.ride.owner_id === me.id) { location.replace('#/giro/' + got.ride.id); return; }
   return renderRide(app, { ...got, shared: true });
 }
 
@@ -124,7 +126,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     gg.set(p);
   }
   const mk = () => {
-    charts.length = 0;
+    charts.forEach(c => c.destroy()); charts.length = 0;
     const sx = cmp ? { x: cmp.cum } : null;
     charts.push(lineChart($('#cS'), { x: cum, yLabel: 'km/h', onCursor: setCursor, series: [
       ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.s), color: 'rgba(255,255,255,.45)' }] : []),
@@ -157,7 +159,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     mk(); setCursor(0);
     $('#cmpBtn').textContent = 'Cambia giro da confrontare';
   });
-  return () => map.remove();
+  return () => { charts.forEach(c => c.destroy()); gg.destroy(); map.remove(); };
 }
 
 async function pickCompare(ride, cb) {

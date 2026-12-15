@@ -1,0 +1,189 @@
+// Prova completa nel browser (Playwright): BASE=http://localhost:8080/ node test/e2e.cjs
+// Crea utenti di prova "zz_e2e_…" sul backend vero: vanno cancellati alla fine
+// (delete from auth.users where email like 'zz\_%@users.piega.app').
+// SHOTS=cartella salva le schermate.
+const { chromium } = require('playwright');
+const BASE = process.env.BASE || 'http://localhost:8080/';
+const SS = process.env.SHOTS || null;
+const stamp = Date.now().toString(36);
+const user = 'zz_e2e_' + stamp, user2 = 'zz_e2f_' + stamp;
+let fails = 0;
+const ok = (label, v, extra = '') => { if (!v) fails++; console.log(`${v ? 'OK  ' : 'FAIL'} ${label}${extra ? '  ·  ' + extra : ''}`); };
+
+async function hold(page, sel) {
+  const box = await (await page.$(sel)).boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down(); await page.waitForTimeout(1800); await page.mouse.up();
+}
+// sensori finti: telefono verticale sul manubrio, imbardata impostabile
+const SENSORS = () => {
+  window.__sim = { yaw: 0 };
+  setInterval(() => window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+    accelerationIncludingGravity: { x: 0, y: 9.81, z: 0 }, acceleration: { x: 0, y: 0, z: 0 },
+    rotationRate: { alpha: 0, beta: 0, gamma: window.__sim.yaw }, interval: 20 })), 20);
+};
+
+(async () => {
+  const browser = await chromium.launch({ proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost' } : undefined });
+  const opts = { viewport: { width: 390, height: 844 }, permissions: ['geolocation', 'accelerometer', 'gyroscope'], geolocation: { latitude: 45.0, longitude: 9.0, accuracy: 5 } };
+  const ctx = await browser.newContext(opts);
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', e => errs.push('pageerror: ' + e.message));
+  // le risorse fallite si controllano dalle risposte; restano fuori le mappe (bloccate in alcuni
+  // ambienti di prova) e il 400 voluto del codice sbagliato
+  page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errs.push('console: ' + m.text()); });
+  page.on('requestfailed', r => { if (!/basemaps\.cartocdn\.com|nominatim\.openstreetmap\.org/.test(r.url())) errs.push('richiesta fallita: ' + r.url()); });
+  page.on('response', r => { if (r.status() >= 400 && !(r.status() === 400 && r.url().includes('/functions/v1/account-recovery'))) errs.push(`HTTP ${r.status()}: ${r.url()}`); });
+  const shot = async (name, full) => SS && page.screenshot({ path: `${SS}/${name}.png`, fullPage: !!full });
+
+  // ---------------------------------------------------------------- registrazione e codice
+  await page.goto(BASE);
+  await page.waitForSelector('#af', { timeout: 20000 });
+  await shot('01-login');
+  await page.click('[data-m=signup]');
+  await page.fill('#u', user); await page.fill('#dn', 'Pilota Prova'); await page.fill('#p', 'provaprova1');
+  await page.click('#af button.primary');
+  await page.waitForSelector('.sheet .code', { timeout: 20000 });
+  await shot('02-recovery-code');
+  const code = (await page.textContent('.sheet .code')).trim();
+  ok('alla registrazione compare il codice di recupero', /^[2-9A-Z]{4}(-[2-9A-Z]{4}){3}$/.test(code), code.slice(0, 4) + '-…');
+  await page.click('.sheet').catch(() => {});  // tocco fuori: il pannello non deve chiudersi
+  ok('il pannello del codice non si chiude toccando fuori', !!(await page.$('.sheet .code')));
+  await page.click('#done');
+  await page.waitForSelector('.hero', { timeout: 20000 });
+  ok('home senza avviso "codice mancante"', !(await page.$('a.banner[href="#/impostazioni"]')));
+  await shot('03-home');
+
+  // ---------------------------------------------------------------- password dimenticata
+  await page.goto(BASE + '#/impostazioni'); await page.waitForSelector('#out');
+  ok('impostazioni: codice presente', (await page.textContent('body')).includes('Hai un codice di recupero'));
+  await page.click('#out'); await page.click('.sheet #ok');
+  await page.waitForSelector('#forgot', { timeout: 15000 });
+  await page.fill('#u', user);
+  await page.click('#forgot');
+  await page.waitForSelector('#rf');
+  ok('il nome utente passa nel modulo di recupero', (await page.inputValue('#ru')) === user);
+  await page.fill('#rc', 'AAAA-BBBB-CCCC-DDDD'); await page.fill('#rp', 'nuovapass1');
+  await page.click('#rf button.primary');
+  await page.waitForFunction(() => document.querySelector('#re')?.textContent.length > 0, null, { timeout: 15000 });
+  ok('codice sbagliato: messaggio chiaro', (await page.textContent('#re')).includes('sbagliati'), await page.textContent('#re'));
+  await page.fill('#rc', code.toLowerCase());
+  await page.click('#rf button.primary');
+  await page.waitForSelector('.sheet .code', { timeout: 20000 });
+  const code2 = (await page.textContent('.sheet .code')).trim();
+  ok('recupero riuscito: nuovo codice diverso', code2 !== code && code2.length === 19);
+  await page.click('#done');
+  await page.waitForSelector('.hero', { timeout: 20000 });
+  ok('dopo il recupero si è dentro', true);
+
+  // ---------------------------------------------------------------- gruppo, secondo utente, permesso di reset
+  await page.goto(BASE + '#/gruppi'); await page.waitForSelector('#new');
+  await page.click('#new'); await page.fill('#pv', 'Gruppo prova'); await page.click('#pf button.primary');
+  await page.waitForSelector('#startS', { timeout: 15000 });
+  const gUrl = page.url(), inviteCode = (await page.textContent('.code')).trim();
+  await shot('04-group', true);
+  const ctx2 = await browser.newContext(opts), p2 = await ctx2.newPage();
+  p2.on('pageerror', e => errs.push('pageerror(2): ' + e.message));
+  await p2.goto(BASE); await p2.waitForSelector('#af', { timeout: 20000 });
+  await p2.click('[data-m=signup]'); await p2.fill('#u', user2); await p2.fill('#p', 'provaprova1');
+  await p2.click('#af button.primary'); await p2.waitForSelector('.sheet .code', { timeout: 20000 }); await p2.click('#done');
+  await p2.waitForSelector('.hero', { timeout: 20000 });
+  await p2.goto(BASE + '#/entra/' + inviteCode); await p2.waitForSelector('#j', { timeout: 15000 }); await p2.click('#j');
+  await p2.waitForSelector('#allowReset', { timeout: 15000 });
+  ok('il membro vede il permesso di reset, spento', !(await p2.isChecked('#allowReset')));
+  await p2.check('#allowReset'); await p2.waitForTimeout(1500);
+  await page.reload(); await page.waitForSelector('[data-menu]', { timeout: 15000 });
+  await page.click('[data-menu]'); await page.waitForSelector('.sheet #rm');
+  ok('il creatore vede "Imposta una nuova password" dopo il permesso', !!(await page.$('.sheet #pw')));
+  await page.click('.sheet [data-close]');
+  await p2.uncheck('#allowReset'); await p2.waitForTimeout(1500);
+  await page.reload(); await page.waitForSelector('[data-menu]', { timeout: 15000 });
+  await page.click('[data-menu]'); await page.waitForSelector('.sheet #rm');
+  ok('senza permesso il pulsante sparisce', !(await page.$('.sheet #pw')));
+  await page.click('.sheet [data-close]');
+  await ctx2.close();
+
+  // ---------------------------------------------------------------- giro in solitaria con sensori
+  await page.goto(BASE + '#/registra'); await page.waitForSelector('#calBtn');
+  await page.evaluate(SENSORS);
+  await page.click('#calBtn');
+  await page.waitForFunction(() => document.querySelector('#calInfo')?.textContent.includes('Calibrato'), null, { timeout: 10000 });
+  ok('calibrazione', true);
+  await shot('05-prepare', true);
+  await page.click('#startBtn');
+  await page.waitForSelector('.dash');
+  // cerchio di raggio 100 m a 20 m/s, curva a destra (ω = 0,2 rad/s); verso del giroscopio da imparare
+  const R = 100, v = 20, w = v / R, lat0 = 45, lon0 = 9;
+  await page.evaluate(w => { window.__sim.yaw = -w * 180 / Math.PI; }, w);
+  for (let k = 0; k < 45; k++) {
+    const th = w * k, dn = R * Math.cos(th) - R, de = R * Math.sin(th);
+    await ctx.setGeolocation({ latitude: lat0 + dn / 111320, longitude: lon0 + de / (111320 * Math.cos(lat0 * Math.PI / 180)), accuracy: 5 });
+    await page.waitForTimeout(1000);
+    if (k === 30) await shot('06-dash');
+  }
+  const dash = await page.evaluate(() => ({ spd: +document.querySelector('#spd').textContent, lean: document.querySelector('#lgTxt').textContent, mxR: parseInt(document.querySelector('#mxR').textContent), mxL: parseInt(document.querySelector('#mxL').textContent), gpsOnly: document.querySelector('#gpsOnly').hidden }));
+  ok('cruscotto: velocità ≈ 72 km/h', Math.abs(dash.spd - 72) <= 4, dash.spd + ' km/h');
+  ok('cruscotto: piega a destra ≈ 22°', Math.abs(dash.mxR - 22) <= 3 && dash.mxL <= 2, `dx ${dash.mxR}°, sx ${dash.mxL}°`);
+  ok('cruscotto: niente "Solo GPS" con sensori calibrati', dash.gpsOnly === true);
+  await hold(page, '#stop');
+  await page.waitForSelector('#sv', { timeout: 10000 });
+  await page.click('.sheet').catch(() => {});
+  ok('il pannello di salvataggio non si chiude toccando fuori', !!(await page.$('#sv')));
+  await page.click('#sv button.primary');
+  await page.waitForSelector('#map', { timeout: 20000 });
+  await page.waitForTimeout(2500);
+  await shot('07-ride'); await shot('08-ride-full', true);
+  const stats = await page.$$eval('.stat', els => els.map(e => e.innerText.replace(/\n/g, ' ')));
+  ok('statistiche del giro', stats.some(s => /Piega max dx/.test(s) && /2[0-4]°/.test(s)), JSON.stringify(stats.slice(0, 6)));
+  const rideUrl = page.url();
+  // condivisione con link: aperto dal proprietario porta alla pagina completa
+  await page.click('#shareBtn'); await page.waitForSelector('#ls');
+  await page.check('#ls'); await page.waitForTimeout(800);
+  const link = await page.evaluate(() => {
+    let u = null; navigator.share = d => { u = d.url; return Promise.resolve(); };
+    document.querySelector('#sl').click(); return new Promise(r => setTimeout(() => r(u), 300));
+  });
+  ok('il link di condivisione è valido', /#\/s\/[0-9a-f-]{36}$/.test(link || ''), link);
+  await page.click('.sheet [data-close]');
+  await page.goto(link); await page.waitForTimeout(2500);
+  ok('il proprietario che apre il link va alla pagina del giro', page.url() === rideUrl, page.url());
+  await page.check('#pub'); await page.waitForTimeout(1000);
+  await page.goto(BASE + '#/esplora'); await page.waitForTimeout(3000);
+  await shot('09-explore');
+  ok('"Altri risultati" nascosto con pochi giri', !(await page.isVisible('#more')));
+
+  // ---------------------------------------------------------------- uscita di gruppo
+  await page.goto(gUrl); await page.waitForSelector('#startS', { timeout: 15000 });
+  await page.click('#startS'); await page.click('#pf button.primary');
+  await page.waitForSelector('#startBtn', { timeout: 15000 });
+  await page.click('#startBtn'); await page.waitForSelector('.dash');
+  for (let k = 0; k < 14; k++) { await ctx.setGeolocation({ latitude: 45 + k * 0.0002, longitude: 9.001, accuracy: 6 }); await page.waitForTimeout(1000); }
+  const p3 = await ctx.newPage();
+  const sid = await page.evaluate(async () => (await import('./js/idb.js')).idb.getMeta('rec').then(m => m.session_id));
+  await p3.goto(BASE + '#/uscita/' + sid); await p3.waitForTimeout(4000);
+  if (SS) await p3.screenshot({ path: `${SS}/10-session-live.png` });
+  ok('posizione live visibile nell\'uscita', (await p3.$$eval('#who .item', e => e.length)) === 1);
+  await p3.close();
+  await hold(page, '#stop');
+  await page.waitForSelector('#sv'); await page.click('#sv button.primary');
+  await page.waitForSelector('#map', { timeout: 20000 });
+  await page.goto(BASE + '#/uscita/' + sid); await page.waitForSelector('#end', { timeout: 15000 });
+  await page.click('#end'); await page.click('.sheet #ok');
+  await page.waitForSelector('#pp', { timeout: 15000 });
+  ok('uscita chiusa: si passa al replay', true);
+  await page.click('#pp'); await page.waitForTimeout(1500);
+  await shot('11-replay');
+
+  // ---------------------------------------------------------------- allarme di prova
+  await page.goto(BASE + '#/impostazioni'); await page.waitForSelector('#testAlarm');
+  await page.click('#testAlarm'); await page.waitForTimeout(1200);
+  ok('allarme di prova', !!(await page.$('.alarm')));
+  await shot('12-alarm');
+  await page.click('.alarm #ok');
+
+  ok('nessun errore nella pagina', errs.length === 0, errs.slice(0, 5).join(' | '));
+  console.log(`\nutenti di prova: ${user}, ${user2}`);
+  console.log(fails ? `${fails} controlli FALLITI` : 'tutti i controlli superati');
+  await browser.close();
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error('FAIL', e); process.exit(1); });

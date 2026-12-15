@@ -52,13 +52,14 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric }) {
     onCursor && onCursor(lo);
   };
   let dragging = false;
+  const up = () => { dragging = false; };
   cv.addEventListener('pointerdown', e => { dragging = true; pick(e); });
   cv.addEventListener('pointermove', e => { if (dragging || e.pointerType === 'mouse') pick(e); });
-  window.addEventListener('pointerup', () => { dragging = false; });
+  window.addEventListener('pointerup', up);
   cv.addEventListener('touchmove', e => { pick(e); }, { passive: true });
   const ro = new ResizeObserver(draw); ro.observe(box);
   draw();
-  return { setCursor(i) { cursor = i; draw(); }, redraw: draw };
+  return { setCursor(i) { cursor = i; draw(); }, redraw: draw, destroy() { ro.disconnect(); window.removeEventListener('pointerup', up); } };
 }
 
 // Cerchio G: G laterale (x) e longitudinale (y), punti di tutta la traccia.
@@ -84,7 +85,7 @@ export function ggChart(box, samples, max = 1.5) {
     if (cur) { c.fillStyle = '#fff'; c.beginPath(); c.arc(cx + (cur.gx / max) * r, cy - (cur.gy / max) * r, 5, 0, 7); c.fill(); }
   };
   const ro = new ResizeObserver(draw); ro.observe(box); draw();
-  return { set(p) { cur = p; draw(); } };
+  return { set(p) { cur = p; draw(); }, destroy() { ro.disconnect(); } };
 }
 
 // Indicatore di piega per il cruscotto (SVG): arco con la moto inclinata.

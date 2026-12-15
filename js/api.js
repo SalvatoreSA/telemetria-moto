@@ -7,11 +7,12 @@ export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'piega_auth' },
 });
 
-export const me = { id: null, profile: null };
+export const me = { id: null, profile: null, hasCode: null };
 
 const ERR = {
   'Invalid login credentials': 'Nome utente o password sbagliati.',
   'User already registered': 'Questo nome utente è già preso.',
+  'Database error saving new user': 'Nome utente non valido o già preso.',
   'duplicate key value violates unique constraint "profiles_username_key"': 'Questo nome utente è già preso.',
   invalid_code: 'Codice non valido.',
   invite_not_found: 'Invito non più valido.',
@@ -42,13 +43,15 @@ export async function signIn(username, password) {
   await loadMe();
 }
 export async function signOut() {
+  // le notifiche di questo account non devono più arrivare su questo telefono
   await unsubscribePush().catch(() => {});
-  await sb.auth.signOut();
-  me.id = null; me.profile = null;
+  me.id = null; me.profile = null; me.hasCode = null;
+  await sb.auth.signOut().catch(() => {});
 }
 export async function loadMe() {
   const { data } = await sb.auth.getSession();
   const u = data.session?.user;
+  if ((u ? u.id : null) !== me.id) me.hasCode = null;
   me.id = u ? u.id : null;
   me.profile = u ? (await sb.from('profiles').select('*').eq('id', u.id).maybeSingle()).data : null;
   return me;
@@ -58,6 +61,37 @@ export async function updateProfile(display_name) {
   me.profile.display_name = display_name;
 }
 export async function changePassword(password) { chk(await sb.auth.updateUser({ password })); }
+
+// ------------------------------------------------------------ recupero password (senza email)
+async function fnError(error) {
+  try { return (await error.context.json()).error || ''; } catch { return ''; }
+}
+// Nuovo codice personale: il server lo mostra una volta sola, quello vecchio smette di valere.
+export async function createRecoveryCode() {
+  const { data, error } = await sb.functions.invoke('account-recovery', { body: { action: 'create' } });
+  if (error || !data?.code) throw new Error('Non è stato possibile creare il codice: riprova quando hai rete.');
+  me.hasCode = true;
+  return data.code;
+}
+export async function hasRecoveryCode() {
+  if (me.hasCode != null) return me.hasCode;
+  const { data, error } = await sb.rpc('has_recovery_code');
+  if (error) return true;  // nel dubbio (rete assente) non si mostra l'avviso
+  return (me.hasCode = !!data);
+}
+export async function recoverAccount(username, code, password) {
+  const { error } = await sb.functions.invoke('account-recovery', { body: { action: 'reset', username: username.trim(), code, password } });
+  if (!error) return;
+  const k = await fnError(error);
+  throw new Error(k === 'locked' ? 'Troppi tentativi sbagliati: per questo account riprova tra un\'ora.'
+    : k === 'weak_password' ? 'La password deve avere almeno 6 caratteri.'
+    : k === 'invalid' ? 'Nome utente o codice sbagliati.'
+    : 'Servizio non raggiungibile: riprova quando hai rete.');
+}
+export async function setAllowReset(gid, allow) {
+  const rows = chk(await sb.from('group_members').update({ allow_reset: allow }).eq('group_id', gid).eq('user_id', me.id).select('allow_reset'));
+  if (!rows.length) throw new Error('Non fai più parte di questo gruppo.');
+}
 
 // ------------------------------------------------------------ giri
 const RIDE_LIST = 'id, owner_id, group_id, session_id, title, place, visibility, link_shared, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel, start_lat, start_lon, profiles!rides_owner_id_fkey(display_name), groups(name)';
@@ -116,9 +150,14 @@ export async function saveRide({ id, t0, samples, title, visibility, group_id, s
     ...st,
   };
   const track = encode(samples, t0);
-  await idb.putPending({ id, ride, track });
+  // owner: sullo stesso telefono può poi accedere un altro account, che non deve caricarlo come suo
+  await idb.putPending({ id, owner: me.id, ride, track });
   uploadPending();
   return ride;
+}
+// Giri in attesa di caricamento dell'account attuale.
+export async function myPending() {
+  return (await idb.allPending()).filter(p => !p.owner || p.owner === me.id);
 }
 async function placeName(lat, lon) {
   try {
@@ -133,13 +172,20 @@ export function uploadPending() {
   uploading = (async () => {
     if (!me.id) return 0;
     let done = 0;
-    for (const p of await idb.allPending()) {
+    for (const p of await myPending()) {
       try {
         if (!p.ride.place && p.ride.start_lat != null) {
           p.ride.place = await placeName(p.ride.start_lat, p.ride.start_lon);
           await idb.putPending(p);
         }
-        const { error } = await sb.from('rides').upsert({ ...p.ride, owner_id: me.id });
+        let { error } = await sb.from('rides').upsert({ ...p.ride, owner_id: me.id });
+        if (error && p.ride.group_id && (error.code === '23503' || /not_group_member|session_group_mismatch/.test(error.message || ''))) {
+          // gruppo lasciato o eliminato (o uscita eliminata) prima del caricamento:
+          // il giro resta personale invece di restare in attesa per sempre
+          p.ride.group_id = null; p.ride.session_id = null;
+          await idb.putPending(p);
+          ({ error } = await sb.from('rides').upsert({ ...p.ride, owner_id: me.id }));
+        }
         if (error) throw error;
         const { error: e2 } = await sb.from('ride_tracks').upsert({ ride_id: p.id, data: p.track });
         if (e2) throw e2;
@@ -171,13 +217,15 @@ export async function newInviteCode(id) {
   return code;
 }
 export async function groupMembers(id) {
-  return chk(await sb.from('group_members').select('user_id, role, joined_at, profiles(username, display_name)').eq('group_id', id).order('joined_at'));
+  return chk(await sb.from('group_members').select('user_id, role, joined_at, allow_reset, profiles(username, display_name)').eq('group_id', id).order('joined_at'));
 }
 export async function removeMember(gid, uid) { chk(await sb.from('group_members').delete().eq('group_id', gid).eq('user_id', uid)); }
 export async function groupPreview(code) { return (chk(await sb.rpc('group_preview', { code })) || [])[0] || null; }
 export async function joinGroup(code) { return chk(await sb.rpc('join_group', { code })); }
 export async function findUser(username) {
-  return chk(await sb.from('profiles').select('id, username, display_name').ilike('username', username.trim()).maybeSingle());
+  // uguaglianza esatta (la colonna è citext, quindi senza distinzione di maiuscole):
+  // con ilike "_" e "*" farebbero da jolly e si troverebbe la persona sbagliata
+  return chk(await sb.from('profiles').select('id, username, display_name').eq('username', username.trim()).maybeSingle());
 }
 export async function inviteUser(gid, username) {
   const p = await findUser(username);
@@ -198,7 +246,9 @@ export async function resetMemberPassword(user_id, password) {
   const { data, error } = await sb.functions.invoke('reset-password', { body: { user_id, password } });
   if (error) {
     let msg = 'Non è stato possibile cambiare la password.';
-    try { const j = await error.context.json(); if (j.error === 'forbidden') msg = 'Solo chi ha creato il gruppo può farlo.'; } catch {}
+    const k = await fnError(error);
+    if (k === 'forbidden') msg = 'Si può fare solo per i membri che lo hanno permesso nella pagina del gruppo.';
+    else if (k === 'weak_password') msg = 'La password deve avere almeno 6 caratteri.';
     throw new Error(msg);
   }
   return data;
@@ -228,6 +278,11 @@ export async function pushPosition(p) {
   const { error } = await sb.from('live_positions').upsert({ user_id: me.id, updated_at: new Date().toISOString(), active: true, ...p });
   if (error) console.warn('live', error);
 }
+// Spegne una posizione rimasta accesa da una registrazione chiusa male (ferma da più di 2 minuti).
+export async function stopStalePosition() {
+  await sb.from('live_positions').update({ active: false, session_id: null, follow_token: null, notify_ids: [] })
+    .eq('user_id', me.id).eq('active', true).lt('updated_at', new Date(Date.now() - 120000).toISOString());
+}
 export async function stopPosition() {
   await sb.from('live_positions').update({ active: false, session_id: null, follow_token: null, notify_ids: [] }).eq('user_id', me.id);
 }
@@ -244,16 +299,15 @@ export async function friends() {
   for (const r of rows) if (r.user_id !== me.id) m.set(r.user_id, r.profiles);
   return [...m].map(([id, p]) => ({ id, ...p })).sort((a, b) => a.display_name.localeCompare(b.display_name));
 }
-export async function myLiveNotify() {
-  const r = (await sb.from('live_positions').select('*').eq('user_id', me.id).maybeSingle()).data;
-  return r ? r.notify_ids || [] : [];
-}
 
 // ------------------------------------------------------------ allarmi
-export async function raiseAlert({ session_id, lat, lon, notify_ids, follow_token }) {
-  const id = crypto.randomUUID();
-  chk(await sb.from('alerts').insert({ id, session_id: session_id || null, lat, lon, notify_ids: notify_ids || [], follow_token: follow_token || null }));
+// Si può ripetere con lo stesso id: se l'allarme era già stato inserito si passa all'invio.
+export async function raiseAlert({ id = crypto.randomUUID(), session_id, lat, lon, notify_ids, follow_token }) {
+  const { error } = await sb.from('alerts').insert({ id, session_id: session_id || null, lat, lon, notify_ids: notify_ids || [], follow_token: follow_token || null });
+  if (error && error.code !== '23505') throw error;
   const r = await sb.functions.invoke('notify', { body: { kind: 'alert', id } });
+  // senza questo controllo un invio fallito sembrerebbe "nessuno da avvisare"
+  if (r.error) throw r.error;
   return { id, result: r.data };
 }
 export async function resolveAlert(id, own) {
@@ -277,26 +331,46 @@ function b64ToBytes(s) {
   return Uint8Array.from(b, c => c.charCodeAt(0));
 }
 export function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+// serviceWorker.ready non si risolve mai se il service worker non si è installato: si aspetta poco
+async function swReady(ms = 4000) {
+  return Promise.race([navigator.serviceWorker.ready, new Promise(res => setTimeout(() => res(null), ms))]);
+}
+// Attive solo se l'iscrizione di questo telefono appartiene all'account attuale
+// (su un telefono usato prima da un altro account potrebbe essere sua).
 export async function pushState() {
   if (!pushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
-  const reg = await navigator.serviceWorker.ready;
-  return (await reg.pushManager.getSubscription()) ? 'on' : 'off';
+  const reg = await swReady();
+  if (!reg) return 'unsupported';
+  const sub = await reg.pushManager.getSubscription();
+  if (!sub) return 'off';
+  const mine = chk(await sb.from('push_subscriptions').select('id').eq('endpoint', sub.endpoint));
+  return mine.length ? 'on' : 'off';
+}
+// Dopo l'accesso: se il telefono è già iscritto alle notifiche, l'iscrizione passa all'account attuale.
+export async function syncPush() {
+  if (!me.id || !pushSupported() || Notification.permission !== 'granted') return;
+  const reg = await swReady();
+  const sub = reg && await reg.pushManager.getSubscription();
+  if (sub) await claimPush(sub);
+}
+async function claimPush(sub) {
+  const j = sub.toJSON();
+  chk(await sb.rpc('claim_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
 }
 export async function subscribePush() {
   if (!pushSupported()) throw new Error('Questo browser non supporta le notifiche push.');
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') throw new Error('Permesso per le notifiche negato.');
-  const reg = await navigator.serviceWorker.ready;
+  const reg = await swReady();
+  if (!reg) throw new Error('Notifiche non disponibili: ricarica l\'app e riprova.');
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC_KEY) });
-  const j = sub.toJSON();
-  await sb.from('push_subscriptions').delete().eq('endpoint', j.endpoint);
-  chk(await sb.from('push_subscriptions').insert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }));
+  await claimPush(sub);
 }
 export async function unsubscribePush() {
   if (!pushSupported()) return;
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription();
+  const reg = await swReady();
+  const sub = reg && await reg.pushManager.getSubscription();
   if (sub) { await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
 }

@@ -47,7 +47,14 @@ export function setUnread(n) {
   el.textContent = n > 9 ? '9+' : n;
 }
 
+// Le schermate caricano dati prima di disegnarsi: se nel frattempo si cambia pagina, quella
+// vecchia non deve restare sopra la nuova né tenersi timer e mappe.
+let routeSeq = 0, drawnSeq = 0;
+// Ridisegna la pagina attuale passando dal router, così timer, canali e mappe della versione
+// precedente vengono chiusi.
+export function refresh() { return route(); }
 async function route() {
+  const seq = ++routeSeq;
   const h = location.hash || '#/';
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
   for (const [rx, view, tab, open] of ROUTES) {
@@ -60,8 +67,17 @@ async function route() {
     window.scrollTo(0, 0);
     try {
       const c = await view(app, { params: m.slice(1), tab });
+      if (seq !== routeSeq) {
+        if (typeof c === 'function') { try { c(); } catch {} }
+        // la pagina attuale era già pronta e questa l'ha coperta: va ridisegnata
+        if (drawnSeq === routeSeq) route();
+        return;
+      }
+      drawnSeq = seq;
       if (typeof c === 'function') cleanup = c;
     } catch (e) {
+      if (seq !== routeSeq) return;  // errore di una pagina già lasciata: non va mostrato
+      drawnSeq = seq;
       console.error(e);
       app.innerHTML = `<div class="page">${topbar('Ops', '#/')}<p class="err">${esc(api.errText(e))}</p><button class="btn" onclick="location.reload()">Riprova</button></div>${me.id ? nav(tab) : ''}`;
     }
@@ -87,6 +103,7 @@ function listen() {
 
 export function afterLogin() {
   listen();
+  api.syncPush().catch(() => {});
   api.uploadPending().then(n => { if (n) toast(n === 1 ? 'Giro caricato' : `${n} giri caricati`); });
   const next = sessionStorage.getItem('piega_after');
   sessionStorage.removeItem('piega_after');
@@ -101,7 +118,11 @@ async function boot() {
   app.innerHTML = `<div class="auth" style="text-align:center"><div class="logo" style="margin:30vh auto 0">${LOGO}</div></div>`;
   await api.loadMe().catch(() => {});
   sb.auth.onAuthStateChange((ev) => {
-    if (ev === 'SIGNED_OUT') { me.id = null; me.profile = null; listen(); }
+    if (ev !== 'SIGNED_OUT' || !me.id) return;
+    // accesso revocato (password cambiata altrove) o uscita: si torna al login, ma non durante una
+    // registrazione: il giro resta sul telefono e si carica dopo il nuovo accesso
+    me.id = null; me.profile = null; me.hasCode = null; listen();
+    if (!document.querySelector('.dash') && location.hash !== '#/accedi') { toast('Accedi di nuovo.'); go('#/accedi'); }
   });
   if (me.id) listen();
   window.addEventListener('hashchange', route);
@@ -111,7 +132,10 @@ async function boot() {
   await route();
   if (me.id) {
     api.uploadPending().then(n => { if (n) toast(n === 1 ? 'Giro caricato' : `${n} giri caricati`); });
-    checkInterrupted();
+    api.syncPush().catch(() => {});
+    // posizione live rimasta accesa da una registrazione chiusa male: se non c'è niente da
+    // riprendere, si spegne (se c'è, decide chi riprende o salva il giro)
+    if (!(await checkInterrupted())) api.stopStalePosition().catch(() => {});
   }
 }
 boot();

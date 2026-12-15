@@ -12,12 +12,13 @@ export function toast(msg, ms = 2800) {
   clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, ms);
 }
 
-export function sheet(html, onMount) {
+// modal: un tocco fuori dal pannello non lo chiude (si chiude solo con i suoi pulsanti).
+export function sheet(html, onMount, { modal = false } = {}) {
   const w = document.createElement('div');
   w.className = 'sheet';
   w.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`;
   const close = () => w.remove();
-  w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) close(); });
+  w.addEventListener('click', e => { if ((e.target === w && !modal) || e.target.closest('[data-close]')) close(); });
   document.body.appendChild(w);
   onMount && onMount(w.firstElementChild, close);
   return close;
