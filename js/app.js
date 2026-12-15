@@ -3,12 +3,21 @@ import * as api from './api.js';
 import { sb, me } from './api.js';
 import { $, esc, go, toast, I, LOGO, ago } from './ui.js';
 import { idb } from './idb.js';
-import { viewRecord, checkInterrupted } from './views/record.js';
+import { viewRecord, checkInterrupted, dashNotice } from './views/record.js';
 import { viewRides, viewRide, viewShared, viewExplore } from './views/rides.js';
 import { viewGroups, viewGroup, viewJoin, viewSession } from './views/groups.js';
 import { viewHome, viewAuth, viewNotifications, viewSettings, viewAlert, viewFollow } from './views/misc.js';
 
 const app = $('#app');
+// app aggiunta alla Home (niente barre del browser): alcuni ritocchi di stile
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+document.documentElement.classList.toggle('standalone', standalone);
+// barra di caricamento in alto, solo se la pagina ci mette più di un attimo
+const loadbar = document.createElement('div');
+loadbar.className = 'loadbar'; loadbar.setAttribute('aria-hidden', 'true');
+document.body.appendChild(loadbar);
+let loadT = null;
+const loading = on => { clearTimeout(loadT); if (on) loadT = setTimeout(() => loadbar.classList.add('on'), 150); else loadbar.classList.remove('on'); };
 let cleanup = null;
 let unread = 0;
 
@@ -65,8 +74,10 @@ async function route() {
       return go('#/accedi');
     }
     window.scrollTo(0, 0);
+    loading(true);
     try {
       const c = await view(app, { params: m.slice(1), tab });
+      if (seq === routeSeq) loading(false);
       if (seq !== routeSeq) {
         if (typeof c === 'function') { try { c(); } catch {} }
         // la pagina attuale era già pronta e questa l'ha coperta: va ridisegnata
@@ -77,6 +88,7 @@ async function route() {
       if (typeof c === 'function') cleanup = c;
     } catch (e) {
       if (seq !== routeSeq) return;  // errore di una pagina già lasciata: non va mostrato
+      loading(false);
       drawnSeq = seq;
       console.error(e);
       app.innerHTML = `<div class="page">${topbar('Ops', '#/')}<p class="err">${esc(api.errText(e))}</p><button class="btn" onclick="location.reload()">Riprova</button></div>${me.id ? nav(tab) : ''}`;
@@ -95,7 +107,7 @@ function listen() {
       setUnread(unread + 1);
       const n = p.new;
       toast(n.title);
-      if (n.kind === 'alert' && !document.querySelector('.dash')) go(n.url || '#/notifiche');
+      if (n.kind === 'alert') { if (document.querySelector('.dash')) dashNotice(n); else go(n.url || '#/notifiche'); }
     })
     .subscribe();
   api.unreadCount().then(setUnread).catch(() => {});

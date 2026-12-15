@@ -1,10 +1,13 @@
 // Mappe con Leaflet: traccia colorata per velocità, piega o G.
 const TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+// target="_blank": nell'app aggiunta alla Home non c'è il tasto Indietro del browser, e un link
+// aperto lì dentro farebbe perdere l'app
+const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
 
 export function makeMap(el, opts = {}) {
   const m = L.map(el, { zoomControl: false, attributionControl: true, preferCanvas: true, ...opts });
   L.tileLayer(TILES, { attribution: ATTR, subdomains: 'abcd', maxZoom: 20, detectRetina: true }).addTo(m);
+  if (m.attributionControl) m.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   return m;
 }
 
@@ -20,6 +23,17 @@ export function colorAt(t) {
   }
   return 'rgb(255,60,60)';
 }
+// sfumatura CSS con gli stessi colori della traccia, per la legenda
+export const GRADIENT = `linear-gradient(90deg, ${STOPS.map(([t, c]) => `rgb(${c.join(',')}) ${t * 100}%`).join(', ')})`;
+
+// Legenda dentro la mappa (in basso a sinistra): che cosa dicono i colori della traccia.
+export function legendControl(map) {
+  const c = L.control({ position: 'bottomleft' });
+  c.onAdd = () => { const d = L.DomUtil.create('div', 'maplegend'); L.DomEvent.disableClickPropagation(d); return d; };
+  c.addTo(map);
+  return { set(html) { c.getContainer().innerHTML = html; } };
+}
+
 export const METRICS = {
   speed: { label: 'Velocità', get: p => p.s, unit: 'km/h' },
   lean: { label: 'Piega', get: p => Math.abs(p.l), unit: '°' },

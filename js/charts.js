@@ -94,7 +94,7 @@ export function leanGaugeSVG() {
     <path d="M14 104 A86 86 0 0 1 186 104" fill="none" stroke="#222" stroke-width="12" stroke-linecap="round"/>
     <path id="lgL" d="" fill="none" stroke="var(--left)" stroke-width="12" stroke-linecap="round"/>
     <path id="lgR" d="" fill="none" stroke="var(--right)" stroke-width="12" stroke-linecap="round"/>
-    <g id="lgBike" transform="rotate(0 100 104)"><line x1="100" y1="104" x2="100" y2="34" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="100" cy="104" r="7" fill="#fff"/></g>
+    <g id="lgBike" class="needle"><line x1="100" y1="104" x2="100" y2="34" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="100" cy="104" r="7" fill="#fff"/></g>
      <text id="lgTxt" x="100" y="144" text-anchor="middle" fill="#fff" font-family="Barlow Condensed, sans-serif" font-weight="800" font-size="34">0°</text>
   </svg>`;
 }
@@ -107,6 +107,7 @@ export function setLeanGauge(root, deg) {
   };
   root.querySelector('#lgL').setAttribute('d', a < -0.5 ? arc(0, a) : '');
   root.querySelector('#lgR').setAttribute('d', a > 0.5 ? arc(0, a) : '');
-  root.querySelector('#lgBike').setAttribute('transform', `rotate(${a.toFixed(1)} 100 104)`);
+  // rotazione via CSS: la transizione rende fluido il movimento tra un campione e l'altro
+  root.querySelector('#lgBike').style.transform = `rotate(${a.toFixed(1)}deg)`;
   root.querySelector('#lgTxt').textContent = `${Math.round(Math.abs(a))}°`;
 }

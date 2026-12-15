@@ -289,6 +289,10 @@ export async function stopPosition() {
 export async function sessionPositions(sid) {
   return chk(await sb.from('live_positions').select('*, profiles(display_name)').eq('session_id', sid).eq('active', true));
 }
+// allarmi aperti di un'uscita (per il cruscotto e la pagina dell'uscita)
+export async function sessionAlerts(sid) {
+  return chk(await sb.from('alerts').select('id, user_id, lat, lon, created_at, profiles(display_name)').eq('session_id', sid).eq('status', 'sent').order('created_at', { ascending: false }));
+}
 export async function followPosition(token) { return (chk(await sb.rpc('get_follow_position', { token })) || [])[0] || null; }
 export async function friends() {
   // persone dei miei gruppi: tra loro si scelgono gli amici da avvisare

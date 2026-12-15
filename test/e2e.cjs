@@ -1,10 +1,13 @@
 // Prova completa nel browser (Playwright): BASE=http://localhost:8080/ node test/e2e.cjs
 // Crea utenti di prova "zz_e2e_…" sul backend vero: vanno cancellati alla fine
 // (delete from auth.users where email like 'zz\_%@users.piega.app').
-// SHOTS=cartella salva le schermate.
+// SHOTS=cartella salva le schermate (anche in orizzontale). SAFE=1 simula le zone riservate di
+// iPhone a tutto schermo (tacca in alto, barra in basso, tacca di lato in orizzontale).
 const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:8080/';
 const SS = process.env.SHOTS || null;
+const SAFE = process.env.SAFE ? `:root{--safe-t:47px!important;--safe-b:34px!important}
+@media (orientation: landscape){:root{--safe-t:0px!important;--safe-b:21px!important;--safe-l:47px!important;--safe-r:47px!important}}` : null;
 const stamp = Date.now().toString(36);
 const user = 'zz_e2e_' + stamp, user2 = 'zz_e2f_' + stamp;
 let fails = 0;
@@ -26,6 +29,7 @@ const SENSORS = () => {
   const browser = await chromium.launch({ proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost' } : undefined });
   const opts = { viewport: { width: 390, height: 844 }, permissions: ['geolocation', 'accelerometer', 'gyroscope'], geolocation: { latitude: 45.0, longitude: 9.0, accuracy: 5 } };
   const ctx = await browser.newContext(opts);
+  if (SAFE) await ctx.addInitScript(css => addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }), SAFE);
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push('pageerror: ' + e.message));
@@ -35,6 +39,13 @@ const SENSORS = () => {
   page.on('requestfailed', r => { if (!/basemaps\.cartocdn\.com|nominatim\.openstreetmap\.org/.test(r.url())) errs.push('richiesta fallita: ' + r.url()); });
   page.on('response', r => { if (r.status() >= 400 && !(r.status() === 400 && r.url().includes('/functions/v1/account-recovery'))) errs.push(`HTTP ${r.status()}: ${r.url()}`); });
   const shot = async (name, full) => SS && page.screenshot({ path: `${SS}/${name}.png`, fullPage: !!full });
+  // schermata in orizzontale (telefono girato), poi si torna in verticale
+  const shotLand = async (name, pg = page) => {
+    if (!SS) return;
+    await pg.setViewportSize({ width: 844, height: 390 }); await pg.waitForTimeout(700);
+    await pg.screenshot({ path: `${SS}/${name}.png` });
+    await pg.setViewportSize({ width: 390, height: 844 }); await pg.waitForTimeout(400);
+  };
 
   // ---------------------------------------------------------------- registrazione e codice
   await page.goto(BASE);
@@ -101,7 +112,6 @@ const SENSORS = () => {
   await page.click('[data-menu]'); await page.waitForSelector('.sheet #rm');
   ok('senza permesso il pulsante sparisce', !(await page.$('.sheet #pw')));
   await page.click('.sheet [data-close]');
-  await ctx2.close();
 
   // ---------------------------------------------------------------- giro in solitaria con sensori
   await page.goto(BASE + '#/registra'); await page.waitForSelector('#calBtn');
@@ -120,6 +130,7 @@ const SENSORS = () => {
     await ctx.setGeolocation({ latitude: lat0 + dn / 111320, longitude: lon0 + de / (111320 * Math.cos(lat0 * Math.PI / 180)), accuracy: 5 });
     await page.waitForTimeout(1000);
     if (k === 30) await shot('06-dash');
+    if (k === 33) { await shotLand('06b-dash-landscape'); k += 1; }
   }
   const dash = await page.evaluate(() => ({ spd: +document.querySelector('#spd').textContent, lean: document.querySelector('#lgTxt').textContent, mxR: parseInt(document.querySelector('#mxR').textContent), mxL: parseInt(document.querySelector('#mxL').textContent), gpsOnly: document.querySelector('#gpsOnly').hidden }));
   ok('cruscotto: velocità ≈ 72 km/h', Math.abs(dash.spd - 72) <= 4, dash.spd + ' km/h');
@@ -158,11 +169,34 @@ const SENSORS = () => {
   await page.waitForSelector('#startBtn', { timeout: 15000 });
   await page.click('#startBtn'); await page.waitForSelector('.dash');
   for (let k = 0; k < 14; k++) { await ctx.setGeolocation({ latitude: 45 + k * 0.0002, longitude: 9.001, accuracy: 6 }); await page.waitForTimeout(1000); }
-  const p3 = await ctx.newPage();
   const sid = await page.evaluate(async () => (await import('./js/idb.js')).idb.getMeta('rec').then(m => m.session_id));
+  // il secondo pilota è nell'uscita, 1,1 km più a nord, e poi lancia un allarme di caduta
+  await p2.evaluate(async sid => {
+    const api = await import('./js/api.js');
+    await api.pushPosition({ lat: 45.0126, lon: 9.001, speed: 48, heading: 0, session_id: sid, follow_token: null, notify_ids: [] });
+  }, sid);
+  await page.waitForFunction(() => document.querySelector('#grpN')?.textContent === '1', null, { timeout: 25000 });
+  await page.click('#dseg [data-v=grp]');
+  await page.waitForSelector('#glist .gitem', { timeout: 15000 });
+  const gi = await page.textContent('#glist .gitem');
+  ok('cruscotto di gruppo: il compagno con la distanza', /km/.test(gi) && /1,[01] km/.test(gi), gi.replace(/\s+/g, ' ').trim());
+  await page.waitForTimeout(500); await shot('10a-dash-group');
+  await shotLand('10b-dash-group-landscape');
+  await p2.evaluate(async sid => {
+    const api = await import('./js/api.js');
+    await api.raiseAlert({ session_id: sid, lat: 45.0126, lon: 9.001, notify_ids: [], follow_token: null });
+  }, sid);
+  await page.waitForSelector('#dalert:not([hidden])', { timeout: 25000 });
+  ok('cruscotto: allarme del compagno ben visibile', (await page.textContent('#dalert')).includes('potrebbe essere caduto'));
+  await page.waitForTimeout(3000);
+  ok('l\'allarme compare una volta sola', await page.isHidden('#dnote'));
+  await shot('10c-dash-alert');
+  await page.click('#dseg [data-v=inst]');
+  await ctx2.close();
+  const p3 = await ctx.newPage();
   await p3.goto(BASE + '#/uscita/' + sid); await p3.waitForTimeout(4000);
   if (SS) await p3.screenshot({ path: `${SS}/10-session-live.png` });
-  ok('posizione live visibile nell\'uscita', (await p3.$$eval('#who .item', e => e.length)) === 1);
+  ok('posizioni live visibili nell\'uscita', (await p3.$$eval('#who .item', e => e.length)) === 2);
   await p3.close();
   await hold(page, '#stop');
   await page.waitForSelector('#sv'); await page.click('#sv button.primary');
@@ -173,12 +207,14 @@ const SENSORS = () => {
   ok('uscita chiusa: si passa al replay', true);
   await page.click('#pp'); await page.waitForTimeout(1500);
   await shot('11-replay');
+  await shotLand('11b-replay-landscape');
 
   // ---------------------------------------------------------------- allarme di prova
   await page.goto(BASE + '#/impostazioni'); await page.waitForSelector('#testAlarm');
   await page.click('#testAlarm'); await page.waitForTimeout(1200);
   ok('allarme di prova', !!(await page.$('.alarm')));
   await shot('12-alarm');
+  await shotLand('12b-alarm-landscape');
   await page.click('.alarm #ok');
 
   ok('nessun errore nella pagina', errs.length === 0, errs.slice(0, 5).join(' | '));

@@ -1,7 +1,7 @@
 // Home, accesso, avvisi, impostazioni, allarme, segui un amico.
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDate, fmtInt, ago, I, LOGO } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDate, fmtInt, ago, I, LOGO, countUp } from '../ui.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { crashAlarm } from './record.js';
@@ -26,7 +26,7 @@ export async function viewHome(app) {
     ${active.map(s => `<a class="item" href="#/uscita/${s.id}" style="margin-top:8px;border-color:var(--accent)"><div class="grow"><span class="pill live">Uscita in corso</span><div class="t" style="margin-top:4px">${esc(s.name)}</div><div class="s">${esc(s.groups?.name)} · iniziata ${ago(s.started_at)}</div></div><span class="btn sm primary" data-rec="${s.id}">Unisciti</span></a>`).join('')}
     <div class="hero" style="margin-top:12px">
       <p class="muted" style="margin:0">Ciao ${esc(me.profile?.display_name || '')}</p>
-      <div class="big">${rides.length ? `${fmtKm(total)} km` : 'Pronto?'}</div>
+      <div class="big${rides.length ? ' cu' : ''}">${rides.length ? `${fmtKm(total)} km` : 'Pronto?'}</div>
       <p class="muted" style="margin:4px 0 16px">${rides.length ? `${rides.length} ${rides.length === 1 ? 'giro' : 'giri'} · piega massima ${fmtInt(maxLean)}°` : 'Fissa il telefono al manubrio e registra il primo giro.'}</p>
       <a class="btn primary go" href="#/registra">Inizia un giro</a>
     </div>
@@ -35,6 +35,7 @@ export async function viewHome(app) {
     <div class="list">${rides.length ? rides.slice(0, 5).map(r => rideItem(r)).join('') : '<p class="empty">Ancora nessun giro.</p>'}</div>
     ${rides.length > 5 ? '<a class="btn block ghost" href="#/giri" style="margin-top:8px">Tutti i giri</a>' : ''}
   </div>${nav('home')}`;
+  countUp(app);
   $$('[data-rec]').forEach(b => b.onclick = e => { e.preventDefault(); go('#/registra/' + b.dataset.rec); });
   $$('[data-acc]').forEach(b => b.onclick = async () => { try { const g = await api.answerInvite(b.dataset.acc, true); toast('Sei nel gruppo'); go('#/gruppo/' + g); } catch (e) { toast(api.errText(e)); } });
   $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); refresh(); });

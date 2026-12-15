@@ -1,8 +1,11 @@
 // Simulatore fisico per la fusione dei sensori (node test/sim-recorder.mjs).
-// Una moto virtuale percorre rettilinei, curve, frenate e cadute; il telefono è montato sul
-// manubrio con lo schermo verso il pilota, inclinato all'indietro. Si generano le letture di
-// GPS (1 Hz, con rumore) e sensori di movimento (60 Hz, con rumore, deriva e vibrazioni),
-// con la convenzione di Android o quella di iPhone, e si controlla che cosa stima Recorder.
+// Una moto virtuale percorre rettilinei, curve, esse, frenate e cadute; il telefono è montato
+// sul manubrio a 1 m da terra con lo schermo verso il pilota, inclinato all'indietro. Si
+// generano le letture di GPS (1 Hz, con rumore) e sensori di movimento (60 Hz, con rumore,
+// deriva e vibrazioni), con la convenzione di Android o quella di iPhone, e si controlla che
+// cosa stima Recorder. L'accelerazione del telefono è quella vera del punto in cui sta (anche
+// l'oscillazione quando la moto cambia piega). La piega della moto può differire da quella
+// "teorica" atan(v·ω/g): pilota che si sporge dentro (moto meno piegata) o fuori, gomme larghe.
 import { Recorder, calibrationFrom, CRASH } from '../js/recorder.js';
 import { stats } from '../js/track.js';
 
@@ -36,8 +39,9 @@ function deviceAxes(psi, phi, mount) {
   return { x, y, z: zd, f, rh };
 }
 
-function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true } = {}) {
-  const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0 };
+const H = 1.0;   // altezza del telefono da terra (m)
+function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0 } = {}) {
+  const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0, P: [] };
   const crashes = [];
   const sgn = ios ? -1 : 1;
   const bias = [gauss(gyroBias), gauss(gyroBias), gauss(gyroBias)];
@@ -51,9 +55,9 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
     return { accelerationIncludingGravity: { x: acc[0], y: acc[1], z: acc[2] }, acceleration: { x: lin[0], y: lin[1], z: lin[2] },
       rotationRate: { beta: w[0], gamma: w[1], alpha: w[2] } };
   };
-  // calibrazione: moto dritta e ferma, con vibrazioni del motore acceso
+  // calibrazione: moto ferma (dritta, o inclinata di calLean se fatta male), motore acceso
   {
-    const axes = deviceAxes(0, 0, mount);
+    const axes = deviceAxes(0, calLean * RAD, mount);
     let m = [0, 0, 0];
     for (let i = 0; i < 180; i++) { const r = reading([0, 0, 0], [0, 0, 0], axes, 1.5, 0.3).accelerationIncludingGravity; m = add(m, [r.x, r.y, r.z]); }
     rec = new Recorder({ cal: cal ? calibrationFrom(sc(m, 1 / 180), null) : null, onCrash: e => crashes.push(T) });
@@ -61,7 +65,9 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
   rec.running = true; rec.t0 = Date.now();
   const log = [];
   // segue un profilo: ogni passo dà velocità desiderata e raggio di curva (+ destra, - sinistra, 0 dritto)
-  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false }) {
+  // hang: piega della moto = piega teorica × (1 + hang) (−0,2 pilota dentro, +0,12 gomme larghe)
+  // tilt: moto ferma inclinata (gradi, + destra), per esempio un piede a terra
+  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0 }) {
     const dt = 1 / 60;
     const steps = Math.round(seconds * 60);
     for (let k = 0; k < steps; k++) {
@@ -73,14 +79,23 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
       const psiDotTarget = R ? st.v / R : 0;
       st.psiDot = (st.psiDot || 0) + (psiDotTarget - (st.psiDot || 0)) * (1 - Math.exp(-dt / 0.35));
       st.psi += st.psiDot * dt;
-      let phi = st.v > 0.5 ? Math.atan(st.v * st.psiDot / G) : 0;
+      const phiK = st.v > 0.5 ? Math.atan(st.v * st.psiDot / G) : 0;
+      // la piega della moto segue quella voluta con un minimo di inerzia
+      st.hang = (st.hang || 0) + (hang - (st.hang || 0)) * (1 - Math.exp(-dt / 0.5));
+      st.tilt = (st.tilt || 0) + (tilt * RAD - (st.tilt || 0)) * (1 - Math.exp(-dt / 0.4));
+      let phi = phiK * (1 + st.hang) + st.tilt;
       if (lie) { st.lyingSide += (lie * 85 * RAD - st.lyingSide) * (1 - Math.exp(-dt / 0.3)); phi = st.lyingSide; }
       const phiDot = (phi - st.lastPhi) / dt; st.lastPhi = phi;
       st.phi = phi;
       st.x += st.v * Math.sin(st.psi) * dt; st.y += st.v * Math.cos(st.psi) * dt; st.dist += st.v * dt;
       let axes = deviceAxes(st.psi, phi, mount);
       if (phoneOff || st.phoneOff) { st.phoneOff = true; axes = { ...deviceAxes(st.psi, 0, { tilt: 80 * RAD }), f: axes.f, rh: axes.rh }; }
-      const aKin = add(sc(axes.f, aLong), sc(axes.rh, st.v * st.psiDot));
+      // accelerazione vera del telefono: derivata seconda della sua posizione (contatto + H·su)
+      const up = add(sc([0, 0, 1], Math.cos(phi)), sc(axes.rh, Math.sin(phi)));
+      const P = add([st.x, st.y, 0], sc(up, H));
+      st.P.push(P); if (st.P.length > 3) st.P.shift();
+      const aKin = st.P.length === 3 ? st.P[2].map((x, i) => (x - 2 * st.P[1][i] + st.P[0][i]) / (dt * dt))
+        : add(sc(axes.f, aLong), sc(axes.rh, st.v * st.psiDot));
       const omega = add([0, 0, -st.psiDot], sc(axes.f, phiDot));
       const vib = lie ? 0.03 : st.phoneOff ? 0.2 : st.v > 0.5 ? 0.5 : 0.3;
       let r = reading(lie || st.phoneOff ? [0, 0, 0] : aKin, lie || st.phoneOff ? [0, 0, 0] : omega, axes, bump, vib);
@@ -92,7 +107,7 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
         rec.fix({ coords: { latitude: st.lat0 + n / 111320, longitude: st.lon0 + e / (111320 * Math.cos(st.lat0 * RAD)),
           accuracy: 5, speed: ios && st.v < 0.5 ? -1 : Math.max(0, st.v + gauss(0.15 * noise)), heading: ios ? -1 : null, altitude: 120 } });
       }
-      if (k % 6 === 0) { rec.emit(); const s = rec.samples[rec.samples.length - 1]; if (s) log.push({ ...s, trueLean: phi / RAD * (lie ? 0 : 1), trueV: st.v, trueGx: st.v * st.psiDot / G, trueGy: aLong / G }); }
+      if (k % 6 === 0) { rec.emit(); const s = rec.samples[rec.samples.length - 1]; if (s) log.push({ ...s, live: rec.lean, trueLean: phi / RAD * (lie ? 0 : 1), trueK: phiK / RAD, trueV: st.v, trueGx: st.v * st.psiDot / G, trueGy: aLong / G }); }
     }
   }
   return { rec, drive, log, crashes, st };
@@ -147,6 +162,43 @@ for (const ios of [false, true]) {
   check(`${tag}: distanza`, Math.abs(sm.distance_m / st.dist - 1) < 0.03, `${(sm.distance_m / 1000).toFixed(3)} km (vera ${(st.dist / 1000).toFixed(3)})`);
   check(`${tag}: nessun falso allarme durante il giro`, crashes.length === 0, `${crashes.length} allarmi`);
 }
+
+// ---------------------------------------------------------------- piega vera della moto
+// Si confronta la piega stimata (a fine giro e dal vivo) con quella vera della moto, che con il
+// pilota che si sporge o con gomme larghe è diversa da quella "teorica" atan(v·ω/g).
+const rms = a => Math.sqrt(mean(a.map(x => x * x)));
+function leanRun(name, opts, steps, windows, tol = 2) {
+  for (const ios of [false, true]) {
+    T = 0;
+    const run = makeRun({ ios, mount: { tilt: 25 * RAD, roll: 4 * RAD }, ...opts });
+    run.drive(4, { v: 0 });
+    for (const [sec, o] of steps) run.drive(sec, o);
+    const fin = run.rec.finalize();
+    for (const [label, from, to, useLive] of windows) {
+      const lg = run.log.filter(p => p.t >= (from + 4) * 1000 && p.t < (to + 4) * 1000);
+      const idx = new Map(fin.map(p => [p.t, p]));
+      const est = lg.map(p => useLive ? p.live : idx.get(p.t)?.l ?? NaN);
+      const err = lg.map((p, i) => est[i] - p.trueLean), m = mean(est), tr = mean(lg.map(p => p.trueLean)), th = mean(lg.map(p => p.trueK));
+      check(`${ios ? 'iPhone' : 'Android'}: ${name}: ${label}`, Math.abs(m - tr) < tol && rms(err) < tol * 1.5,
+        `${m.toFixed(1)}° (vera ${tr.toFixed(1)}°, teorica ${th.toFixed(1)}°, scarto medio ${rms(err).toFixed(1)}°)`);
+    }
+  }
+}
+const warm = [[10, { v: 60 / 3.6 }], [8, { v: 60 / 3.6, R: 80 }], [3, { v: 60 / 3.6 }], [8, { v: 60 / 3.6, R: -80 }], [4, { v: 60 / 3.6 }]];  // 0-33 s: versi appresi
+leanRun('pilota dentro la curva', {}, [...warm, [12, { v: 70 / 3.6, R: 90, hang: -0.25 }], [3, { v: 70 / 3.6 }], [12, { v: 70 / 3.6, R: -90, hang: -0.25 }]],
+  [['destra, fine giro', 37, 44], ['sinistra, fine giro', 52, 59], ['destra, dal vivo', 37, 44, true]]);
+leanRun('gomme larghe / pilota fuori', {}, [...warm, [12, { v: 70 / 3.6, R: 90, hang: 0.15 }], [3, { v: 70 / 3.6 }], [12, { v: 70 / 3.6, R: -90, hang: 0.15 }]],
+  [['destra, fine giro', 37, 44], ['sinistra, fine giro', 52, 59], ['sinistra, dal vivo', 52, 59, true]]);
+leanRun('curva lunghissima (90 s, rotonda continua)', { gyroBias: 1 }, [...warm, [90, { v: 50 / 3.6, R: 45 }]],
+  [['ultimi 20 s, fine giro', 103, 123], ['ultimi 20 s, dal vivo', 103, 123, true]]);
+leanRun('esse veloci', {}, [...warm, ...Array.from({ length: 8 }, (_, i) => [2.5, { v: 55 / 3.6, R: i % 2 ? -45 : 45 }])],
+  [['tutto il tratto, fine giro', 34, 53], ['tutto il tratto, dal vivo', 34, 53, true]], 3);
+leanRun('calibrazione fatta sul cavalletto (10° storta)', { calLean: -10 }, [...warm, [40, { v: 80 / 3.6 }], [12, { v: 60 / 3.6, R: 80 }], [3, { v: 60 / 3.6 }], [12, { v: 60 / 3.6, R: -80 }]],
+  [['rettilineo, fine giro', 3, 9], ['curva destra, fine giro', 78, 84], ['curva sinistra, fine giro', 93, 99], ['curva sinistra, dal vivo', 93, 99, true]]);
+leanRun('moto ferma inclinata (piede a terra)', {}, [...warm, [6, { v: 0, accel: 4 }], [8, { v: 0, tilt: -15 }]],
+  [['inclinata a sinistra, dal vivo', 40, 45, true]]);
+leanRun('strada sconnessa in curva', {}, [...warm, [14, { v: 60 / 3.6, R: 80, bump: 6, hang: -0.15 }]],
+  [['fine giro', 37, 46]], 3);
 
 // ---------------------------------------------------------------- cadute e falsi allarmi
 function scenario(name, steps, expectCrash, opts = {}) {

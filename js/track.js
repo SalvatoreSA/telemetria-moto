@@ -1,5 +1,6 @@
 // Traccia: campioni, codifica compatta, statistiche.
-// Campione: { t: ms dall'inizio, la, lo, s: km/h, l: piega gradi (+ destra), gx: G laterale, gy: G longitudinale (+ accelera), al: altitudine m }
+// Campione: { t: ms dall'inizio, la, lo, s: km/h, l: piega della moto in gradi (+ destra), gx: G laterale,
+//   gy: G longitudinale (+ accelera), al: altitudine m, k: piega "teorica" di moto + pilota (facoltativa) }
 
 export const R_EARTH = 6371000;
 export function dist(la1, lo1, la2, lo2) {
@@ -20,6 +21,8 @@ export function move(la, lo, brgDeg, m) {
 // Codifica a interi con differenze: circa 15-25 byte a campione in JSON.
 export function encode(samples, t0) {
   const o = { v: 1, t0, t: [], la: [], lo: [], s: [], l: [], gx: [], gy: [], al: [] };
+  const hasK = samples.some(p => p.k != null);
+  if (hasK) o.k = [];
   let pt = 0, pla = 0, plo = 0;
   for (const p of samples) {
     const t = Math.round(p.t), la = Math.round(p.la * 1e6), lo = Math.round(p.lo * 1e6);
@@ -28,6 +31,7 @@ export function encode(samples, t0) {
     o.s.push(Math.round(p.s * 10)); o.l.push(Math.round(p.l * 10));
     o.gx.push(Math.round(p.gx * 100)); o.gy.push(Math.round(p.gy * 100));
     o.al.push(p.al == null ? null : Math.round(p.al));
+    if (hasK) o.k.push(p.k == null ? null : Math.round(p.k * 10));
   }
   return o;
 }
@@ -37,7 +41,9 @@ export function decode(o) {
   let t = 0, la = 0, lo = 0;
   for (let i = 0; i < o.t.length; i++) {
     t += o.t[i]; la += o.la[i]; lo += o.lo[i];
-    out.push({ t, la: la / 1e6, lo: lo / 1e6, s: o.s[i] / 10, l: o.l[i] / 10, gx: o.gx[i] / 100, gy: o.gy[i] / 100, al: o.al[i] });
+    const p = { t, la: la / 1e6, lo: lo / 1e6, s: o.s[i] / 10, l: o.l[i] / 10, gx: o.gx[i] / 100, gy: o.gy[i] / 100, al: o.al[i] };
+    if (o.k && o.k[i] != null) p.k = o.k[i] / 10;
+    out.push(p);
   }
   return out;
 }
@@ -77,8 +83,9 @@ export function stats(samples) {
   // a 10 campioni/s una finestra di 3 = 0,3 s: elimina i salti dovuti al rumore
   const W = 3;
   st.max_speed = robustMax(samples.map(p => p.s), W);
-  st.max_lean_right = robustMax(samples.map(p => Math.max(0, p.l)), W);
-  st.max_lean_left = robustMax(samples.map(p => Math.max(0, -p.l)), W);
+  // piega solo in marcia: da fermi si vede l'inclinazione della moto (cavalletto, piede a terra)
+  st.max_lean_right = robustMax(samples.map(p => p.s > 10 ? Math.max(0, p.l) : 0), W);
+  st.max_lean_left = robustMax(samples.map(p => p.s > 10 ? Math.max(0, -p.l) : 0), W);
   st.max_g_lat = robustMax(samples.map(p => Math.abs(p.gx)), W);
   st.max_g_brake = robustMax(samples.map(p => Math.max(0, -p.gy)), W);
   st.max_g_accel = robustMax(samples.map(p => Math.max(0, p.gy)), W);
@@ -89,6 +96,14 @@ export function stats(samples) {
   st.distance_m = Math.round(st.distance_m);
   st.cum = cum;
   return st;
+}
+
+// Corpo rispetto alla moto nelle curve vere: quanto la moto piega meno (+) o più (−) della piega
+// "teorica" dell'insieme moto + pilota. Positivo: il pilota si sporge dentro la curva.
+export function bodyLean(samples) {
+  let s = 0, n = 0;
+  for (const p of samples) if (p.k != null && p.s > 30 && Math.abs(p.k) > 15 && Math.sign(p.k) === Math.sign(p.l)) { s += Math.abs(p.k) - Math.abs(p.l); n++; }
+  return n >= 30 ? s / n : null;
 }
 
 export function cumulative(samples) {

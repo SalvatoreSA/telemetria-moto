@@ -13,7 +13,7 @@ export async function viewGroups(app) {
   const [groups, active] = await Promise.all([api.myGroups(), api.activeSessions().catch(() => [])]);
   const live = new Set(active.map(s => s.group_id));
   app.innerHTML = `<div class="page">${topbar('Gruppi')}
-    <div class="row"><button class="btn primary grow" id="new">${I.plus} Crea un gruppo</button><button class="btn grow" id="join">Entra con un codice</button></div>
+    <div class="row"><button class="btn primary grow" id="new">${I.plus} Crea gruppo</button><button class="btn grow" id="join">Entra con codice</button></div>
     <div class="list" style="margin-top:14px">${groups.length ? groups.map(g => `<a class="item" href="#/gruppo/${g.id}"><div class="grow"><div class="t">${esc(g.name)}</div><div class="s">${g.role === 'owner' ? 'Creato da te' : 'Membro'}</div></div>${live.has(g.id) ? '<span class="pill live">Uscita in corso</span>' : ''}</a>`).join('') : '<p class="empty">Non fai ancora parte di nessun gruppo. Creane uno e invita gli amici, o entra con il codice che ti hanno mandato.</p>'}</div>
   </div>${nav('groups')}`;
   $('#new').onclick = async () => {
@@ -147,8 +147,8 @@ export async function viewSession(app, { params: [sid] }) {
 
   // allarmi aperti di questa uscita
   const showAlerts = async () => {
-    const { data } = await sb.from('alerts').select('*').eq('session_id', sid).eq('status', 'sent').order('created_at', { ascending: false });
-    $('#alerts').innerHTML = (data || []).map(a => `<a class="banner" href="#/allarme/${a.id}" style="display:block;margin-bottom:8px;background:rgba(255,107,107,.15);border-color:var(--bad);color:#ffd0d0;text-decoration:none"><b>⚠️ Possibile caduta: ${esc(nameOf(a.user_id))}</b> · ${ago(a.created_at)} · tocca per i dettagli</a>`).join('');
+    const data = await api.sessionAlerts(sid).catch(() => []);
+    $('#alerts').innerHTML = data.map(a => `<a class="banner" href="#/allarme/${a.id}" style="display:block;margin-bottom:8px;background:rgba(255,107,107,.15);border-color:var(--bad);color:#ffd0d0;text-decoration:none"><b>⚠️ Possibile caduta: ${esc(nameOf(a.user_id))}</b> · ${ago(a.created_at)} · tocca per i dettagli</a>`).join('');
   };
   showAlerts();
 

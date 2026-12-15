@@ -6,11 +6,23 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 ## Cosa fa
 
 - **Registrazione**: GPS, accelerometro e giroscopio fusi a 10 campioni al secondo.
-  La piega si stima dall'imbardata (`atan(v·ω/g)`) unita al rollio integrato; destra/sinistra
-  e accelera/frena vengono imparati da soli confrontando i sensori con il GPS (Android e iPhone
-  usano convenzioni opposte). A moto ferma si stima la deriva del giroscopio.
-- **Cruscotto**: velocità, piega con massimi destro/sinistro, cerchio G, distanza. Schermo sempre acceso.
-- **Analisi**: mappa colorata per velocità, piega o G; grafici sincronizzati; cerchio G; confronto tra giri.
+  La piega è **misurata**, non calcolata: il giroscopio dà il rollio istante per istante e
+  l'accelerometro lo riaggancia alla verticale vera (la direzione della forza che sente il telefono
+  confrontata con quella che la curva richiede, `atan(v·ω/g)`). Così due moto sulla stessa curva
+  danno angoli diversi se il pilota sposta il corpo o le gomme sono diverse. Si salva anche la piega
+  «richiesta dalla curva» (moto + pilota): la differenza dice se il corpo stava dentro o fuori.
+  Il supporto storto si corregge da solo sui rettilinei; la deriva del giroscopio si stima da fermi e
+  si corregge anche in curva; su strade sconnesse il filtro si fida meno dell'accelerometro; a fine
+  giro la piega viene ricalcolata avanti e indietro nel tempo per togliere ritardi e deriva residua.
+  Destra/sinistra e accelera/frena vengono imparati da soli confrontando i sensori con il GPS
+  (Android e iPhone usano convenzioni opposte).
+- **Cruscotto**: velocità, piega con massimi destro/sinistro, cerchio G, distanza. Schermo sempre acceso
+  (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
+  e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barra rispettate).
+  Nelle uscite di gruppo c'è la scheda **Gruppo**: mappa e lista dei compagni con distanza, direzione
+  rispetto alla tua, velocità e da quanto non si aggiornano; un allarme caduta compare in alto con
+  «Vedi sulla mappa» e «Portami lì».
+- **Analisi**: mappa colorata per velocità, piega o G con legenda; grafici sincronizzati; cerchio G; confronto tra giri.
 - **Gruppi**: si creano liberamente, si invita con codice, link o nome utente (notifica).
 - **Uscite di gruppo**: posizione live dei compagni, giri condivisi col gruppo, replay di tutti insieme.
 - **Condivisione**: giri privati, condivisi con persone o con un link, oppure pubblici e cercabili in Esplora.

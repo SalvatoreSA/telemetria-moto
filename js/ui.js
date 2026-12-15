@@ -9,6 +9,7 @@ export function toast(msg, ms = 2800) {
   let el = $('.toast');
   if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   el.textContent = msg; el.hidden = false;
+  el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');  // riparte l'animazione
   clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, ms);
 }
 
@@ -17,7 +18,12 @@ export function sheet(html, onMount, { modal = false } = {}) {
   const w = document.createElement('div');
   w.className = 'sheet';
   w.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`;
-  const close = () => w.remove();
+  // chiusura animata (il pannello scende); senza animazioni si toglie subito
+  const close = () => {
+    if (w.classList.contains('closing')) return;
+    w.classList.add('closing');
+    setTimeout(() => w.remove(), reducedMotion() ? 0 : 200);
+  };
   w.addEventListener('click', e => { if ((e.target === w && !modal) || e.target.closest('[data-close]')) close(); });
   document.body.appendChild(w);
   onMount && onMount(w.firstElementChild, close);
@@ -41,6 +47,29 @@ export function promptBox(label, { value = '', type = 'text', ok = 'Salva', plac
         el.querySelector('#pf').onsubmit = e => { e.preventDefault(); close(); res(i.value.trim()); };
       });
   });
+}
+
+export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// I numeri con classe "cu" salgono da zero al loro valore (formato italiano, stessi decimali).
+export function countUp(root = document) {
+  if (reducedMotion()) return;
+  for (const el of root.querySelectorAll('.cu')) {
+    const tn = [...el.childNodes].find(n => n.nodeType === 3 && /\d/.test(n.nodeValue));
+    const m = tn && tn.nodeValue.match(/^(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d+))?/);
+    if (!m) continue;
+    const dec = m[2] ? m[2].length : 0, target = parseFloat(m[1].replace(/\./g, '') + '.' + (m[2] || '0'));
+    if (!(target > 0)) continue;
+    const rest = tn.nodeValue.slice(m[0].length), t0 = performance.now(), D = 700;
+    const fmt = v => v.toLocaleString('it-IT', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    const step = now => {
+      const k = Math.min(1, (now - t0) / D), e = 1 - (1 - k) ** 3;
+      tn.nodeValue = fmt(k < 1 ? target * e : target) + rest;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    tn.nodeValue = fmt(0) + rest;
+    requestAnimationFrame(step);
+  }
 }
 
 export async function share({ title, text, url }) {

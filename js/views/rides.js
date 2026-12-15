@@ -1,10 +1,10 @@
 // Giri: elenco, analisi, condivisione, confronto ed esplorazione dei giri pubblici.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
-import { decode, cumulative, thin } from '../track.js';
-import { makeMap, coloredTrack, METRICS, dotIcon } from '../map.js';
+import { decode, cumulative, thin, bodyLean } from '../track.js';
+import { makeMap, coloredTrack, METRICS, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { lineChart, ggChart } from '../charts.js';
 import { idb } from '../idb.js';
 
@@ -57,6 +57,7 @@ export async function viewShared(app, { params: [token] }) {
 function renderRide(app, { ride, track, pending, shared }) {
   const samples = decode(track);
   const cum = cumulative(samples);
+  const body = bodyLean(samples), hasK = samples.some(p => p.k != null);
   const own = me.id && ride.owner_id === me.id;
   let metric = 'speed', cmp = null;
   const back = shared ? (me.id ? '#/' : null) : '#/giri';
@@ -64,23 +65,25 @@ function renderRide(app, { ride, track, pending, shared }) {
     <div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1 id="ttl">${esc(ride.title)}</h1>${own && !pending ? `<button class="btn icon ghost" id="shareBtn" aria-label="Condividi">${I.share}</button>` : ''}</div>
     <p class="muted small" style="margin-top:-4px">${[fmtDate(ride.started_at), ride.place, ride.profiles?.display_name, ride.groups?.name ? 'Gruppo ' + ride.groups.name : null].filter(Boolean).map(esc).join(' · ')}${pending ? ' · <b>sul telefono, non ancora caricato</b>' : ''}</p>
     <div class="stats" style="margin:12px 0">
-      <div class="stat"><b>${fmtKm(ride.distance_m)}<small>km</small></b><span>Distanza</span></div>
+      <div class="stat"><b class="cu">${fmtKm(ride.distance_m)}<small>km</small></b><span>Distanza</span></div>
       <div class="stat"><b>${fmtDur(ride.moving_s || ride.duration_s)}</b><span>In movimento</span></div>
-      <div class="stat"><b>${fmtInt(ride.avg_speed)}<small>km/h</small></b><span>Media</span></div>
-      <div class="stat"><b>${fmtInt(ride.max_speed)}<small>km/h</small></b><span>Velocità max</span></div>
-      <div class="stat l"><b>${fmtInt(ride.max_lean_left)}°</b><span>Piega max sx</span></div>
-      <div class="stat r"><b>${fmtInt(ride.max_lean_right)}°</b><span>Piega max dx</span></div>
-      <div class="stat g"><b>${fmt2(ride.max_g_lat)}</b><span>G laterale max</span></div>
-      <div class="stat g"><b>${fmt2(ride.max_g_brake)}</b><span>G frenata max</span></div>
-      <div class="stat g"><b>${fmt2(ride.max_g_accel)}</b><span>G accel. max</span></div>
+      <div class="stat"><b class="cu">${fmtInt(ride.avg_speed)}<small>km/h</small></b><span>Media</span></div>
+      <div class="stat"><b class="cu">${fmtInt(ride.max_speed)}<small>km/h</small></b><span>Velocità max</span></div>
+      <div class="stat l"><b class="cu">${fmtInt(ride.max_lean_left)}°</b><span>Piega max sx</span></div>
+      <div class="stat r"><b class="cu">${fmtInt(ride.max_lean_right)}°</b><span>Piega max dx</span></div>
+      <div class="stat g"><b class="cu">${fmt2(ride.max_g_lat)}</b><span>G laterale max</span></div>
+      <div class="stat g"><b class="cu">${fmt2(ride.max_g_brake)}</b><span>G frenata max</span></div>
+      <div class="stat g"><b class="cu">${fmt2(ride.max_g_accel)}</b><span>G accel. max</span></div>
     </div>
+    ${body != null ? `<p class="small muted body-note"><b class="${Math.abs(body) < 1.5 ? 'mid' : body > 0 ? 'in' : 'out'}">${body >= 0 ? '+' : '−'}${fmt1(Math.abs(body))}°</b> ${Math.abs(body) < 1.5 ? 'Nelle curve la moto ha piegato quanto richiesto dalla curva: corpo in linea con la moto.' : body > 0 ? 'Nelle curve la moto ha piegato meno di quanto richiesto dalla curva: il corpo stava dentro.' : 'Nelle curve la moto ha piegato più di quanto richiesto dalla curva: corpo fuori, o gomme larghe.'}</p>` : ''}
     ${samples.length < 2 ? '<p class="empty">Traccia non disponibile.</p>' : `
     <div class="seg" id="met">${Object.entries(METRICS).map(([k, m]) => `<button data-m="${k}" class="${k === metric ? 'on' : ''}">${m.label}</button>`).join('')}</div>
     <div class="map" id="map" style="margin-top:8px"></div>
-    <div class="legend" id="leg" style="margin-top:6px"></div>
+    <div class="legend" id="leg" style="margin-top:6px"><span><i class="round" style="background:#6fe0a0"></i>partenza</span><span><i class="round" style="background:#ff6b6b"></i>arrivo</span><span><i class="round" style="background:#fff"></i>punto scelto (tocca mappa o grafici)</span><span id="cmpMapLeg"></span></div>
     <div class="readout" id="ro"></div>
     <h3>Velocità</h3><div class="chart" id="cS"></div>
     <h3>Piega <span class="small" style="text-transform:none;letter-spacing:0">(sopra destra, sotto sinistra)</span></h3><div class="chart" id="cL"></div>
+    ${hasK ? '<div class="legend"><span><i style="background:#4fb4ff"></i>moto (misurata)</span><span><i style="background:rgba(255,255,255,.5)"></i>richiesta dalla curva (moto + pilota)</span></div>' : ''}
     <h3>Forze G</h3><div class="chart" id="cG"></div>
     <div class="legend"><span><i style="background:var(--g)"></i>laterale</span><span><i style="background:#ff9a6b"></i>longitudinale</span><span id="cmpLeg"></span></div>
     <h3>Cerchio G</h3><div class="gg" id="gg"></div>
@@ -94,6 +97,7 @@ function renderRide(app, { ride, track, pending, shared }) {
   </div>${me.id ? nav('rides') : ''}`;
 
   if (own && !pending) wireOwner(app, ride);
+  countUp(app);
   if (samples.length < 2) return;
 
   const pts = thin(samples, 3000);
@@ -105,9 +109,10 @@ function renderRide(app, { ride, track, pending, shared }) {
   L.marker([samples[0].la, samples[0].lo], { icon: dotIcon('#6fe0a0') }).addTo(map);
   L.marker([samples[samples.length - 1].la, samples[samples.length - 1].lo], { icon: dotIcon('#ff6b6b') }).addTo(map);
   const cursorMk = L.marker([samples[0].la, samples[0].lo], { icon: dotIcon('#fff'), zIndexOffset: 1000 }).addTo(map);
+  const leg = legendControl(map);
   const legend = () => {
-    const m = METRICS[metric];
-    $('#leg').innerHTML = `<span>${m.label}: da ${metric === 'g' ? fmt2(tl.min) : fmtInt(tl.min)} ${m.unit} (blu) a ${metric === 'g' ? fmt2(tl.max) : fmtInt(tl.max)} ${m.unit} (rosso)</span>`;
+    const m = METRICS[metric], f = v => metric === 'g' ? fmt2(v) : fmtInt(v);
+    leg.set(`<b>${m.label}</b><i class="grad" style="background:${GRADIENT}"></i><span class="ends"><span>${f(tl.min)}</span><span>${f(tl.max)} ${m.unit}</span></span>`);
   };
   legend();
   $$('#met button').forEach(b => b.onclick = () => {
@@ -129,10 +134,11 @@ function renderRide(app, { ride, track, pending, shared }) {
     charts.forEach(c => c.destroy()); charts.length = 0;
     const sx = cmp ? { x: cmp.cum } : null;
     charts.push(lineChart($('#cS'), { x: cum, yLabel: 'km/h', onCursor: setCursor, series: [
-      ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.s), color: 'rgba(255,255,255,.45)' }] : []),
+      ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.s), color: 'rgba(255,214,74,.55)' }] : []),
       { y: samples.map(p => p.s), color: '#ff5a1f' }] }));
     charts.push(lineChart($('#cL'), { x: cum, yLabel: '°', symmetric: true, onCursor: setCursor, series: [
-      ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.l), color: 'rgba(255,255,255,.45)' }] : []),
+      ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.l), color: 'rgba(255,214,74,.55)' }] : []),
+      ...(hasK && !cmp ? [{ y: samples.map(p => p.k ?? p.l), color: 'rgba(255,255,255,.4)', width: 1.2 }] : []),
       { y: samples.map(p => p.l), color: '#4fb4ff' }] }));
     charts.push(lineChart($('#cG'), { x: cum, yLabel: 'G', symmetric: true, onCursor: setCursor, series: [
       { y: samples.map(p => p.gy), color: '#ff9a6b', width: 1.2 }, { y: samples.map(p => p.gx), color: '#b7f34a' }] }));
@@ -154,8 +160,9 @@ function renderRide(app, { ride, track, pending, shared }) {
     if (s2.length < 2) return toast('Quel giro non ha una traccia.');
     cmp = { samples: s2, cum: cumulative(s2), ride: t.ride };
     cmpLayer.clearLayers();
-    L.polyline(thin(s2, 2000).map(p => [p.la, p.lo]), { color: '#fff', weight: 3, opacity: 0.5, dashArray: '6 6' }).addTo(cmpLayer);
-    $('#cmpLeg').innerHTML = `<i style="background:rgba(255,255,255,.6)"></i>confronto: ${esc(t.ride.title)} (${fmtDate(t.ride.started_at, false)})`;
+    L.polyline(thin(s2, 2000).map(p => [p.la, p.lo]), { color: '#ffd64a', weight: 3, opacity: 0.6, dashArray: '6 6' }).addTo(cmpLayer);
+    $('#cmpLeg').innerHTML = `<i style="background:rgba(255,214,74,.8)"></i>confronto: ${esc(t.ride.title)} (${fmtDate(t.ride.started_at, false)})`;
+    $('#cmpMapLeg').innerHTML = `<i style="background:#ffd64a"></i>confronto (tratteggiato)`;
     mk(); setCursor(0);
     $('#cmpBtn').textContent = 'Cambia giro da confrontare';
   });
@@ -233,9 +240,9 @@ export async function viewExplore(app) {
         <select id="period" class="grow" style="flex:1"><option value="all">Sempre</option><option value="7">Ultima settimana</option><option value="30">Ultimo mese</option><option value="365">Ultimo anno</option></select>
       </div>
       <div class="row">
-        <label class="check grow" style="flex:1;padding:8px 10px"><input type="checkbox" id="near" ${f.near ? 'checked' : ''}><span><b>Vicino a me</b></span></label>
+        <label class="check grow" style="flex:1;padding:8px 10px"><input type="checkbox" id="near" ${f.near ? 'checked' : ''}><span style="white-space:nowrap"><b>Vicino a me</b></span></label>
         <select id="radius" style="width:auto"><option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option><option value="100">100 km</option><option value="250">250 km</option></select>
-        <input type="number" id="min" placeholder="Min km" min="0" value="${esc(f.min)}" style="width:100px">
+        <input type="number" id="min" placeholder="Min km" min="0" value="${esc(f.min)}" style="flex:1 1 84px;min-width:84px">
       </div>
       <button class="btn primary">Cerca</button>
     </form>

@@ -1,12 +1,13 @@
 // Registrazione: preparazione, cruscotto di guida, allarme caduta, salvataggio.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, I } from '../ui.js';
+import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, I } from '../ui.js';
 import { nav, topbar } from '../app.js';
-import { Recorder, loadCalibration, calibrate, requestMotion, motionNeedsPermission } from '../recorder.js';
+import { Recorder, loadCalibration, calibrate, requestMotion, motionNeedsPermission, vibLevel } from '../recorder.js';
 import { leanGaugeSVG, setLeanGauge } from '../charts.js';
 import { idb } from '../idb.js';
-import { cumulative } from '../track.js';
+import { cumulative, dist, bearing } from '../track.js';
+import { makeMap, dotIcon, RIDER_COLORS } from '../map.js';
 
 const PREFS = 'piega_rec_prefs';
 const prefs = () => { try { return JSON.parse(localStorage.getItem(PREFS)) || {}; } catch { return {}; } };
@@ -30,8 +31,9 @@ export async function viewRecord(app, { params: [sid] }) {
     ${!geoOk ? '<p class="banner">Questo browser non dà accesso al GPS.</p>' : ''}
     <h3>1. Sensori e calibrazione</h3>
     <div class="card stack">
-      <p style="margin:0">Fissa il telefono al manubrio, <b>moto dritta e ferma</b> (non sul cavalletto laterale), poi calibra. Serve per piega, forze G e rilevamento caduta.</p>
+      <p style="margin:0">Fissa il telefono al manubrio con lo schermo verso di te, <b>moto dritta e ferma</b> (non sul cavalletto laterale), meglio <b>a motore acceso</b>, poi calibra. Serve per piega, forze G e rilevamento caduta. Se resta un po' storta, l'app si corregge da sola sui rettilinei.</p>
       <p class="small muted" id="calInfo" style="margin:0">${cal ? `Ultima calibrazione: ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. Rifalla se hai spostato il supporto.` : 'Non ancora calibrato.'}</p>
+      <p class="small" id="vibInfo" style="margin:0" ${cal && cal.vib != null ? '' : 'hidden'}>${cal && cal.vib != null ? vibText(cal.vib) : ''}</p>
       <div class="progress" id="calBar" hidden><i></i></div>
       <button class="btn" id="calBtn">${cal ? 'Ricalibra' : 'Calibra ora'}</button>
     </div>
@@ -56,8 +58,9 @@ export async function viewRecord(app, { params: [sid] }) {
     if (perm !== 'granted') { toast(perm === 'unsupported' ? 'Questo dispositivo non ha sensori di movimento.' : 'Permesso per i sensori di movimento negato.'); return; }
     calBtn.disabled = true; bar.hidden = false; calBtn.textContent = 'Non muovere la moto…';
     try {
-      await calibrate(3000, f => { bar.firstElementChild.style.width = (f * 100) + '%'; });
-      $('#calInfo').textContent = 'Calibrato adesso.';
+      const c = await calibrate(3000, f => { bar.firstElementChild.style.width = (f * 100) + '%'; });
+      $('#calInfo').textContent = 'Calibrato adesso. Da fermo l\'indicatore di piega mostra l\'inclinazione vera della moto.';
+      const vi = $('#vibInfo'); vi.hidden = c.vib == null; vi.innerHTML = c.vib != null ? vibText(c.vib) : '';
       toast('Calibrazione fatta');
       calBtn.textContent = 'Ricalibra';
     } catch (e) { toast(e.message); calBtn.textContent = 'Riprova la calibrazione'; }
@@ -79,12 +82,36 @@ export async function viewRecord(app, { params: [sid] }) {
   };
 }
 
+function vibText(v) {
+  const l = vibLevel(v);
+  return l === 'low' ? '<span style="color:var(--ok)">●</span> Vibrazioni del supporto: basse.'
+    : l === 'mid' ? '<span style="color:var(--warn)">●</span> Vibrazioni del supporto: medie. Vanno bene; un supporto con smorzatore migliora la precisione della piega.'
+    : '<span style="color:var(--bad)">●</span> Vibrazioni del supporto: alte. La piega sarà meno precisa e le vibrazioni forti possono danneggiare la fotocamera del telefono: meglio un supporto rigido con smorzatore.';
+}
+
 // --------------------------------------------------------------- cruscotto
-let wakeLock = null, keepOn = false;
+let wakeLock = null, keepOn = false, keepVideo = null;
+// Su iPhone, nelle app aggiunte alla Home, il blocco dello schermo del browser non sempre funziona
+// (fino a iOS 18.4): in aggiunta si riproduce in loop un video muto e minuscolo, che tiene
+// acceso lo schermo come quando si guarda un video.
+function videoAwake(on) {
+  if (!isIOS) return;
+  if (on) {
+    if (!keepVideo) {
+      keepVideo = document.createElement('video');
+      keepVideo.muted = true; keepVideo.loop = true; keepVideo.playsInline = true;
+      keepVideo.setAttribute('muted', ''); keepVideo.setAttribute('playsinline', '');
+      keepVideo.className = 'keepawake'; keepVideo.src = 'vendor/keepawake.mp4';
+      document.body.appendChild(keepVideo);
+    }
+    keepVideo.play().catch(() => {});
+  } else if (keepVideo) { keepVideo.pause(); keepVideo.remove(); keepVideo = null; }
+}
 // true se lo schermo resta acceso; il sistema può revocarlo (batteria scarica, cambio app): si richiede
 async function keepAwake() {
   keepOn = true;
-  if (!('wakeLock' in navigator)) return false;
+  videoAwake(true);
+  if (!('wakeLock' in navigator)) return isIOS;
   if (wakeLock && !wakeLock.released) return true;
   try {
     wakeLock = await navigator.wakeLock.request('screen');
@@ -92,24 +119,45 @@ async function keepAwake() {
     return true;
   } catch { return false; }
 }
-function releaseAwake() { keepOn = false; try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; }
+function releaseAwake() { keepOn = false; videoAwake(false); try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; }
+
+// Notifica di allarme arrivata mentre si guida (per esempio da chi ti ha scelto tra le persone
+// da avvisare): si mostra sul cruscotto, che copre il resto dell'app.
+export async function dashNotice(n) {
+  const dash = document.querySelector('.dash'), box = dash && dash.querySelector('#dnote');
+  if (!box) return false;
+  // allarme di un compagno dell'uscita: lo mostra già la vista del gruppo (una volta sola)
+  const id = (n.url || '').split('/').pop();
+  if (dash._grp && await dash._grp.hasAlert(id)) return true;
+  const bad = /caduta/i.test(n.title || '');
+  box.classList.toggle('ok', !bad);
+  box.hidden = false;
+  box.innerHTML = `<b>${esc(n.title || 'Avviso')}</b><span>${esc(n.body || '')}</span><span class="row"><button class="btn sm" id="dnOk">Ho visto</button></span>`;
+  box.querySelector('#dnOk').onclick = () => { box.hidden = true; };
+  if (bad) { try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch {} }
+  return true;
+}
 
 export async function startRide(app, { session, shareLive, crash, notifyIds, resume, followToken: prevToken }) {
   // ripresa dopo un'interruzione: stesso link, così chi ti segue non lo perde
   const followToken = shareLive ? prevToken || crypto.randomUUID() : null;
   const dash = document.createElement('div');
-  dash.className = 'dash';
+  dash.className = 'dash' + (session ? ' has-grp' : '');
   dash.innerHTML = `
     <div class="bar"><span><i class="dot" id="gpsDot"></i><span id="gpsTxt">Cerco GPS…</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden title="Sensori di movimento non attivi o telefono non calibrato: niente piega, forze G e rilevamento caduta">Solo GPS</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span></div>
+    ${session ? `<div class="seg dseg" id="dseg"><button data-v="inst" class="on">Strumenti</button><button data-v="grp">Gruppo <b id="grpN"></b></button></div>` : ''}
+    <div class="dalert" id="dalert" hidden></div>
+    <div class="dalert" id="dnote" hidden></div>
     <div class="speed"><b id="spd">0</b><span>KM/H</span></div>
     <div class="side">
       <div class="lean"><div class="mx l"><small>Max sx</small><span id="mxL">0°</span></div>${leanGaugeSVG()}<div class="mx r"><small>Max dx</small><span id="mxR">0°</span></div></div>
       <div class="lower">
-        <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#222" stroke-width="2"/><circle cx="55" cy="55" r="25" fill="none" stroke="#222" stroke-width="2"/><line x1="5" y1="55" x2="105" y2="55" stroke="#222"/><line x1="55" y1="5" x2="55" y2="105" stroke="#222"/><circle id="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
+        <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#222" stroke-width="2"/><circle cx="55" cy="55" r="25" fill="none" stroke="#222" stroke-width="2"/><line x1="5" y1="55" x2="105" y2="55" stroke="#222"/><line x1="55" y1="5" x2="55" y2="105" stroke="#222"/><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
         <div class="info"><div><b id="dst">0,0</b><span>km</span></div><div><b id="gnow">0,0</b><span>G</span></div><div><b id="vmax">0</b><span>km/h max</span></div><div><b id="gmax">0,0</b><span>G lat. max</span></div></div>
       </div>
     </div>
-    ${followToken ? `<button class="btn sm" id="shareLink" style="margin-top:8px">${I.share} Manda il link della posizione</button>` : ''}
+    ${session ? '<div class="gpanel" id="gpanel" hidden><div class="dmap" id="dmap"></div><div class="glist" id="glist"><p class="small muted">Cerco i compagni…</p></div></div>' : ''}
+    ${followToken ? `<button class="btn sm" id="shareLink">${I.share} Manda il link della posizione</button>` : ''}
     <button class="hold" id="stop"><i></i><span>Tieni premuto per fermare</span></button>`;
   document.body.appendChild(dash);
   if (!(await keepAwake())) toast(isIOS ? 'Lo schermo potrebbe spegnersi: imposta Blocco automatico su Mai.' : 'Lo schermo potrebbe spegnersi: allunga lo spegnimento automatico nelle impostazioni.', 6000);
@@ -132,7 +180,8 @@ export async function startRide(app, { session, shareLive, crash, notifyIds, res
       gmax = Math.max(gmax, Math.abs(s.gx)); el('gmax').textContent = fmt1(gmax);
       el('gnow').textContent = fmt1(Math.hypot(s.gx, s.gy));
       const gx = Math.max(-1.5, Math.min(1.5, s.gx)), gy = Math.max(-1.5, Math.min(1.5, s.gy));
-      el('gdot').setAttribute('cx', 55 + gx / 1.5 * 50); el('gdot').setAttribute('cy', 55 - gy / 1.5 * 50);
+      el('gdot').style.transform = `translate(${(gx / 1.5 * 50).toFixed(1)}px, ${(-gy / 1.5 * 50).toFixed(1)}px)`;
+      grp && grp.me(s, r);
       el('dst').textContent = fmtKm(distM);
       el('clock').textContent = fmtDur(s.t / 1000);
       el('gpsOnly').hidden = r.sensorsActive && !!r.cal;
@@ -153,6 +202,9 @@ export async function startRide(app, { session, shareLive, crash, notifyIds, res
     },
     onCrash: () => crashAlarm({ rec, session, notifyIds, followToken }),
   });
+  // compagni dell'uscita: dove sono, quanto distano, allarmi
+  const grp = session ? groupTracker(dash, session) : null;
+  dash._grp = grp;
   await rec.start(resume);
   if (resume && rec.samples.length) {
     // riparte dai valori già registrati (piega col verso provvisorio, come fa il cruscotto)
@@ -185,12 +237,113 @@ export async function startRide(app, { session, shareLive, crash, notifyIds, res
     finishing = true;
     up();
     const { t0, samples } = await rec.stop();
+    grp && grp.stop();
     releaseAwake();
     document.removeEventListener('visibilitychange', onVis);
     if (session || followToken) api.stopPosition().catch(() => {});
     dash.remove();
     await saveDialog({ t0, samples, session });
   }
+}
+
+// --------------------------------------------------------------- compagni durante il giro
+function groupTracker(dash, session) {
+  const q = sel => dash.querySelector(sel);
+  let members = [], rows = [], alerts = [], mine = null, heading = null, view = 'inst';
+  let map = null, meMk = null, touched = 0, lastDraw = 0;
+  const mk = {}, colorOf = {}, warned = new Set();
+  api.groupMembers(session.group_id).then(m => {
+    members = m; m.forEach((x, i) => { colorOf[x.user_id] = RIDER_COLORS[i % RIDER_COLORS.length]; }); draw();
+  }).catch(() => {});
+  const nameOf = p => p.profiles?.display_name || members.find(m => m.user_id === p.user_id)?.profiles?.display_name || 'Compagno';
+  const kmTxt = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${fmt1(m / 1000)} km`;
+  const arrow = deg => `<svg class="arrow" viewBox="0 0 24 24" style="transform:rotate(${Math.round(deg)}deg)" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg>`;
+
+  const setView = v => {
+    view = v;
+    dash.classList.toggle('grp', v === 'grp');
+    q('#gpanel').hidden = v !== 'grp';
+    dash.querySelectorAll('#dseg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    if (v === 'grp') {
+      if (!map) {
+        map = makeMap(q('#dmap'), { attributionControl: false });
+        map.setView(mine ? [mine.la, mine.lo] : [42.5, 12.5], mine ? 14 : 6);
+        map.on('dragstart zoomstart', e => { if (e.hard !== false) touched = Date.now(); });
+      }
+      setTimeout(() => map.invalidateSize(), 50);
+      draw(true);
+    }
+  };
+  dash.querySelectorAll('#dseg button').forEach(b => b.onclick = () => setView(b.dataset.v));
+  const onResize = () => map && setTimeout(() => map.invalidateSize(), 200);
+  window.addEventListener('resize', onResize);
+
+  function draw(fit) {
+    const now = Date.now();
+    const list = rows.map(p => {
+      const d = mine ? dist(mine.la, mine.lo, p.lat, p.lon) : null;
+      const b = mine ? bearing(mine.la, mine.lo, p.lat, p.lon) : null;
+      return { p, d, rel: b == null ? null : b - (heading ?? 0), age: (now - new Date(p.updated_at)) / 1000 };
+    }).sort((a, b) => (a.d ?? 1e12) - (b.d ?? 1e12));
+    q('#grpN').textContent = list.length ? list.length : '';
+    // allarmi: banner grande, vibrazione e suono una volta per allarme
+    const al = alerts[0];
+    const box = q('#dalert');
+    if (al) {
+      const d = mine && al.lat != null ? dist(mine.la, mine.lo, al.lat, al.lon) : null;
+      box.hidden = false;
+      box.innerHTML = `<b>⚠️ ${esc(al.profiles?.display_name || 'Un compagno')} potrebbe essere caduto</b><span>${d != null ? kmTxt(d) + ' da te · ' : ''}${new Date(al.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
+        <span class="row">${al.lat != null ? `<button class="btn sm" id="alSee">Vedi sulla mappa</button><a class="btn sm primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${al.lat},${al.lon}">Portami lì</a>` : ''}</span>`;
+      const see = q('#alSee');
+      if (see) see.onclick = () => { setView('grp'); touched = Date.now(); map.setView([al.lat, al.lon], 15); };
+      if (!warned.has(al.id)) {
+        warned.add(al.id);
+        try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch {}
+      }
+    } else box.hidden = true;
+    if (view !== 'grp') return;
+    q('#glist').innerHTML = list.length ? list.map(({ p, d, rel, age }) => `<div class="gitem${age > 90 ? ' stale' : ''}">
+        <span class="marker-dot" style="background:${colorOf[p.user_id] || '#fff'}"></span>
+        <div class="grow"><b>${esc(nameOf(p))}</b><span>${fmtInt(p.speed || 0)} km/h · ${age < 20 ? 'adesso' : age < 90 ? `${Math.round(age)} s fa` : `segnale perso da ${Math.round(age / 60)} min`}</span></div>
+        <div class="gd">${rel != null ? arrow(rel) : ''}<b>${d != null ? kmTxt(d) : '–'}</b></div></div>`).join('')
+      : '<p class="small muted" style="margin:6px 2px">Nessun altro sta registrando in questa uscita.</p>';
+    if (!map) return;
+    const seen = new Set();
+    for (const { p } of list) {
+      seen.add(p.user_id);
+      const ll = [p.lat, p.lon];
+      if (mk[p.user_id]) mk[p.user_id].setLatLng(ll);
+      else mk[p.user_id] = L.marker(ll, { icon: dotIcon(colorOf[p.user_id] || '#fff', esc(nameOf(p))) }).addTo(map);
+    }
+    for (const uid of Object.keys(mk)) if (!seen.has(uid)) { mk[uid].remove(); delete mk[uid]; }
+    if (mine) {
+      if (!meMk) meMk = L.marker([mine.la, mine.lo], { icon: dotIcon('#fff', 'Tu'), zIndexOffset: 500 }).addTo(map);
+      else meMk.setLatLng([mine.la, mine.lo]);
+    }
+    // inquadra tutti, a meno che il pilota non abbia appena spostato la mappa
+    if ((fit || Date.now() - touched > 20000) && (list.length || mine)) {
+      const pts = list.map(x => [x.p.lat, x.p.lon]).concat(mine ? [[mine.la, mine.lo]] : []);
+      if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 14), { animate: false });
+      else map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 16, animate: false });
+    }
+  }
+
+  const load = async () => {
+    const [pos, al] = await Promise.all([api.sessionPositions(session.id).catch(() => null), api.sessionAlerts(session.id).catch(() => null)]);
+    if (pos) rows = pos.filter(p => p.user_id !== me.id);
+    if (al) alerts = al.filter(a => a.user_id !== me.id);
+    draw();
+  };
+  load();
+  const timer = setInterval(load, 10000);
+  return {
+    async hasAlert(id) { await load(); return alerts.some(a => a.id === id); },
+    me(s, r) {
+      mine = s; if (r.heading != null && s.s > 8) heading = r.heading;
+      if (Date.now() - lastDraw > 2000) { lastDraw = Date.now(); draw(); }
+    },
+    stop() { clearInterval(timer); window.removeEventListener('resize', onResize); map && map.remove(); },
+  };
 }
 
 async function saveDialog({ t0, samples, session }) {

@@ -1,5 +1,5 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v2';
+const CACHE = 'piega-v3';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js',
@@ -29,6 +29,8 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   if (u.origin === location.origin) {
+    // video per tenere acceso lo schermo: richieste "a pezzi" che deve servire direttamente il sito
+    if (e.request.headers.has('range') || u.pathname.endsWith('.mp4')) return;
     const net = fetch(e.request).then(r => {
       if (r.ok) { const c = r.clone(); return caches.open(CACHE).then(x => x.put(e.request, c)).then(() => r, () => r); }
       return r;
