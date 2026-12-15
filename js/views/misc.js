@@ -7,7 +7,7 @@ import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { crashAlarm } from './record.js';
 import { loadCalibration, saveCalibration } from '../recorder.js';
-import { makeMap, dotIcon } from '../map.js';
+import { makeMap, dotIcon, BASEMAP } from '../map.js';
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -164,7 +164,7 @@ export async function viewSettings(app) {
     </div>
     <h3>Account</h3>
     <div class="stack"><button class="btn danger" id="out">Esci</button></div>
-    <p class="small muted" style="margin-top:24px">Piega · mappe © OpenStreetMap, © CARTO.</p>
+    <p class="small muted" style="margin-top:24px">Piega · mappe © ${BASEMAP.credit.replace(', ', ', © ')}.</p>
     <details class="small muted"><summary>Info schermo</summary><p id="scrInfo" style="margin:6px 0 0"></p></details>
   </div>${nav('home')}`;
   const scr = fitScreen();

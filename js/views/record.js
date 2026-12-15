@@ -47,7 +47,7 @@ export async function viewRecord(app, { params: [sid] }) {
         : '<p class="small muted">Qui compaiono i membri dei tuoi gruppi. Crea un gruppo o entra in uno per poter scegliere chi avvisare.</p>'}
     </div>`}
     <h3>${session ? '2' : '3'}. Schermo</h3>
-    <p class="banner">${isIOS ? 'Su iPhone il browser non registra a schermo spento. L\'app tiene lo schermo acceso da sola; per sicurezza imposta anche Impostazioni → Schermo e luminosità → Blocco automatico → Mai, e collega il telefono alla presa USB della moto.' : 'Lo schermo resta acceso durante la registrazione: se si spegne o cambi app, la registrazione si ferma. Meglio collegare il telefono alla presa USB della moto.'}</p>
+    <p class="banner">${isIOS ? 'Su iPhone il browser non registra a schermo spento. L\'app tiene lo schermo acceso da sola; per sicurezza imposta anche Impostazioni → Schermo e luminosità → Blocco automatico → Mai, e collega il telefono alla presa USB della moto. Col telefono in verticale sul supporto conviene attivare anche il blocco rotazione dal Centro di Controllo: il cruscotto resta fermo comunque, ma così iOS non prova nemmeno a girarlo in piega.' : 'Lo schermo resta acceso durante la registrazione: se si spegne o cambi app, la registrazione si ferma. Meglio collegare il telefono alla presa USB della moto.'}</p>
     <button class="btn primary go" id="startBtn" style="margin-top:18px" ${geoOk ? '' : 'disabled'}>Via</button>
     <p class="small muted" style="text-align:center">Per fermare la registrazione tieni premuto il pulsante Stop.</p>
   </div>${nav('home')}`;
@@ -121,6 +121,55 @@ async function keepAwake() {
 }
 function releaseAwake() { keepOn = false; videoAwake(false); try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; }
 
+// Orientamento fermo durante il giro. In piega forte il telefono "crede" di essere stato girato e il
+// sistema ruota lo schermo. Dove il browser lo permette (Android, app installata o a tutto schermo)
+// l'orientamento si blocca davvero; dove non si può (iPhone) il cruscotto viene ruotato al contrario
+// dello schermo, così resta com'era alla partenza rispetto al telefono. I sensori non cambiano:
+// leggono sempre gli assi del telefono, qualunque sia il verso dello schermo.
+// window.orientation (o screen.orientation.angle) dice di quanti gradi il telefono è girato in senso
+// antiorario rispetto alla partenza: il sistema ha allora girato il contenuto dello stesso angolo in
+// senso orario rispetto al telefono, e per rimetterlo com'era lo si gira in senso antiorario,
+// cioè rotate(-angolo) in CSS. Prima window.orientation: su iPhone è il valore storico e sicuro.
+const screenAngle = () => {
+  const a = typeof window.orientation === 'number' ? window.orientation : screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : 0;
+  return ((Math.round(a / 90) * 90) % 360 + 360) % 360;
+};
+export function holdOrientation(dash) {
+  const a0 = screenAngle();
+  let locked = false, last = -1, t1 = null, t2 = null;
+  const apply = () => {
+    // sempre dall'angolo vero: se il blocco tiene l'angolo non cambia; se il browser dice di aver
+    // bloccato ma lo schermo gira lo stesso, il cruscotto viene comunque ruotato al contrario
+    const d = (screenAngle() - a0 + 360) % 360;
+    const W = window.innerWidth, H = window.innerHeight, side = d === 90 || d === 270;
+    const w = side ? H : W, h = side ? W : H;
+    dash.classList.remove('rot90', 'rot180', 'rot270');
+    if (d) {
+      dash.classList.add('rot' + d);
+      dash.style.width = w + 'px'; dash.style.height = h + 'px';
+      dash.style.transform = `translate(-50%, -50%) rotate(${-d}deg)`;
+    } else dash.style.width = dash.style.height = dash.style.transform = '';
+    dash.classList.toggle('land', w > h && h <= 560);
+    if (d !== last) { last = d; dash.dispatchEvent(new Event('dashrotate')); }
+  };
+  const later = () => { apply(); clearTimeout(t1); clearTimeout(t2); t1 = setTimeout(apply, 150); t2 = setTimeout(apply, 600); };
+  apply();
+  window.addEventListener('resize', apply);
+  window.addEventListener('orientationchange', later);
+  screen.orientation?.addEventListener?.('change', later);
+  try {
+    const p = screen.orientation?.lock?.(screen.orientation.type);
+    if (p && p.then) p.then(() => { locked = true; }, () => {});
+  } catch {}
+  return () => {
+    window.removeEventListener('resize', apply);
+    window.removeEventListener('orientationchange', later);
+    screen.orientation?.removeEventListener?.('change', later);
+    clearTimeout(t1); clearTimeout(t2);
+    if (locked) try { screen.orientation.unlock(); } catch {}
+  };
+}
+
 // Notifica di allarme arrivata mentre si guida (per esempio da chi ti ha scelto tra le persone
 // da avvisare): si mostra sul cruscotto, che copre il resto dell'app.
 export async function dashNotice(n) {
@@ -160,6 +209,7 @@ export async function startRide(app, { session, shareLive, crash, notifyIds, res
     ${followToken ? `<button class="btn sm" id="shareLink">${I.share} Manda il link della posizione</button>` : ''}
     <button class="hold" id="stop"><i></i><span>Tieni premuto per fermare</span></button>`;
   document.body.appendChild(dash);
+  const releaseOrient = holdOrientation(dash);
   if (!(await keepAwake())) toast(isIOS ? 'Lo schermo potrebbe spegnersi: imposta Blocco automatico su Mai.' : 'Lo schermo potrebbe spegnersi: allunga lo spegnimento automatico nelle impostazioni.', 6000);
   const onVis = () => { if (document.visibilityState === 'visible' && rec.running) keepAwake(); };
   document.addEventListener('visibilitychange', onVis);
@@ -239,6 +289,7 @@ export async function startRide(app, { session, shareLive, crash, notifyIds, res
     const { t0, samples } = await rec.stop();
     grp && grp.stop();
     releaseAwake();
+    releaseOrient();
     document.removeEventListener('visibilitychange', onVis);
     if (session || followToken) api.stopPosition().catch(() => {});
     dash.remove();
@@ -266,7 +317,7 @@ function groupTracker(dash, session) {
     dash.querySelectorAll('#dseg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
     if (v === 'grp') {
       if (!map) {
-        map = makeMap(q('#dmap'), { attributionControl: false });
+        map = makeMap(q('#dmap'));
         map.setView(mine ? [mine.la, mine.lo] : [42.5, 12.5], mine ? 14 : 6);
         map.on('dragstart zoomstart', e => { if (e.hard !== false) touched = Date.now(); });
       }
@@ -277,6 +328,7 @@ function groupTracker(dash, session) {
   dash.querySelectorAll('#dseg button').forEach(b => b.onclick = () => setView(b.dataset.v));
   const onResize = () => map && setTimeout(() => map.invalidateSize(), 200);
   window.addEventListener('resize', onResize);
+  dash.addEventListener('dashrotate', onResize);
 
   function draw(fit) {
     const now = Date.now();

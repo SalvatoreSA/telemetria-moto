@@ -29,6 +29,8 @@ const SENSORS = () => {
   const browser = await chromium.launch({ proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost' } : undefined });
   const opts = { viewport: { width: 390, height: 844 }, permissions: ['geolocation', 'accelerometer', 'gyroscope'], geolocation: { latitude: 45.0, longitude: 9.0, accuracy: 5 } };
   const ctx = await browser.newContext(opts);
+  // verso dello schermo simulabile (window.orientation): 0 dritto, 90/270 girato
+  await ctx.addInitScript(() => Object.defineProperty(window, 'orientation', { configurable: true, get: () => window.__ang || 0 }));
   if (SAFE) await ctx.addInitScript(css => addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }), SAFE);
   const page = await ctx.newPage();
   const errs = [];
@@ -36,7 +38,7 @@ const SENSORS = () => {
   // le risorse fallite si controllano dalle risposte; restano fuori le mappe (bloccate in alcuni
   // ambienti di prova) e il 400 voluto del codice sbagliato
   page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errs.push('console: ' + m.text()); });
-  page.on('requestfailed', r => { if (!/basemaps\.cartocdn\.com|nominatim\.openstreetmap\.org/.test(r.url())) errs.push('richiesta fallita: ' + r.url()); });
+  page.on('requestfailed', r => { if (!/basemaps\.cartocdn\.com|tile\.openstreetmap\.org|nominatim\.openstreetmap\.org/.test(r.url())) errs.push('richiesta fallita: ' + r.url()); });
   page.on('response', r => { if (r.status() >= 400 && !(r.status() === 400 && r.url().includes('/functions/v1/account-recovery'))) errs.push(`HTTP ${r.status()}: ${r.url()}`); });
   const shot = async (name, full) => SS && page.screenshot({ path: `${SS}/${name}.png`, fullPage: !!full });
   // schermata in orizzontale (telefono girato), poi si torna in verticale
@@ -131,6 +133,23 @@ const SENSORS = () => {
     await page.waitForTimeout(1000);
     if (k === 30) await shot('06-dash');
     if (k === 33) { await shotLand('06b-dash-landscape'); k += 1; }
+    if (k === 36) {
+      // a metà giro il sistema gira lo schermo (in piega forte succede): il cruscotto deve restare
+      // com'era rispetto al telefono, cioè ruotato al contrario dello schermo
+      await page.evaluate(() => { window.__ang = 270; });
+      await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(900);
+      const r = await page.evaluate(() => {
+        const d = document.querySelector('.dash'), b = d.getBoundingClientRect(), st = document.querySelector('#stop').getBoundingClientRect();
+        return { cls: d.className, w: Math.round(b.width), h: Math.round(b.height), cw: d.offsetWidth, ch: d.offsetHeight, sx: Math.round(st.left + st.width / 2), sw: Math.round(st.width), sh: Math.round(st.height) };
+      });
+      if (SS) await page.screenshot({ path: `${SS}/06c-dash-rotated.png` });
+      ok('schermo girato a metà giro: il cruscotto resta fermo', /rot270/.test(r.cls) && !/\bland\b/.test(r.cls) && r.cw === 390 && r.ch === 844 && r.w === 844 && r.h === 390 && r.sx < 200 && r.sh > r.sw,
+        `${r.cls.replace(/\s+/g, ' ')} · ${r.cw}×${r.ch} · stop a x=${r.sx}`);
+      await page.evaluate(() => { window.__ang = 0; });
+      await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(500);
+      ok('schermo di nuovo dritto: cruscotto normale', await page.evaluate(() => !/rot\d/.test(document.querySelector('.dash').className)));
+      k += 1;
+    }
   }
   const dash = await page.evaluate(() => ({ spd: +document.querySelector('#spd').textContent, lean: document.querySelector('#lgTxt').textContent, mxR: parseInt(document.querySelector('#mxR').textContent), mxL: parseInt(document.querySelector('#mxL').textContent), gpsOnly: document.querySelector('#gpsOnly').hidden }));
   ok('cruscotto: velocità ≈ 72 km/h', Math.abs(dash.spd - 72) <= 4, dash.spd + ' km/h');

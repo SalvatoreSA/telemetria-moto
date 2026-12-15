@@ -20,10 +20,14 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
   e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; il
   margine in basso si misura sul telefono, perché alcune versioni di iOS lo contano due volte).
+  Durante il giro l'orientamento resta quello della partenza: in piega forte il sistema crede che il
+  telefono sia stato girato; dove si può (Android) l'orientamento si blocca, altrimenti (iPhone) il
+  cruscotto viene ruotato al contrario dello schermo.
   Nelle uscite di gruppo c'è la scheda **Gruppo**: mappa e lista dei compagni con distanza, direzione
   rispetto alla tua, velocità e da quanto non si aggiornano; un allarme caduta compare in alto con
   «Vedi sulla mappa» e «Portami lì».
-- **Analisi**: mappa colorata per velocità, piega o G con legenda; grafici sincronizzati; cerchio G; confronto tra giri.
+- **Analisi**: mappa colorata per velocità, piega o G con legenda (sfondo OpenStreetMap scurito, senza
+  chiavi; con una chiave CARTO in `js/config.js` si usa la mappa scura di CARTO); grafici sincronizzati; cerchio G; confronto tra giri.
 - **Gruppi**: si creano liberamente, si invita con codice, link o nome utente (notifica).
 - **Uscite di gruppo**: posizione live dei compagni, giri condivisi col gruppo, replay di tutti insieme.
 - **Condivisione**: giri privati, condivisi con persone o con un link, oppure pubblici e cercabili in Esplora.

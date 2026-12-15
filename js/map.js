@@ -1,12 +1,22 @@
 // Mappe con Leaflet: traccia colorata per velocità, piega o G.
-const TILES = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+import { CARTO_KEY } from './config.js';
+
+// Sfondo: con la chiave di CARTO la sua mappa scura; senza, OpenStreetMap standard scurita con un
+// filtro CSS (classe tiles-dark). Niente "detectRetina" su OpenStreetMap: quadruplicherebbe le tile
+// chieste a un servizio gratuito. crossOrigin: le tile arrivano leggibili e il service worker può
+// tenerle in cache senza il peso delle risposte "opache".
 // target="_blank": nell'app aggiunta alla Home non c'è il tasto Indietro del browser, e un link
 // aperto lì dentro farebbe perdere l'app
-const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
+const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+export const BASEMAP = CARTO_KEY
+  ? { url: `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(CARTO_KEY)}`, credit: 'OpenStreetMap, CARTO',
+      opts: { attribution: OSM + ' &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>', subdomains: 'abcd', maxZoom: 20, detectRetina: true } }
+  : { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', credit: 'OpenStreetMap',
+      opts: { attribution: OSM, maxZoom: 19, className: 'tiles-dark' } };
 
 export function makeMap(el, opts = {}) {
   const m = L.map(el, { zoomControl: false, attributionControl: true, preferCanvas: true, ...opts });
-  L.tileLayer(TILES, { attribution: ATTR, subdomains: 'abcd', maxZoom: 20, detectRetina: true }).addTo(m);
+  L.tileLayer(BASEMAP.url, { crossOrigin: true, ...BASEMAP.opts }).addTo(m);
   if (m.attributionControl) m.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   return m;
 }

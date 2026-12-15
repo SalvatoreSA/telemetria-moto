@@ -1,5 +1,8 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v4';
+const CACHE = 'piega-v5';
+// tile delle mappe e font: cache separate. 'piega-tiles' (vecchia) conteneva le tile CARTO con la
+// filigrana "API KEY REQUIRED" e viene buttata all'aggiornamento.
+const TILES = 'piega-tiles-2', FONTS = 'piega-fonts';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js',
@@ -13,17 +16,37 @@ self.addEventListener('install', e => {
 });
 self.addEventListener('activate', e => {
   // le mappe già scaricate restano anche dopo un aggiornamento dell'app
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'piega-tiles').map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => ![CACHE, TILES, FONTS].includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // File dell'app: prima la rete (aggiornamenti subito), ma se dopo 3,5 s non risponde (campo
 // debole in montagna) si usa la copia salvata e l'aggiornamento arriva alla prossima apertura.
-// Tile delle mappe e font: prima la copia salvata; se ne tengono al massimo MAX_TILES.
-const MAX_TILES = 1500;
+// Tile delle mappe: la copia salvata se ha meno di 7 giorni (come chiede OpenStreetMap), altrimenti
+// la rete; senza rete va bene anche una copia più vecchia. Se ne tengono al massimo MAX_TILES.
+// Font: prima la copia salvata (non cambiano).
+const MAX_TILES = 1500, TILE_AGE = 7 * 864e5;
 let puts = 0;
 async function trimTiles(c) {
   const keys = await c.keys();
   for (const k of keys.slice(0, Math.max(0, keys.length - MAX_TILES))) await c.delete(k);
+}
+async function tile(req) {
+  const c = await caches.open(TILES);
+  const hit = await c.match(req);
+  const t = hit ? +hit.headers.get('x-piega-t') : 0;
+  if (hit && Date.now() - t < TILE_AGE) return hit;
+  try {
+    const r = await fetch(req);
+    if (r.ok && r.type === 'cors') {
+      const body = await r.clone().blob();
+      await c.put(req, new Response(body, { headers: { 'content-type': r.headers.get('content-type') || 'image/png', 'x-piega-t': String(Date.now()) } }));
+      if (++puts % 100 === 0) trimTiles(c).catch(() => {});
+    }
+    return r;
+  } catch (err) {
+    if (hit) return hit;
+    throw err;
+  }
 }
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
@@ -48,15 +71,13 @@ self.addEventListener('fetch', e => {
     })());
     return;
   }
-  if (/basemaps\.cartocdn\.com|fonts\.(googleapis|gstatic)\.com/.test(u.host)) {
-    e.respondWith(caches.open('piega-tiles').then(async c => {
+  if (/(^|\.)tile\.openstreetmap\.org$|basemaps\.cartocdn\.com$/.test(u.host)) { e.respondWith(tile(e.request)); return; }
+  if (/fonts\.(googleapis|gstatic)\.com$/.test(u.host)) {
+    e.respondWith(caches.open(FONTS).then(async c => {
       const hit = await c.match(e.request);
       if (hit) return hit;
       const r = await fetch(e.request);
-      if (r.ok || r.type === 'opaque') {
-        await c.put(e.request, r.clone());
-        if (++puts % 100 === 0) trimTiles(c).catch(() => {});
-      }
+      if (r.ok || r.type === 'opaque') await c.put(e.request, r.clone());
       return r;
     }).catch(() => fetch(e.request)));
   }
