@@ -46,6 +46,9 @@ ok('nome visibile modificabile', !(await A.from('profiles').update({ display_nam
 ok('B manda la posizione nell\'uscita', !(await B.from('live_positions').upsert({ user_id: b.id, session_id: sid, lat: 45, lon: 9 })).error);
 ok('A vede la posizione di B', rows(await A.from('live_positions').select().eq('user_id', b.id)) === 1);
 ok('chi non ha accesso non vede posizioni', rows(await anon.from('live_positions').select()) === 0);
+ok('i membri usano le funzioni delle regole', (await B.rpc('session_group', { sid })).data === gid);
+ok('chi non ha accesso non le usa', !!(await anon.rpc('session_group', { sid })).error);
+{ const t = await anon.rpc('username_taken', { u: a.username }); ok('chi si registra controlla i nomi usati', !t.error && t.data === true); }
 const alertId = crypto.randomUUID();
 ok('B lancia un allarme', !(await B.from('alerts').insert({ id: alertId, session_id: sid, lat: 45, lon: 9 })).error);
 ok('A vede l\'allarme', rows(await A.from('alerts').select().eq('id', alertId)) === 1);

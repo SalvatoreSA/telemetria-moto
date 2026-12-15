@@ -2,6 +2,7 @@
   "name": "telemetria-moto",
   "version": "1.0.0",
   "description": "App di telemetria per moto (PWA): GPS, piega, forze G, giri e uscite di gruppo.",
+  "type": "module",
   "main": "index.js",
   "scripts": {
     "test": "node test/sim-recorder.mjs",
