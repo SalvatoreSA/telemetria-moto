@@ -1,6 +1,6 @@
 // Test delle analisi del giro su percorsi sintetici (node test/track-tests.mjs):
 // curve una per una, interruzioni, GPX, stesso tratto in due giri.
-import { curves, gaps, toGPX, matchTracks, cumulative, ggProfile, GG_SECTORS } from '../js/track.js';
+import { curves, gaps, toGPX, matchTracks, cumulative, ggProfile, GG_SECTORS, reopenAfter, curveBrakes } from '../js/track.js';
 
 const G = 9.81, RAD = Math.PI / 180;
 const results = [];
@@ -119,6 +119,23 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('cerchio G: nessun bordo a sinistra', P.env[sec(179)] === 0);
   check('cerchio G: in piega un terzo frenata e un terzo gas', Math.abs(P.inLean.brake - 1 / 3) < 0.02 && Math.abs(P.inLean.accel - 1 / 3) < 0.02, JSON.stringify(P.inLean));
   check('cerchio G: sotto 10 km/h non conta', ggProfile(S.map(p => ({ ...p, s: 5 }))).inLean === null);
+}
+
+{
+  // corda al campione 50, gas da 1,5 s dopo
+  const S = Array.from({ length: 120 }, (_, i) => ({ t: i * 100, s: 50, l: 20, gx: 0.3, gy: i >= 65 ? 0.2 : 0 }));
+  const r = reopenAfter(S, { apex: 50, i1: 80 });
+  check('curva: riapertura del gas 1,5 s dopo la corda', r != null && Math.abs(r - 1.5) < 0.35, String(r));
+  check('curva: senza gas in uscita, nessuna riapertura', reopenAfter(S.map(p => ({ ...p, gy: 0 })), { apex: 50, i1: 80 }) === null);
+}
+
+{
+  // frenata 0,35 G da 3 s a 1 s prima dell'ingresso (campione 60), poi 0,3 G dopo la corda
+  const S = Array.from({ length: 140 }, (_, i) => ({ t: i * 100, s: 70 - (i >= 30 && i < 50 ? (i - 30) : i >= 50 ? 20 : 0), l: 0, gx: 0, gy: i >= 30 && i < 50 ? -0.35 : i >= 90 && i < 100 ? -0.3 : 0 }));
+  const b = curveBrakes(S, { i0: 60, apex: 75, i1: 110 });
+  check('curva: frenata prima della curva trovata', b.entry && Math.abs(b.entry.g - 0.35) < 0.01 && !b.entry.inside && b.entry.v === 70, JSON.stringify(b.entry));
+  check('curva: frenata a metà curva trovata', b.mid && Math.abs(b.mid.g - 0.3) < 0.01, JSON.stringify(b.mid));
+  check('curva: niente frenate, niente letture', (r => !r.entry && !r.mid)(curveBrakes(S.map(p => ({ ...p, gy: 0 })), { i0: 60, apex: 75, i1: 110 })));
 }
 
 const fails = results.filter(r => !r.ok).length;

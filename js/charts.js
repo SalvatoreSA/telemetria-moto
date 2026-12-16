@@ -59,7 +59,8 @@ function picker(el, x, geo, onCursor) {
   return () => { window.removeEventListener('pointerup', up); cancelAnimationFrame(raf); };
 }
 
-export function lineChart(box, { x, series, onCursor, yLabel, symmetric }) {
+// xLabel: testo in basso a destra (predefinito: distanza in km); band: [x0, x1] zona evidenziata.
+export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel, band }) {
   const cv = document.createElement('canvas');
   const line = document.createElement('i'); line.className = 'cur'; line.hidden = true;
   box.innerHTML = ''; box.append(cv, line);
@@ -87,6 +88,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric }) {
     if (ymax - ymin < 1e-6) ymax = ymin + 1;
     const X = v => L + (v / xmax) * pw, Y = v => T + ph - ((v - ymin) / (ymax - ymin)) * ph;
     const muted = css('--muted');
+    if (band) { c.fillStyle = 'rgba(255,255,255,.06)'; c.fillRect(X(band[0]), T, X(band[1]) - X(band[0]), ph); }
     c.font = '11px system-ui'; c.fillStyle = muted; c.strokeStyle = css('--line'); c.lineWidth = 1;
     const ticks = 4;
     for (let k = 0; k <= ticks; k++) {
@@ -96,7 +98,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric }) {
     }
     if (symmetric) { c.strokeStyle = muted; c.beginPath(); c.moveTo(L, Y(0)); c.lineTo(W - Rr, Y(0)); c.stroke(); }
     c.textAlign = 'left'; c.fillText(yLabel || '', L + 4, T + 10);
-    c.textAlign = 'right'; c.fillText((xmax / 1000).toFixed(xmax < 10000 ? 1 : 0) + ' km', W - Rr, H - 4);
+    c.textAlign = 'right'; c.fillText(xLabel ?? (xmax / 1000).toFixed(xmax < 10000 ? 1 : 0) + ' km', W - Rr, H - 4);
     for (const s of series) {
       const xs = s.x || x;
       c.strokeStyle = s.color; c.lineWidth = s.width || 1.6; c.beginPath();

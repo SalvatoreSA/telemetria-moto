@@ -246,6 +246,38 @@ export function curves(samples, { minLean = 12, minSec = 1.5 } = {}) {
 const xmlEsc = s => String(s).replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
 // Traccia GPX 1.1 (un punto ogni mezzo secondo), con velocità e piega come estensioni.
 // Un buco nella registrazione apre un nuovo segmento.
+// Quando si riapre il gas dopo la corda: secondi dal punto di massima piega al primo tratto di
+// almeno 0,3 s sopra 0,08 G di accelerazione (G medie su 4 campioni). null se non succede entro
+// la fine della curva + 3 s.
+export function reopenAfter(samples, c) {
+  const end = Math.min(samples.length - 1, c.i1), tEnd = samples[end].t + 3000;
+  let run = 0, t0 = null;
+  for (let i = Math.max(c.apex, 3); i < samples.length && samples[i].t <= tEnd; i++) {
+    const g = (samples[i].gy + samples[i - 1].gy + samples[i - 2].gy + samples[i - 3].gy) / 4;
+    if (g > 0.08) { if (!run) t0 = samples[i].t; run = samples[i].t - t0 + 1; if (run >= 300) return (t0 - samples[c.apex].t) / 1000; }
+    else run = 0;
+  }
+  return null;
+}
+
+// Frenate attorno a una curva (G medie su 4 campioni, soglia 0,15 G): la più forte nei 6 s prima
+// dell'ingresso fino alla corda (entry: g, v, inside = ancora in frenata dentro la curva) e
+// quella dopo la corda (mid: g), che di solito è una correzione.
+export function curveBrakes(samples, c) {
+  const sm = i => (samples[i].gy + samples[i - 1].gy + samples[i - 2].gy + samples[i - 3].gy) / 4;
+  let a = c.i0;
+  while (a > 3 && samples[a].t > samples[c.i0].t - 6000) a--;
+  let entry = null, mid = null;
+  for (let i = Math.max(a, 3); i <= c.apex; i++) { const g = -sm(i); if (g > 0.15 && (!entry || g > entry.g)) entry = { g, i }; }
+  if (entry) {
+    let j = entry.i; while (j > 3 && -sm(j - 1) > 0.05) j--;
+    let k = entry.i; while (k < c.apex && -sm(k + 1) > 0.05) k++;
+    entry = { g: Math.round(entry.g * 100) / 100, v: samples[j].s, inside: k > c.i0 + 4 };
+  }
+  for (let i = c.apex + 1; i <= c.i1 && i < samples.length; i++) { const g = -sm(i); if (g > 0.15 && (!mid || g > mid.g)) mid = { g: Math.round(g * 100) / 100 }; }
+  return { entry, mid };
+}
+
 export function toGPX({ title, started_at }, samples) {
   const t0 = new Date(started_at).getTime();
   const iso = t => new Date(t0 + t).toISOString();

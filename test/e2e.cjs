@@ -200,6 +200,8 @@ const SENSORS = () => {
   const curvesTxt = await page.$$eval('#curves .item.curve', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   ok('giro: curve una per una', curvesTxt.length >= 1 && curvesTxt.every(t => /Destra · (1[89]|2\d)°/.test(t)), curvesTxt.slice(0, 3).join(' | '));
   await page.click('#curves .item.curve'); await page.waitForTimeout(800);
+  const cvTxt = await page.textContent('#cvTxt').catch(() => '');
+  ok('giro: dettaglio della curva con lettura', /alla corda a \d+ km\/h/.test(cvTxt) && !!(await page.$('#cvS canvas')) && !(await page.$('#cS')), cvTxt);
   await shot('07b-ride-curve');
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#moreBtn').then(() => page.click('#gpxBtn'))]);
   await page.click('.sheet [data-close]'); await page.waitForTimeout(300);
@@ -328,9 +330,9 @@ const SENSORS = () => {
   const appL = await dp.$eval('#app', a => a.getBoundingClientRect().left);
   ok('pc: la pagina non finisce sotto la barra', appL >= side.w - 1, String(appL));
   if (SS) await dp.screenshot({ path: `${SS}/20-pc-rides.png` });
-  await dp.click('.list .item'); await dp.waitForSelector('#cS canvas', { timeout: 20000 }); await dp.waitForTimeout(800);
-  const [mb, cb] = await Promise.all([dp.$eval('#map', e => e.getBoundingClientRect().toJSON()), dp.$eval('#cS', e => e.getBoundingClientRect().toJSON())]);
-  ok('pc: mappa e grafici affiancati', cb.left > mb.right && Math.abs(cb.top - mb.top) < 80, `${Math.round(mb.right)} / ${Math.round(cb.left)}`);
+  await dp.click('.list .item'); await dp.waitForSelector('#cvD h3', { timeout: 20000 }); await dp.waitForTimeout(800);
+  const [mb, cb] = await Promise.all([dp.$eval('#map', e => e.getBoundingClientRect().toJSON()), dp.$eval('#cvD', e => e.getBoundingClientRect().toJSON())]);
+  ok('pc: mappa e dettaglio curva affiancati', cb.left > mb.right && Math.abs(cb.top - mb.top) < 80, `${Math.round(mb.right)} / ${Math.round(cb.left)}`);
   if (SS) await dp.screenshot({ path: `${SS}/21-pc-ride.png` });
   await dp.goto(BASE + '#/registra'); await dp.waitForSelector('.page h2');
   ok('pc: niente registrazione, spiegato perché', (await dp.textContent('.page')).includes('Si registra dal telefono') && !(await dp.$('#startBtn')));

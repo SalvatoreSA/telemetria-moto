@@ -163,6 +163,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .gap-note { margin: -2px 0 10px; border-left: 3px solid var(--warn); padding-left: 8px; }
 button.item { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .item.curve .s { white-space: normal; }
+.item.curve.on { border-color: var(--accent); }
 .cnum { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 700 15px/1 var(--display); background: var(--raised); }
 .cnum.r { color: var(--right); } .cnum.l { color: var(--left); }
 .readout b { font: 700 22px/1 var(--display); display: block; }
