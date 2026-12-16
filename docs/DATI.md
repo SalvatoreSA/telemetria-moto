@@ -50,6 +50,8 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   calcola l'app con `rideCurveSummary` in `js/coach.js`; riepilogo del giro e media dei giri precedenti li legge
   la funzione) e `{tipo:'history'}` (andamento degli ultimi 60 giri, tutto calcolato nella funzione, servono 3 giri).
   Salva in `ai_analyses` e non rifà un'analisi se i dati non sono cambiati; massimo 10 nuove al giorno per persona.
+  Tempi: 40 s al massimo per modello e nessun modello nuovo dopo 90 s (la funzione viene fermata a ~150 s);
+  l'app aspetta al massimo 130 s. Prima, un modello lento lasciava l'app ferma su «Analisi in corso».
   Mai la posizione, solo numeri. Segreto `OPENROUTER_API_KEY`.
 - `_shared/push.ts`: invio web push (chiavi VAPID nei segreti di Supabase; la pubblica è in `js/config.js`).
 

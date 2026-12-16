@@ -503,12 +503,15 @@ const AI_ERR = {
   ai_non_configurata: 'Analisi AI non ancora attiva.',
   modello: 'Il modello AI non è disponibile in questo momento: riprova più tardi.',
   credito: 'Il servizio AI non è disponibile in questo momento.',
+  lento: "L'AI gratuita è lenta o occupata in questo momento: riprova tra qualche minuto.",
 };
 export async function requestAnalysis(body) {
-  const { data, error } = await sb.functions.invoke('coach', { body });
+  // la funzione risponde entro ~100 s; oltre i 130 s qualcosa si è bloccato per strada
+  const { data, error } = await sb.functions.invoke('coach', { body, timeout: 130000 });
   if (error) {
     let code = '';
     try { code = (await error.context.json()).error; } catch {}
+    if (!code && /abort|timeout/i.test(String(error.message) + String(error.context?.name))) code = 'lento';
     throw new Error(AI_ERR[code] || (/Failed to fetch|NetworkError/i.test(error.message) ? 'Connessione assente: riprova quando hai rete.' : "L'analisi non è riuscita: riprova più tardi."));
   }
   changed();

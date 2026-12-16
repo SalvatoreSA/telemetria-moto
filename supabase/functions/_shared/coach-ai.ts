@@ -18,8 +18,6 @@ Come leggere i dati:
 - piega in gradi, misurata dal giroscopio; i massimi possono essere circa 2° più alti del vero per le vibrazioni;
 - G: "frenata" è la decelerazione, "accel" l'accelerazione, "lat" la laterale in curva;
 - velocità in km/h; distanze in metri o km come indicato;
-- "corpo_gradi": positivo = il pilota sporge il corpo dentro la curva, negativo = corpo fuori;
-- "in_piega_frena_pct"/"in_piega_accel_pct": quota del tempo in piega oltre 12° passata frenando o accelerando.
 Regole:
 - Scrivi in italiano, dando del tu, con frasi brevi e concrete. Niente introduzioni né saluti.
 - Usa solo i numeri ricevuti: non inventarne altri e non citare numeri che non ci sono.
@@ -34,6 +32,8 @@ Regole:
 const GIRO = `${BASE}
 Compito: analizza UN giro. Nei dati trovi il riepilogo del giro, le sue curve numerate come le vede
 il pilota nell'app ("n"), e la media dei suoi giri precedenti per confronto.
+Nelle curve: "corpo_gradi" positivo = il pilota sporge il corpo dentro la curva, negativo = corpo fuori;
+"in_piega_frena_pct"/"in_piega_accel_pct" = quota del tempo in piega oltre 12° passata frenando o accelerando.
 Sezioni, in quest'ordine:
 ## Il giro
 Cosa dicono i numeri di questo giro, confrontati con i suoi giri precedenti se ci sono.
@@ -49,6 +49,7 @@ con l'app (per esempio un numero da guardare nella pagina del giro).`;
 const STORICO = `${BASE}
 Compito: analizza l'ANDAMENTO di tutti i giri del pilota, non un giro singolo. Nei dati trovi i
 totali, il confronto tra i giri più vecchi e i più recenti, e l'elenco dei giri (dal più recente).
+Qui ci sono solo i riepiloghi dei giri (niente dettaglio delle curve): non chiedere né citare altri dati.
 Sezioni, in quest'ordine:
 ## Andamento
 Come sta cambiando la sua guida nel tempo: costanza, progressi, cosa resta uguale.
@@ -80,23 +81,29 @@ export class ErroreCoach extends Error {
   }
 }
 
-type Client = { responses: { send: (r: unknown) => Promise<any> } };
+type Client = { responses: { send: (r: unknown, o?: unknown) => Promise<any> } };
 
 // Restituisce il testo e il modello che ha risposto.
+// Tempi: la funzione edge viene fermata dopo circa 150 s, quindi ogni modello ha al massimo 40 s
+// e dopo 90 s non se ne prova un altro (prima di questo, un modello lento bloccava tutto).
+const PER_MODELLO_MS = 40_000, TOTALE_MS = 90_000;
 export async function consigli(client: Client, tipo: "ride" | "history", dati: Record<string, unknown>) {
   let ultimo: ErroreCoach | null = null;
+  const t0 = Date.now();
   for (const modello of MODELLI) {
+    const resta = TOTALE_MS - (Date.now() - t0);
+    if (resta < 10_000) break;
     try {
-      return { modello, testo: await chiedi(client, modello, tipo, dati) };
+      return { modello, testo: await chiedi(client, modello, tipo, dati, Math.min(PER_MODELLO_MS, resta)) };
     } catch (e) {
       if (!(e instanceof ErroreCoach) || !e.riprova) throw e;
       ultimo = e;
     }
   }
-  throw ultimo ?? new ErroreCoach("modello", "Nessun modello disponibile.", 503);
+  throw ultimo ?? new ErroreCoach("lento", "I modelli gratuiti non hanno risposto in tempo.", 504);
 }
 
-async function chiedi(client: Client, modello: string, tipo: "ride" | "history", dati: Record<string, unknown>): Promise<string> {
+async function chiedi(client: Client, modello: string, tipo: "ride" | "history", dati: Record<string, unknown>, ms: number): Promise<string> {
   let r: any;
   try {
     r = await client.responses.send({
@@ -104,13 +111,15 @@ async function chiedi(client: Client, modello: string, tipo: "ride" | "history",
         model: modello,
         instructions: tipo === "ride" ? GIRO : STORICO,
         input: "Dati (JSON):\n" + JSON.stringify(dati),
-        maxOutputTokens: 1500,
+        maxOutputTokens: 2500,
       },
-    });
+    }, { timeoutMs: ms, retries: { strategy: "none" } });
   } catch (e: any) {
     const s = e?.statusCode ?? e?.status;
     const det = `${modello}: ${String(e?.body ?? e?.message ?? e).slice(0, 300)}`;
     console.error("OpenRouter", s, det);
+    if (!s && /timeout|timed out|abort/i.test(String(e?.name) + String(e?.message)))
+      throw new ErroreCoach("lento", "I modelli gratuiti non hanno risposto in tempo.", 504, true, `${modello}: tempo scaduto`);
     if (s === 401) throw new ErroreCoach("chiave_non_valida", "Chiave OpenRouter non valida o revocata.", 500);
     if (s === 402) throw new ErroreCoach("credito", "Credito OpenRouter esaurito.", 503);
     if (s === 429) throw new ErroreCoach("limite", "Limite di richieste gratuite raggiunto: riprova più tardi.", 429, true, det);

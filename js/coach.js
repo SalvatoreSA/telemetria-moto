@@ -65,7 +65,7 @@ export async function coachCard(box, opts) {
     box.innerHTML = `<div class="card ai-card">
       <div class="ai-head"><b>${esc(opts.title)}</b>${a ? `<span class="small muted">${fmtDate(a.created_at)}</span>` : ''}</div>
       ${a ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost ai-more" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : `<p class="small muted" style="margin:6px 0 10px">${esc(opts.intro)}</p>`}
-      ${!a || stale ? `<button class="btn ${a ? '' : 'primary '}block" id="aiGo" ${busy ? 'disabled' : ''}>${busy ? 'Analisi in corso…' : a ? 'Aggiorna con i giri nuovi' : 'Analizza con l\'AI'}</button>` : ''}
+      ${!a || stale ? `<button class="btn ${a ? '' : 'primary '}block" id="aiGo" ${busy ? 'disabled' : ''}>${busy ? 'Analisi in corso… (fino a un minuto)' : a ? 'Aggiorna con i giri nuovi' : 'Analizza con l\'AI'}</button>` : ''}
       ${NOTE}</div>`;
     const more = $('#aiMore', box);
     if (more) more.onclick = () => { open = !open; draw(a, busy); };
