@@ -2,14 +2,16 @@
 // L'analisi del giro sta nel dettaglio del giro, quella cumulativa in homepage.
 import * as api from './api.js';
 import { $, esc, toast, fmtDate } from './ui.js';
-import { curves, ggProfile, bodyLean, gaps } from './track.js';
+import { curves, ggProfile, bodyLean, gaps, curveBrakes, reopenAfter } from './track.js';
 
 // Le prove (meno di 1 km o di 2 minuti in movimento) non contano: stessa regola della funzione coach.
 export const realRide = r => r.distance_m >= 1000 && (r.moving_s || 0) >= 120;
 
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 
-// Numeri sulle curve del giro (niente posizione): li calcola il telefono dalla traccia.
+// Numeri sulle curve del giro (niente posizione): li calcola il telefono dalla traccia, con le
+// stesse funzioni del dettaglio curva della pagina del giro. Quali curve citare lo decide la
+// funzione coach (supabase/functions/coach): qui solo i numeri.
 export function rideCurveSummary(samples, cv = curves(samples)) {
   const side = d => cv.filter(c => c.dir === d);
   const mean = a => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0);
@@ -25,24 +27,27 @@ export function rideCurveSummary(samples, cv = curves(samples)) {
   return {
     totale: cv.length, a_destra: dx.length, a_sinistra: sx.length,
     piega_media_dx: r1(mean(dx.map(c => c.lean))), piega_media_sx: r1(mean(sx.map(c => c.lean))),
-    frenate_prima_di_curva: cv.filter(c => c.brake).length,
-    frenate_dentro_la_curva: cv.filter(c => c.brake?.trail).length,
-    frenate_oltre_06g: cv.filter(c => c.brakeG > 0.6).length,
     in_piega_frena_pct: inLean ? Math.round(inLean.brake * 100) : null,
     in_piega_accel_pct: inLean ? Math.round(inLean.accel * 100) : null,
     corpo_gradi: body == null ? null : r1(body),
     registrazione_interrotta_s: Math.round(holes / 1000),
-    curve_mostrate: pick.length,
-    elenco: pick.map(({ c, n }) => ({
-      n, dir: c.dir > 0 ? 'dx' : 'sx', piega: Math.round(c.lean), v_in: Math.round(c.vIn), v_min: Math.round(c.vMin), v_out: Math.round(c.vOut),
-      ...(c.brake ? { frenata_g: r2(c.brakeG), frenata_da_kmh: Math.round(c.brake.v), frenata_m_prima: Math.round(c.brake.from), frena_in_curva: c.brake.trail } : {}),
-    })),
+    elenco: pick.map(({ c, n }) => {
+      const br = curveBrakes(samples, c), gas = reopenAfter(samples, c);
+      return {
+        n, dir: c.dir > 0 ? 'dx' : 'sx', piega: Math.round(c.lean), v_in: Math.round(c.vIn), v_min: Math.round(c.vMin), v_out: Math.round(c.vOut),
+        ...(br.entry ? { frenata_g: r2(br.entry.g), frenata_da_kmh: Math.round(br.entry.v), frena_dentro: br.entry.inside, piega_fine_frenata: Math.round(br.entry.lean) } : {}),
+        ...(br.mid ? { frenata_meta_g: r2(br.mid.g) } : {}),
+        gas_s: gas == null ? -1 : r1(gas), // -1: non riapre il gas in uscita
+      };
+    }),
   };
 }
 
 // Testo con sezioni "## Titolo" e punti "- …" → HTML (tutto passato da esc).
 export function analysisHtml(text) {
-  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  // nomi con il trattino basso scappati al modello → parole; "Sicurezza:", "Tecnica:", "Come:" in grassetto
+  const inline = s => esc(s.replace(/\b([A-Za-zÀ-ÿ]+(?:_[A-Za-zÀ-ÿ0-9]+)+)\b/g, m => m.replace(/_/g, ' ')))
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\. )(Sicurezza:|Tecnica:|Come:)/g, '$1<b>$2</b>');
   let html = '', list = false;
   const close = () => { if (list) { html += '</ul>'; list = false; } };
   for (const raw of String(text).split('\n')) {
@@ -67,6 +72,7 @@ const NOTE = '<p class="small muted ai-note">Consigli generati da un modello AI 
 // (la genera la funzione in sottofondo) rilegge ogni 4 s e conta i secondi: la si ritrova anche
 // tornando sulla pagina più tardi.
 // opts: { kind, rideId, title, intro, stale(a) → true se va rifatta, body() → dati da inviare }
+const FORMATO = '2026-12-16T18:50:00Z'; // come FORMATO in supabase/functions/_shared/coach-ai.ts
 const WAIT_MAX = 200; // secondi: oltre, la funzione è stata fermata senza scrivere il risultato
 export async function coachCard(box, opts) {
   let a = null, open = false, timer = null, failed = '', live = null; // live: testo che sta arrivando
@@ -76,7 +82,9 @@ export async function coachCard(box, opts) {
     if (!box.isConnected) return stop();
     const busy = pending();
     const err = failed || (a && a.status === 'error' ? api.aiErrText(a.error) : a && a.status === 'pending' && !busy ? api.aiErrText('lento') : '');
-    const stale = a && a.text && opts.stale && opts.stale(a);
+    // fatta con le istruzioni precedenti all'AI: si può rifare (stessa data della funzione coach)
+    const old = a && a.text && a.status === 'done' && new Date(a.created_at) < new Date(FORMATO);
+    const stale = a && a.text && (old || (opts.stale && opts.stale(a)));
     if (live != null && busy) {
       // il testo compare man mano che il modello lo scrive
       box.innerHTML = `<div class="card ai-card"><div class="ai-head"><b>${esc(opts.title)}</b><span class="small muted">sta scrivendo…</span></div>
@@ -89,7 +97,7 @@ export async function coachCard(box, opts) {
       ${a && a.text ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost ai-more" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : busy ? '' : `<p class="small muted" style="margin:6px 0 10px">${esc(opts.intro)}</p>`}
       ${busy ? `<p class="small ai-wait"><span class="spin"></span><span>Analisi in corso… <b id="aiSec">${since(a)}</b> s. Con l'AI gratuita può volerci un paio di minuti: puoi anche uscire e tornare più tardi.</span></p>` : ''}
       ${err ? `<p class="small ai-err">${esc(err)}</p>` : ''}
-      ${showBtn ? `<button class="btn ${a && a.text ? '' : 'primary '}block" id="aiGo">${err ? 'Riprova' : a && a.text ? 'Aggiorna con i giri nuovi' : 'Analizza con l\'AI'}</button>` : ''}
+      ${showBtn ? `<button class="btn ${a && a.text ? '' : 'primary '}block" id="aiGo">${err ? 'Riprova' : a && a.text ? (old ? 'Rifai con la nuova analisi' : 'Aggiorna con i giri nuovi') : 'Analizza con l\'AI'}</button>` : ''}
       ${NOTE}</div>`;
     const more = $('#aiMore', box);
     if (more) more.onclick = () => { open = !open; draw(); };

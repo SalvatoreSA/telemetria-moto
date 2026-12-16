@@ -47,8 +47,15 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
 - `reset-password`: il creatore di un gruppo reimposta la password di un membro che l'ha permesso (`allow_reset`), con notifica.
 - `coach`: consigli di guida con l'AI tramite OpenRouter (`_shared/coach-ai.ts`: istruzioni e modelli gratuiti
   in `MODELLI`, provati in ordine se uno è al limite). Due richieste: `{tipo:'ride', ride_id, curve}` (le curve le
-  calcola l'app con `rideCurveSummary` in `js/coach.js`; riepilogo del giro e media dei giri precedenti li legge
-  la funzione) e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).
+  calcola l'app con `rideCurveSummary` in `js/coach.js`, con le stesse funzioni del dettaglio curva; riepilogo
+  del giro e media dei giri precedenti li legge la funzione). `_shared/coach-dati.ts` trasforma tutto in parole
+  (chiavi già italiane, niente nomi di campi da ricopiare) e sceglie le curve da citare: al massimo 3 per la
+  sicurezza (frenata decisa che continua in piega, seconda frenata dopo la corda, frenata oltre 0,6 G; pesate
+  anche per la velocità) e 2 per la tecnica (gas riaperto 1,5-4 s dopo la corda). Un filo di freno mentre si
+  piega non è un errore. Sezioni: giro «In breve / Strada: sicurezza / Tecnica: guidare meglio / Prossimo giro»,
+  andamento «In breve / Andamento / Strada: sicurezza / Tecnica: guidare meglio / Da allenare». `FORMATO`
+  (in `coach-ai.ts` e `js/coach.js`) è la data delle istruzioni: le analisi più vecchie si possono rifare
+  (pulsante «Rifai con la nuova analisi»); va cambiata insieme alle istruzioni. e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).
   Le prove (meno di 1 km o 2 minuti in movimento) non contano, né qui né nell'app (`realRide` in `js/coach.js`).
   Salva in `ai_analyses` e non rifà un'analisi se i dati non sono cambiati; massimo 10 nuove al giorno per persona.
   Con `stream:true` (l'app) risponde con righe JSON mentre il modello scrive: `riga` (in corso), `pezzo`,

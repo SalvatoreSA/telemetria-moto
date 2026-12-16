@@ -3,6 +3,8 @@
 // (in homepage). L'SDK si passa da fuori: la funzione edge lo importa come "npm:@openrouter/sdk",
 // lo script di prova in Node come "@openrouter/sdk".
 
+import { senzaNomiCampo } from "./coach-dati.ts";
+
 // Modelli gratuiti in ordine di preferenza: se uno è al limite o non disponibile si prova il successivo.
 // Se OpenRouter li ritira si cambiano qui (elenco: https://openrouter.ai/models, filtro "free").
 // I modelli gratuiti sono spesso "rate-limited upstream" (il fornitore è occupato): più ce ne sono,
@@ -18,59 +20,81 @@ export const MODELLI = [
   "openrouter/free",
 ];
 
-const BASE = `Sei un istruttore esperto di guida sicura in moto su strada aperta (non in pista).
-Ricevi in JSON numeri misurati dal telefono fissato al manubrio con l'app Piega.
-Come leggere i dati:
-- piega in gradi, misurata dal giroscopio; i massimi possono essere circa 2° più alti del vero per le vibrazioni;
-- G: "frenata" è la decelerazione, "accel" l'accelerazione, "lat" la laterale in curva;
-- velocità in km/h; distanze in metri o km come indicato;
-Regole:
-- Scrivi in italiano, dando del tu, con frasi brevi e concrete. Niente introduzioni né saluti.
-- Usa solo i numeri ricevuti: non inventarne altri e non citare numeri che non ci sono.
-- Non scrivere i nomi dei campi JSON (niente "g_accel_max" o "v_in"): usa parole normali e i nomi che il
-  pilota vede nell'app, cioè "piega max", "G frenata max", "velocità media", "la lista Curve", "il cerchio G".
-- Su strada aperta la sicurezza viene prima della velocità: non incoraggiare mai a piegare di più o
-  andare più forte come obiettivo in sé; i valori sono personali, non confrontarli con piloti esperti.
-- Se un dato manca o è troppo scarso per dire qualcosa, dillo in una riga invece di indovinare.
-- Rispondi solo con le sezioni richieste, ognuna introdotta da "## " e il suo titolo esatto,
-  con 2-4 punti elenco per sezione (righe che iniziano con "- ").`;
+// Data delle istruzioni attuali: le analisi salvate prima si possono rifare (l'app mostra il pulsante).
+// Va cambiata quando si cambiano le istruzioni o i dati in modo che le analisi vecchie non vadano più bene.
+export const FORMATO = "2026-12-16T18:50:00Z";
+
+const BASE = `Sei un istruttore di moto: insegni a guidare in sicurezza su strada e a migliorare la tecnica.
+Ricevi in JSON i numeri misurati dal telefono fissato al manubrio con l'app Piega: le chiavi sono già
+scritte in parole; quando le citi usa parole tue, mai con il trattino basso.
+- La piega è in gradi, misurata dal giroscopio; i massimi possono essere circa 2° più alti del vero.
+- G: frenata = decelerazione, accelerazione, laterale = in curva. Velocità in km/h.
+- Scala di riferimento su strada: frenata fino a 0,5 G normale, 0,5-0,8 G decisa, oltre 0,8 G
+  d'emergenza; piega fino a 30° tranquilla, 30-40° impegnata, oltre 40° vicina al limite delle gomme.
+  Non trattare come pericolosi valori che sono nella norma.
+Come ragionare:
+- Un filo di freno (sotto 0,35 G) mentre si inizia a piegare è normale, e anzi aiuta: NON è un errore.
+  Un errore è frenare deciso quando la moto è già piegata, o dover frenare di nuovo a metà curva
+  (vuol dire che l'ingresso era troppo veloce o lo sguardo non arrivava abbastanza lontano).
+- Una curva veloce fatta con poca piega e senza frenare non è un problema.
+- Riaprire il gas presto e con dolcezza dopo la corda rende la moto stabile; riaprirlo tardi vuol dire
+  spesso ingresso troppo veloce o poca fiducia. Fare una curva a gas costante o rilasciando verso la
+  curva dopo è normale su strada: non è un errore.
+- Una seconda frenata dopo la corda può voler dire ingresso troppo veloce, ma su strada anche una curva
+  che si chiude o qualcosa davanti: parlane solo se succede spesso o in piega forte.
+- Su strada non spingere mai a piegare di più o ad andare più forte: la tecnica serve a guidare più
+  pulito, fluido e con margine. I valori sono personali: non confrontarli con altri piloti.
+Come scrivere:
+- Italiano, dai del tu, frasi brevi e concrete. Niente introduzioni, saluti o complimenti generici.
+- Usa solo i numeri e i fatti ricevuti, non inventarne e non descrivere la strada (tornanti, rettilinei, traffico): i dati non lo dicono. Pochi numeri: solo quelli che servono a capire.
+- Ogni punto è una riga che inizia con "- ", al massimo 3 frasi brevi. Niente elenchi numerati.
+- Niente constatazioni fini a sé stesse ("buona simmetria", "accelerazione progressiva"): ogni punto è
+  un difetto, in ordine di importanza, scritto così: cosa succede, perché conta, e "Come:" cosa fare
+  di diverso in pratica.
+- Se in una sezione non c'è niente di importante, scrivi una sola riga che lo dice. Meglio un punto
+  utile che quattro deboli.
+- Se un dato manca o è troppo scarso, dillo in una riga invece di indovinare.
+- Rispondi solo con le sezioni richieste, ognuna introdotta da "## " e il suo titolo esatto.`;
 
 const GIRO = `${BASE}
-Compito: analizza UN giro. Nei dati trovi il riepilogo del giro, le sue curve numerate come le vede
-il pilota nell'app ("n"), e la media dei suoi giri precedenti per confronto.
-Nelle curve: "corpo_gradi" positivo = il pilota sporge il corpo dentro la curva, negativo = corpo fuori;
-"in_piega_frena_pct"/"in_piega_accel_pct" = quota del tempo in piega oltre 12° passata frenando o accelerando.
+Compito: analizza UN giro. I numeri del giro il pilota li vede già nella pagina: non ripeterli.
+Curve: cita al massimo 3 curve in tutto e solo quelle nelle liste "curve da guardare" ed "esempi per
+la tecnica" (per numero, "curva 10", così il pilota le ritrova nella lista Curve). Per il resto parla
+di abitudini usando i conteggi, senza elenchi di numeri di curva.
 Sezioni, in quest'ordine:
-## Il giro
-Cosa dicono i numeri di questo giro, confrontati con i suoi giri precedenti se ci sono.
-## Sicurezza
-Momenti da guardare: frenate forti, frenate dentro la curva, ingressi veloci, differenze tra destra e
-sinistra. Cita le curve per numero ("curva 12") così il pilota le ritrova.
-## Prestazioni
-Come ha usato frenata, ingresso, percorrenza e uscita di curva; cosa ha fatto bene.
+## In breve
+Una o due frasi, senza elenco: il giudizio complessivo e la cosa più importante da cambiare.
+## Strada: sicurezza
+1-3 punti: i difetti che riducono il margine su strada, dal più importante.
+## Tecnica: guidare meglio
+1-3 punti: cosa cambiare per guidare più pulito e preciso (frenata e rilascio, ingresso, sguardo,
+riapertura del gas, uso del corpo). Non chiedere più velocità o più piega.
 ## Prossimo giro
-UN solo esercizio da fare al prossimo giro: cosa fare, dove o quando farlo, e un obiettivo misurabile
-con l'app (per esempio un numero da guardare nella pagina del giro).`;
+Due punti: uno che inizia con "Sicurezza:" e uno con "Tecnica:". Ognuno è UN esercizio: cosa fare,
+dove o quando, e come verificarlo nell'app (per esempio nel dettaglio di una curva: "rilasci prima di
+piegare", "riapri il gas già alla corda").`;
 
 const STORICO = `${BASE}
 Compito: analizza l'ANDAMENTO di tutti i giri del pilota, non un giro singolo. Nei dati trovi i
 totali, il confronto tra i giri più vecchi e i più recenti, e l'elenco dei giri (dal più recente).
-Qui ci sono solo i riepiloghi dei giri (niente dettaglio delle curve): non chiedere né citare altri dati.
+Qui ci sono solo i riepiloghi dei giri (niente dettaglio delle curve): non citare curve né altri dati.
 Sezioni, in quest'ordine:
+## In breve
+Una o due frasi, senza elenco: come sta andando e la cosa più importante su cui lavorare.
 ## Andamento
-Come sta cambiando la sua guida nel tempo: costanza, progressi, cosa resta uguale.
-## Sicurezza
-Abitudini che si ripetono e che conviene correggere (per esempio frenate sempre molto forti,
-squilibrio tra destra e sinistra, velocità alte).
-## Prestazioni
-I suoi punti forti e il limite principale che emerge da più giri.
+1-2 punti: solo i cambiamenti chiari nel tempo (in meglio o in peggio); se non ce ne sono, dillo.
+## Strada: sicurezza
+1-3 punti: abitudini che si ripetono e riducono il margine su strada, dalla più importante.
+## Tecnica: guidare meglio
+1-3 punti: il limite tecnico principale che emerge da più giri e come superarlo. Non chiedere più
+velocità o più piega.
 ## Da allenare
-UN argomento su cui lavorare nelle prossime 2-3 uscite: perché, come allenarlo passo per passo, e
-come verificare con l'app se migliora.`;
+Due punti, per le prossime 2-3 uscite: uno che inizia con "Sicurezza:" e uno con "Tecnica:". Per
+ognuno: l'esercizio passo per passo e come verificare con l'app se migliora.`;
 
 export const SEZIONI = {
-  ride: ["Il giro", "Sicurezza", "Prestazioni", "Prossimo giro"],
-  history: ["Andamento", "Sicurezza", "Prestazioni", "Da allenare"],
+  ride: ["In breve", "Strada: sicurezza", "Tecnica: guidare meglio", "Prossimo giro"],
+  history: ["In breve", "Andamento", "Strada: sicurezza", "Tecnica: guidare meglio", "Da allenare"],
 };
 
 export class ErroreCoach extends Error {
@@ -171,7 +195,7 @@ async function chiedi(client: Client, modello: string, tipo: "ride" | "history",
   }
   testo = testo.trim();
   if (!testo) throw new ErroreCoach("vuota", `Risposta vuota da ${modello}.`, 502, true);
-  return testo.slice(0, 12000);
+  return senzaNomiCampo(testo).slice(0, 12000);
 }
 
 function errore(e: any, modello: string, scaduto: boolean): ErroreCoach {

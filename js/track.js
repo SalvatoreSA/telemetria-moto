@@ -261,7 +261,7 @@ export function reopenAfter(samples, c) {
 }
 
 // Frenate attorno a una curva (G medie su 4 campioni, soglia 0,15 G): la più forte nei 6 s prima
-// dell'ingresso fino alla corda (entry: g, v, inside = ancora in frenata dentro la curva) e
+// dell'ingresso fino alla corda (entry: g, v, inside = ancora in frenata dentro la curva, lean = piega quando la frenata è ancora sopra 0,2 G) e
 // quella dopo la corda (mid: g), che di solito è una correzione.
 export function curveBrakes(samples, c) {
   const sm = i => (samples[i].gy + samples[i - 1].gy + samples[i - 2].gy + samples[i - 3].gy) / 4;
@@ -272,7 +272,9 @@ export function curveBrakes(samples, c) {
   if (entry) {
     let j = entry.i; while (j > 3 && -sm(j - 1) > 0.05) j--;
     let k = entry.i; while (k < c.apex && -sm(k + 1) > 0.05) k++;
-    entry = { g: Math.round(entry.g * 100) / 100, v: samples[j].s, inside: k > c.i0 + 4 };
+    // lean: piega nell'ultimo istante con frenata ancora sopra 0,2 G (sotto è quasi solo freno motore)
+    let h = entry.i; while (h < k && -sm(h + 1) >= 0.2) h++;
+    entry = { g: Math.round(entry.g * 100) / 100, v: samples[j].s, inside: k > c.i0 + 4, lean: Math.abs(samples[h].l) };
   }
   for (let i = c.apex + 1; i <= c.i1 && i < samples.length; i++) { const g = -sm(i); if (g > 0.15 && (!mid || g > mid.g)) mid = { g: Math.round(g * 100) / 100 }; }
   return { entry, mid };

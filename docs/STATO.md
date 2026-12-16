@@ -20,7 +20,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Base di conoscenza: `CLAUDE.md` + `docs/`.
 
 - Analisi AI (OpenRouter, modelli gratuiti): cumulativa in homepage ("Il tuo coach", da 3 giri) e del singolo
-  giro nel dettaglio del giro. Si chiedono con un pulsante e restano salvate.
+  giro nel dettaglio del giro. Si chiedono con un pulsante e restano salvate. Separano sicurezza su strada
+  e tecnica di guida, puntano sui difetti e su come correggerli; le curve da citare le sceglie il codice.
 
 ## Rimandato (deciso dal proprietario)
 
@@ -40,6 +41,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   mostra il testo mentre viene scritto).
 - Analisi AI: i modelli gratuiti di OpenRouter sono spesso al limite ("rate-limited upstream"): allora
   l'analisi non parte e si riprova più tardi. Per renderla affidabile servono credito OpenRouter o un modello a pagamento.
+- Analisi AI: la "seconda frenata dopo la corda" può essere anche la frenata per la curva dopo o per la
+  strada che si chiude (l'app non lo distingue); i modelli gratuiti a volte sono prolissi o sbagliano qualche parola.
 
 ## Idee non ancora decise
 
