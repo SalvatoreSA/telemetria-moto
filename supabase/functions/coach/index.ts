@@ -121,18 +121,20 @@ Deno.serve(async (req) => {
     // mentre si cercano modelli liberi non arriva testo: un segnale ogni 5 s tiene aperta la connessione
     const battito = flusso ? setInterval(() => manda({ t: "attesa" }), 5000) : 0;
 
+    const tentativi: { m: string; esito: string; s: number }[] = [];
     const lavoro = (async () => {
       try {
         const { modello, testo } = await consigli(client, tipo, dati, {
           onPezzo: (x) => manda({ t: "pezzo", x }),
           onDaCapo: () => manda({ t: "dacapo" }),
+          tentativi,
         });
-        const { data: finita } = await admin.from("ai_analyses").update({ status: "done", model: modello, text: testo, error: null, ...fine, updated_at: new Date().toISOString(), created_at: new Date().toISOString() }).eq("id", riga_db.id).select(RIGA).single();
+        const { data: finita } = await admin.from("ai_analyses").update({ status: "done", model: modello, text: testo, error: null, attempts: tentativi, ...fine, updated_at: new Date().toISOString(), created_at: new Date().toISOString() }).eq("id", riga_db.id).select(RIGA).single();
         manda({ t: "fine", riga: finita });
       } catch (e) {
         const codice = e instanceof ErroreCoach ? e.codice : "errore_interno";
         console.error("coach", codice, e instanceof ErroreCoach ? e.dettaglio : e);
-        await admin.from("ai_analyses").update({ status: "error", error: codice, updated_at: new Date().toISOString() }).eq("id", riga_db.id);
+        await admin.from("ai_analyses").update({ status: "error", error: codice, attempts: tentativi, updated_at: new Date().toISOString() }).eq("id", riga_db.id);
         manda({ t: "errore", error: codice });
       } finally {
         clearInterval(battito);

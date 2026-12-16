@@ -21,7 +21,7 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `recovery_codes` | hash del codice di recupero, tentativi, blocco | nessuno (solo funzioni) |
 | `diag_uploads`, `diag_parts` | diagnostica inviata (base64 di gzip a pezzi da ~1 MB), ultime 5 per persona | solo il proprio |
 | `ride_tracks_backup` | copie prima di ricalcolare un giro | nessuno (solo SQL di amministrazione) |
-| `ai_analyses` | analisi AI: `kind` ride (una per giro) o history (una per persona), `status` pending/done/error, `input` inviato, `text`, `model`, `error` | solo il proprietario (scrive solo la funzione `coach`) |
+| `ai_analyses` | analisi AI: `kind` ride (una per giro) o history (una per persona), `status` pending/done/error, `input` inviato, `text`, `model`, `error`, `attempts` | solo il proprietario (scrive solo la funzione `coach`) |
 | `admins` | chi è amministratore | nessuno (solo `is_admin()` e funzioni admin) |
 
 Login: l'email tecnica è `<username>@users.piega.app` (senza conferma); `handle_new_user` crea il profilo
@@ -56,7 +56,8 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   comunque in sottofondo (`EdgeRuntime.waitUntil`) e si salva anche se il telefono si stacca. Senza `stream`
   risponde subito (202) con la riga «in corso».
   Sette modelli gratuiti (l'ultimo è `openrouter/free`), provati due volte con 8 s di pausa;
-  ognuno deve iniziare a scrivere entro 35 s; nessun modello nuovo dopo 125 s. L'app rilegge la riga ogni 4 s e conta i
+  un modello si scarta se resta muto 50 s (quelli che ragionano scrivono anche dopo un minuto); nessun modello
+  nuovo dopo 125 s. In `attempts` restano i modelli provati con esito e secondi (diagnostica). L'app rilegge la riga ogni 4 s e conta i
   secondi; se si esce e si torna l'attesa riprende. Una riga «in corso» da più di 3 minuti si può rifare.
   Mai la posizione, solo numeri. Segreto `OPENROUTER_API_KEY`.
 - `_shared/push.ts`: invio web push (chiavi VAPID nei segreti di Supabase; la pubblica è in `js/config.js`).

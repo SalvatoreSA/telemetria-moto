@@ -9,9 +9,9 @@
 // più è facile trovarne uno libero. "openrouter/free" sceglie da solo un modello gratuito libero
 // (anche piccoli, quindi è l'ultima riserva).
 export const MODELLI = [
+  "nvidia/nemotron-3-ultra-550b-a55b:free", // il più affidabile nelle prove: ragiona prima di scrivere
   "google/gemma-4-31b-it:free",
   "z-ai/glm-5.3:free",
-  "nvidia/nemotron-3-ultra-550b-a55b:free",
   "nvidia/nemotron-3.5-super-vl:free",
   "google/gemma-4-26b-a4b-it:free",
   "nvidia/nemotron-3.5-lightning:free",
@@ -96,7 +96,7 @@ const TOTALE_MS = 125_000;
 // Restituisce il testo e il modello che ha risposto. Il testo arriva a pezzi (streaming):
 // onPezzo riceve ogni pezzo appena il modello lo scrive; onDaCapo dice che si ricomincia con un altro
 // modello (quello prima si è fermato a metà), quindi il testo mostrato finora va buttato.
-export type Ascolto = { onPezzo?: (t: string) => void; onDaCapo?: () => void };
+export type Ascolto = { onPezzo?: (t: string) => void; onDaCapo?: () => void; tentativi?: { m: string; esito: string; s: number }[] };
 export async function consigli(client: Client, tipo: "ride" | "history", dati: Record<string, unknown>, ascolto: Ascolto = {}) {
   let ultimo: ErroreCoach | null = null, scritto = false;
   const t0 = Date.now();
@@ -108,10 +108,13 @@ export async function consigli(client: Client, tipo: "ride" | "history", dati: R
     if (modello === "pausa") { await new Promise((r) => setTimeout(r, 8000)); continue; }
     if (scritto) ascolto.onDaCapo?.();
     scritto = false;
+    const tm = Date.now(), nota = (esito: string) => ascolto.tentativi?.push({ m: modello, esito, s: Math.round((Date.now() - tm) / 1000) });
     try {
       const testo = await chiedi(client, modello, tipo, dati, resta, (t) => { scritto = true; ascolto.onPezzo?.(t); });
+      nota("ok");
       return { modello, testo };
     } catch (e) {
+      nota(e instanceof ErroreCoach ? e.codice : "errore");
       if (!(e instanceof ErroreCoach) || !e.riprova) throw e;
       ultimo = e;
     }
@@ -119,13 +122,14 @@ export async function consigli(client: Client, tipo: "ride" | "history", dati: R
   throw ultimo ?? new ErroreCoach("lento", "I modelli gratuiti non hanno risposto in tempo.", 504);
 }
 
-// Tempi del singolo modello: deve iniziare a scrivere entro PRIMO_MS e finire entro "ms".
-const PRIMO_MS = 35_000;
+// Tempi del singolo modello: si scarta se resta muto per MUTO_MS (nessun evento: né ragionamento né
+// testo; i modelli che ragionano possono metterci un minuto prima di scrivere) o se supera "ms".
+const MUTO_MS = 50_000;
 async function chiedi(client: Client, modello: string, tipo: "ride" | "history", dati: Record<string, unknown>, ms: number, pezzo: (t: string) => void): Promise<string> {
   const ac = new AbortController();
-  let iniziato = false;
   const tFine = setTimeout(() => ac.abort(), ms);
-  const tPrimo = setTimeout(() => { if (!iniziato) ac.abort(); }, Math.min(PRIMO_MS, ms));
+  let tMuto = setTimeout(() => ac.abort(), Math.min(MUTO_MS, ms));
+  const vivo = () => { clearTimeout(tMuto); tMuto = setTimeout(() => ac.abort(), MUTO_MS); };
   let testo = "";
   try {
     let flusso: any;
@@ -143,9 +147,10 @@ async function chiedi(client: Client, modello: string, tipo: "ride" | "history",
       throw errore(e, modello, ac.signal.aborted);
     }
     try {
+      vivo();
       for await (const ev of flusso) {
+        vivo();
         if (ev?.type === "response.output_text.delta" && ev.delta) {
-          iniziato = true;
           testo += ev.delta;
           pezzo(ev.delta);
         } else if (ev?.type === "error" || ev?.type === "response.failed") {
@@ -159,7 +164,7 @@ async function chiedi(client: Client, modello: string, tipo: "ride" | "history",
     }
   } finally {
     clearTimeout(tFine);
-    clearTimeout(tPrimo);
+    clearTimeout(tMuto);
   }
   testo = testo.trim();
   if (!testo) throw new ErroreCoach("vuota", `Risposta vuota da ${modello}.`, 502, true);
