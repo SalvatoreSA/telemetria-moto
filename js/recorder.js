@@ -495,6 +495,29 @@ export class LeanKF {
   }
 }
 
+// Fine giro sui campioni: raddrizza quelli presi con un verso poi rivelatosi sbagliato e ricalcola
+// la piega su tutto il giro (refineLean) con i versi definitivi.
+export function finishSamples(samples, { yaw = 1, long = 1, roll = 0, mountOff = 0, steer = false } = {}) {
+  for (const p of samples) {
+    if (p.ys !== undefined) { if (p.ys && p.ys !== yaw) { p.l = -p.l; p.gx = -p.gx; } delete p.ys; }
+    if (p.ls !== undefined) { if (p.ls && p.ls !== long) p.gy = -p.gy; delete p.ls; }
+    delete p.u;
+  }
+  return refineLean(samples, { yaw, roll, mountOff, steer });
+}
+
+// Giro interrotto (telefono spento, pagina chiusa) salvato senza riprenderlo: i campioni salvati sul
+// telefono hanno ancora i dati grezzi, quindi si fa la stessa fine giro con lo stato che il registratore
+// salva ogni 5 s (FIN_KEY; se manca, i versi della calibrazione). Senza questo il giro restava con la
+// piega dal vivo, più rumorosa (16/12: piega max 33,8° salvata contro 29,3° rifinita).
+const FIN_KEY = 'piega_fine_giro';
+export function finishStored(samples, cal = loadCalibration()) {
+  let f = null;
+  try { f = JSON.parse(localStorage.getItem(FIN_KEY)); localStorage.removeItem(FIN_KEY); } catch {}
+  const s = cal?.signs || {};
+  return finishSamples(samples, f || { yaw: s.yaw || 1, long: s.long || 1, roll: s.roll || 0, mountOff: cal?.mountOff || 0, steer: !!cal?.steer });
+}
+
 // Ricalcolo della piega su tutto il giro (campioni con i dati grezzi kr, or, dr, sw, st).
 // - errore di montaggio: mediana dell'angolo della forza sui rettilinei di tutto il giro;
 // - misura assoluta A = φk − (angolo della forza − errore di montaggio);
@@ -615,15 +638,13 @@ export class Recorder {
 
   // A fine giro: i campioni presi con un verso poi rivelatosi sbagliato vengono raddrizzati e la
   // piega viene ricalcolata su tutta la registrazione con i versi definitivi.
+  // stato che serve alla fine giro (versi, errore di montaggio, sterzo)
+  finishState() {
+    return { yaw: this.sYaw.value, long: this.sLong.value, roll: this.sRoll.known ? this.sRoll.value : 0, mountOff: this.mountOff, steer: this.steerOn };
+  }
   finalize() {
-    const fy = this.sYaw.value, fl = this.sLong.value;
-    for (const p of this.samples) {
-      if (p.ys !== undefined) { if (p.ys && p.ys !== fy) { p.l = -p.l; p.gx = -p.gx; } delete p.ys; }
-      if (p.ls !== undefined) { if (p.ls && p.ls !== fl) p.gy = -p.gy; delete p.ls; }
-      delete p.u;
-    }
-    refineLean(this.samples, { yaw: fy, roll: this.sRoll.known ? this.sRoll.value : 0, mountOff: this.mountOff, steer: this.steerOn });
-    return this.samples;
+    try { localStorage.removeItem(FIN_KEY); } catch {}
+    return finishSamples(this.samples, this.finishState());
   }
 
   saveSigns() {
@@ -653,6 +674,8 @@ export class Recorder {
     // i versi imparati si salvano subito: se la pagina viene chiusa non vanno persi
     if (this.running && (this.sYaw.known || this.sLong.known)) this.saveSigns();
     if (this.diag && this.running) this.diag.flush(this.diagSummary());
+    // per rifinire il giro anche se si interrompe (telefono spento): vedi finishStored
+    if (this.running) try { localStorage.setItem(FIN_KEY, JSON.stringify(this.finishState())); } catch {}
     if (!this.buffer.length) return;
     const rows = this.buffer; this.buffer = [];
     try { await idb.addChunk(rows); } catch { this.buffer = rows.concat(this.buffer); }

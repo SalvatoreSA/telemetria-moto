@@ -37,6 +37,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Il giro del 16/12 salvato sul server (`0c710696-…`) è ancora calcolato con la fusione precedente
   (si può ricalcolare dalla diagnostica, con copia in `ride_tracks_backup`).
 
+- Il giro del 16/12 sera (`e8ca3420-…`, telefono spento per strada) è stato ricalcolato dalla
+  diagnostica con la fine giro mancante (copia in `ride_tracks_backup`).
 - Analisi AI: con i modelli gratuiti il testo inizia ad arrivare dopo 30-60 s (l'app conta i secondi, poi
   mostra il testo mentre viene scritto).
 - Analisi AI: i modelli gratuiti di OpenRouter sono spesso al limite ("rate-limited upstream"): allora

@@ -19,6 +19,10 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
   - senza verso del rollio noto, `q = 400·dt` → la piega segue A.
   - Dal vivo gira a 10 Hz in `emit()` con propagazione del giroscopio in `motion()`; a fine giro
     `refineLean` → `smoothSegment` usa lo stesso filtro in avanti + smoother RTS all'indietro.
+  - Giro interrotto (telefono spento, pagina chiusa) e poi «Fermalo e salvalo»: `finishStored` fa la
+    stessa fine giro sui campioni salvati sul telefono, con lo stato (versi, errore di montaggio, sterzo)
+    che il registratore scrive ogni 5 s in `localStorage` `piega_fine_giro`. Prima restava la piega dal
+    vivo (16/12 sera: 33,8° salvati contro 29,3° rifiniti).
 - Piega `k` (richiesta dalla curva) salvata insieme a `l` (moto): la differenza dice se il corpo era
   dentro o fuori (nota sotto le statistiche del giro).
 - Sotto 6-12 km/h la piega non si mostra (`leanGate`): girando lo sterzo il telefono si inclina.

@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, staleText, STALE_S, I, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
-import { Recorder, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
+import { Recorder, finishStored, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
 import { leanGaugeSVG, setLeanGauge } from '../charts.js';
 import { idb } from '../idb.js';
 import { cumulative, dist, bearing } from '../track.js';
@@ -574,7 +574,7 @@ export async function checkInterrupted() {
       el.querySelector('#sav').onclick = async () => {
         close(); stopLive();
         const session = meta.session_id ? await api.getSession(meta.session_id).catch(() => null) : null;
-        saveDialog({ t0: meta.t0, samples: chunks.flat(), session });
+        saveDialog({ t0: meta.t0, samples: finishStored(chunks.flat()), session });
       };
       el.querySelector('#dis').onclick = async () => {
         if (!(await confirmBox('Scartare il giro interrotto?', 'Scarta', true))) return;

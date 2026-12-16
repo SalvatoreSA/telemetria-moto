@@ -1,5 +1,5 @@
 // Prove della fusione dei sensori sul simulatore fisico (node test/sim-recorder.mjs): vedi sim-lib.mjs.
-import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord } from '../js/recorder.js';
+import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored } from '../js/recorder.js';
 import { stats } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
 import { replay, report } from './replay.mjs';
@@ -307,6 +307,21 @@ scenario('strada molto sconnessa e poi stop', [
 scenario('caduta senza calibrazione: rilevamento spento', [
   [8, { v: 60 / 3.6 }], [0.1, { v: 60 / 3.6, impact: 6 }], [3, { v: 0, accel: 7, lie: 1 }], [15, { v: 0, lie: 1 }],
 ], false, { cal: false });
+
+// ---------------------------------------------------------------- giro interrotto salvato senza riprenderlo
+// (telefono spento): dai campioni salvati sul telefono la stessa piega di un giro fermato normalmente
+{
+  clock.reset();
+  const mk = () => makeRun({ mount: { tilt: 25 * RAD, roll: 4 * RAD } });
+  const ride = run => { run.drive(4, { v: 0 }); run.drive(10, { v: 60 / 3.6 }); run.drive(12, { v: 60 / 3.6, R: 80 }); run.drive(4, { v: 60 / 3.6 }); run.drive(12, { v: 60 / 3.6, R: -80, bump: 6 }); };
+  setSeed(7); const a = mk(); ride(a); const norm = a.rec.finalize();
+  clock.reset(); setSeed(7); const b = mk(); ride(b);
+  const stored = JSON.parse(JSON.stringify(b.rec.samples)), state = b.rec.finishState();
+  const fin = finishStored(stored, { signs: { yaw: state.yaw, long: state.long, roll: state.roll }, mountOff: state.mountOff, steer: state.steer });
+  const live = Math.max(...stored.map(p => Math.abs(p.l))), d = Math.max(...norm.map((p, i) => Math.abs(p.l - fin[i].l)));
+  check('giro interrotto: piega rifinita come a fine giro normale', norm.length === fin.length && d < 0.05 && fin.every(p => p.kr === undefined && p.ys === undefined),
+    `scarto ${d.toFixed(2)}°, piega max ${Math.max(...fin.map(p => Math.abs(p.l))).toFixed(1)}° (dal vivo ${live.toFixed(1)}°)`);
+}
 
 // ---------------------------------------------------------------- senza sensori di movimento (solo GPS)
 for (const ios of [false, true]) {
