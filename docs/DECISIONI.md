@@ -1,0 +1,40 @@
+# Decisioni (e perché)
+
+Registro delle scelte già prese. Prima di rimetterne in discussione una, chiedi al proprietario.
+Le più recenti in fondo.
+
+## Prodotto (decise dal proprietario)
+
+| Decisione | Perché / dettagli |
+|---|---|
+| App web (PWA), niente store, niente build native | iPhone senza App Store; si installa da Safari "Aggiungi alla Home". |
+| Accesso con **nome utente + password**, nome visibile libero | Niente email per l'utente. Email tecnica `nome@users.piega.app` senza conferma. |
+| Password dimenticata: codice di recupero personale + reset dal creatore del gruppo (se permesso) | Non c'è email per recuperare. |
+| Gruppi creati da chiunque; inviti con codice, link o notifica | — |
+| Giri: privati, condivisi con persone o link, pubblici e cercabili (filtri e ordinamento) | I giri di un'uscita di gruppo sono già condivisi col gruppo. |
+| L'utente decide quando registrare | Nessun avvio automatico. |
+| Posizione live: sempre attiva nelle uscite di gruppo, facoltativa (link "seguimi") da soli | Sicurezza del gruppo. |
+| Allarme caduta con conto alla rovescia sullo schermo per annullare, poi notifica a gruppo o persone scelte | — |
+| Fusione dei sensori sì; piega **misurata**, non calcolata | "Diverse moto sulla stessa curva devono dare gradi diversi." |
+| Nessun circuito per ora | — |
+| Nome: **Piega** | Scelto dall'assistente su richiesta. |
+| Soluzioni indipendenti dal dispositivo | "Non voglio che usi le informazioni del mio telefono": solo CSS e capacità, mai modello/versione. |
+| Backoffice per l'admin (il proprietario) | Dicembre 2026. Sola lettura + scarico diagnostica. |
+| Sito usabile anche da PC | Dicembre 2026. Su PC si guarda e si gestisce; si registra solo dal telefono. |
+
+## Tecniche
+
+| Decisione | Perché |
+|---|---|
+| JavaScript puro senza build, GitHub Pages | Semplice da pubblicare e modificare ovunque. |
+| Supabase con RLS su ogni tabella; funzioni `security definer` con `search_path = ''` | Sicurezza lato database, l'app è pubblica. |
+| Mappa OpenStreetMap scurita (CARTO solo con chiave) | Da settembre 2026 CARTO chiede la chiave. |
+| `#app` unico elemento che scorre; margini solo con `env()` | Barra in basso giusta su iOS a schermo intero senza misurare il telefono. |
+| Orientamento fermo durante il giro (blocco su Android, rotazione contraria del cruscotto su iPhone) | In piega forte il telefono "crede" di essere girato. |
+| Versi e assi imparati dai dati con test statistico | Android e iPhone hanno convenzioni opposte; con vibrazioni vere i voti singoli sono rumore. |
+| Kalman con pesi dal rumore misurato (dic. 2026) | Soluzione generale per "quanto fidarsi di giroscopio e accelerometro" in ogni situazione (curve lente brevi, curve veloci con vibrazioni), invece di soglie a mano. |
+| GPS non usato per la piega | Sottostima di ~5° in curva (1 punto al secondo). |
+| Massimo di piega per curva non corretto per il +2° del rumore | Correggerlo richiederebbe ipotesi sul rumore di ogni giro; documentato. |
+| Diagnostica facoltativa con dati grezzi, ultime 5 per persona sul server | Analizzare giri veri senza appesantire il database. |
+| Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
+| Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |

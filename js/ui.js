@@ -163,3 +163,7 @@ export const I = {
   trash: P('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
 };
 export const LOGO = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#ff5a1f"/><path d="M14 46 A22 22 0 0 1 50 22" fill="none" stroke="#1a0a03" stroke-width="6" stroke-linecap="round"/><path d="M32 46 L44 18" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="46" r="5" fill="#fff"/></svg>`;
+
+// Computer: nessun puntatore "a dito" e nessun punto di tocco. Si guardano le capacità dello
+// schermo, non il nome del dispositivo; un portatile touch conta come tablet.
+export const isComputer = () => !window.matchMedia('(any-pointer: coarse)').matches && !(navigator.maxTouchPoints > 0);

@@ -28,7 +28,7 @@ const SENSORS = () => {
 
 (async () => {
   const browser = await chromium.launch({ proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost' } : undefined });
-  const opts = { viewport: { width: 390, height: 844 }, permissions: ['geolocation', 'accelerometer', 'gyroscope'], geolocation: { latitude: 45.0, longitude: 9.0, accuracy: 5 } };
+  const opts = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, permissions: ['geolocation', 'accelerometer', 'gyroscope'], geolocation: { latitude: 45.0, longitude: 9.0, accuracy: 5 } };
   const ctx = await browser.newContext(opts);
   // verso dello schermo simulabile (window.orientation): 0 dritto, 90/270 girato
   await ctx.addInitScript(() => Object.defineProperty(window, 'orientation', { configurable: true, get: () => window.__ang || 0 }));
@@ -315,6 +315,42 @@ const SENSORS = () => {
   await shot('12-alarm');
   await shotLand('12b-alarm-landscape');
   await page.click('.alarm #ok');
+
+  // ---------------------------------------------------------------- computer (stesso account)
+  const dctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: await ctx.storageState() });
+  const dp = await dctx.newPage();
+  dp.on('pageerror', e => errs.push('pageerror (pc): ' + e.message));
+  await dp.goto(BASE + '#/giri'); await dp.waitForSelector('.list .item', { timeout: 20000 });
+  const side = await dp.$eval('.nav', n => { const r = n.getBoundingClientRect(); return { w: r.width, h: r.height, l: r.left }; });
+  ok('pc: barra di navigazione a sinistra', side.l === 0 && side.w < 300 && side.h > 800, JSON.stringify(side));
+  const appL = await dp.$eval('#app', a => a.getBoundingClientRect().left);
+  ok('pc: la pagina non finisce sotto la barra', appL >= side.w - 1, String(appL));
+  if (SS) await dp.screenshot({ path: `${SS}/20-pc-rides.png` });
+  await dp.click('.list .item'); await dp.waitForSelector('#cS canvas', { timeout: 20000 }); await dp.waitForTimeout(800);
+  const [mb, cb] = await Promise.all([dp.$eval('#map', e => e.getBoundingClientRect().toJSON()), dp.$eval('#cS', e => e.getBoundingClientRect().toJSON())]);
+  ok('pc: mappa e grafici affiancati', cb.left > mb.right && Math.abs(cb.top - mb.top) < 80, `${Math.round(mb.right)} / ${Math.round(cb.left)}`);
+  if (SS) await dp.screenshot({ path: `${SS}/21-pc-ride.png` });
+  await dp.goto(BASE + '#/registra'); await dp.waitForSelector('.page h2');
+  ok('pc: niente registrazione, spiegato perché', (await dp.textContent('.page')).includes('Si registra dal telefono') && !(await dp.$('#startBtn')));
+  await dp.goto(BASE + '#/admin'); await dp.waitForSelector('.page .empty, #atabs', { timeout: 15000 });
+  ok('pc: backoffice rifiutato a chi non è admin', (await dp.textContent('.page')).includes('riservata'));
+  if (process.env.ADMIN_SQL) {
+    const { execSync } = require('child_process');
+    execSync(`./scripts/sql.sh -c "insert into public.admins(user_id) select id from public.profiles where username = '${user}'"`);
+    await dp.goto(BASE + '#/impostazioni'); await dp.waitForSelector('#out');
+    await dp.evaluate(() => localStorage.removeItem('piega_cache'));
+    await dp.reload(); await dp.waitForSelector('a[href="#/admin"]', { timeout: 15000 });
+    await dp.click('a[href="#/admin"]'); await dp.waitForSelector('.stats .stat', { timeout: 20000 });
+    ok('admin: panoramica', (await dp.$$('.stats .stat')).length >= 8);
+    if (SS) await dp.screenshot({ path: `${SS}/22-admin.png` });
+    for (const t of ['users', 'rides', 'diag', 'alerts']) {
+      await dp.click(`#atabs [data-t=${t}]`); await dp.waitForTimeout(1500);
+      const txt = await dp.textContent('#abody');
+      ok(`admin: scheda ${t}`, !/Carico…|not_admin|error/i.test(txt), txt.slice(0, 80));
+      if (SS && t === 'users') await dp.screenshot({ path: `${SS}/23-admin-users.png` });
+    }
+  }
+  await dctx.close();
 
   ok('nessun errore nella pagina', errs.length === 0, errs.slice(0, 5).join(' | '));
   console.log(`\nutenti di prova: ${user}, ${user2}`);

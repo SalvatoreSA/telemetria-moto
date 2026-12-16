@@ -1,0 +1,57 @@
+# Dati: database, regole di accesso, funzioni
+
+Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il riassunto per orientarsi.
+
+## Tabelle
+
+| Tabella | Contenuto | Chi la vede (RLS) |
+|---|---|---|
+| `profiles` | `username` (citext, unico, `^[A-Za-z0-9_.-]{3,24}$`), `display_name` | tutti gli autenticati leggono; ognuno modifica il proprio |
+| `groups` | nome, `owner_id`, `invite_code` | membri |
+| `group_members` | `role` owner/member, `allow_reset` (il creatore può reimpostare la password) | membri dello stesso gruppo |
+| `group_invites` | inviti per nome utente | invitato e chi invita |
+| `group_sessions` | uscite di gruppo (`ended_at` null = in corso) | membri |
+| `rides` | riepilogo del giro (distanza, massimi, bbox, `visibility` private/public, `share_token`, `link_shared`, gruppo/uscita) | `can_view_ride`: proprietario, pubblico, gruppo, condivisi |
+| `ride_tracks` | traccia codificata (`js/track.js`, formato `v:1`, differenze intere) | come il giro |
+| `ride_shares` | condivisione con persone | proprietario e destinatario |
+| `live_positions` | ultima posizione (una riga per utente), `follow_token`, `notify_ids` | compagni dell'uscita / persone scelte |
+| `alerts` | allarmi caduta, `notify_ids`, `status` sent/resolved | autore, destinatari, gruppo dell'uscita |
+| `notifications` | notifiche in app (invite, alert, session, share) | solo il destinatario |
+| `push_subscriptions` | iscrizioni web push | solo il proprio |
+| `recovery_codes` | hash del codice di recupero, tentativi, blocco | nessuno (solo funzioni) |
+| `diag_uploads`, `diag_parts` | diagnostica inviata (base64 di gzip a pezzi da ~1 MB), ultime 5 per persona | solo il proprio |
+| `ride_tracks_backup` | copie prima di ricalcolare un giro | nessuno (solo SQL di amministrazione) |
+| `admins` | chi è amministratore | nessuno (solo `is_admin()` e funzioni admin) |
+
+Login: l'email tecnica è `<username>@users.piega.app` (senza conferma); `handle_new_user` crea il profilo
+dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
+
+## Funzioni SQL (RPC) principali
+
+- Gruppi: `group_preview(code)`, `join_group(code)`, `answer_invite(invite, accept)`, `is_group_member`, `is_group_owner`, `session_group`.
+- Giri: `can_view_ride(rid)`, `get_shared_ride(token)`, `search_public_rides(...)` (Esplora), trigger `check_ride_group`, `detach_group_rides` (giri restano se il gruppo è eliminato).
+- Live: `get_follow_position(token)` (link "seguimi", anche senza accesso).
+- Account: `username_taken`, `has_recovery_code`, `recovery_check`, `claim_push_subscription`.
+- Diagnostica: trigger `diag_keep_last`.
+- **Admin** (tutte `security definer`, controllano `is_admin()` e altrimenti errore `not_admin`):
+  `is_admin()`, `admin_overview()` (conteggi, 30 giorni, spazio per tabella), `admin_users(q, lim)`,
+  `admin_rides(lim)`, `admin_diag()`, `admin_diag_part(upload, part)`, `admin_alerts()`.
+  Admin attuale: il profilo `Salvatore`. Aggiungerne uno: `insert into public.admins(user_id) select id from public.profiles where username = '…';` (va riassunto al proprietario).
+
+## Funzioni edge (`supabase/functions/`, Deno)
+
+- `notify`: crea notifiche e manda le push (invite, session, share, alert, alert_ok). Controlla che chi
+  chiama sia l'autore dell'evento. Usa la service role (segreto di Supabase).
+- `account-recovery`: crea/usa il codice di recupero. Pubblicata con `--no-verify-jwt` (la usa chi non è entrato). 5 errori → blocco 1 h.
+- `reset-password`: il creatore di un gruppo reimposta la password di un membro che l'ha permesso (`allow_reset`), con notifica.
+- `_shared/push.ts`: invio web push (chiavi VAPID nei segreti di Supabase; la pubblica è in `js/config.js`).
+
+## Regole per modificarlo
+
+1. Nuovo file `supabase/migrations/AAAAMMGGhhmmss_nome.sql`, idempotente quando possibile
+   (`create or replace`, `if not exists`).
+2. Funzioni `security definer` sempre con `set search_path = ''` e nomi qualificati (`public.x`);
+   `revoke execute ... from public, anon` e `grant` solo a chi serve.
+3. Ogni tabella nuova: `enable row level security` e policy esplicite (o nessuna, se solo funzioni).
+4. Applica e registra (vedi `docs/OPERAZIONI.md`), poi `node test/backend.mjs`.
+5. **Riassumi la modifica al proprietario** (regola fissa).

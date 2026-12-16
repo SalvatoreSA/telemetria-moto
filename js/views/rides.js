@@ -83,9 +83,11 @@ function renderRide(app, { ride, track, pending, shared }) {
     ${holes.length ? `<p class="small muted gap-note"><b>Registrazione interrotta ${holes.length === 1 ? 'una volta' : holes.length + ' volte'}</b> (${holeMs < 90000 ? Math.round(holeMs / 1000) + ' s' : Math.round(holeMs / 60000) + ' min'} senza dati): app in secondo piano, schermo spento o GPS assente. Sulla mappa il tratto mancante è tratteggiato.</p>` : ''}
     ${samples.length < 2 ? '<p class="empty">Traccia non disponibile.</p>' : `
     <div class="seg" id="met">${Object.entries(METRICS).map(([k, m]) => `<button data-m="${k}" class="${k === metric ? 'on' : ''}">${m.label}</button>`).join('')}</div>
+    <div class="rgrid"><div class="rcol1">
     <div class="map" id="map" style="margin-top:8px"></div>
     <div class="legend" id="leg" style="margin-top:6px"><span><i class="round" style="background:#6fe0a0"></i>partenza</span><span><i class="round" style="background:#ff6b6b"></i>arrivo</span><span><i class="round" style="background:#fff"></i>punto scelto (tocca mappa o grafici)</span><span id="cmpMapLeg"></span></div>
     <div class="readout" id="ro"></div>
+    </div><div class="rcol2">
     <h3>Velocità</h3><div class="chart" id="cS"></div>
     <h3>Piega <span class="small" style="text-transform:none;letter-spacing:0">(sopra destra, sotto sinistra)</span></h3><div class="chart" id="cL"></div>
     ${hasK ? '<div class="legend"><span><i style="background:#4fb4ff"></i>moto (misurata)</span><span><i style="background:rgba(255,255,255,.5)"></i>richiesta dalla curva (moto + pilota)</span></div>' : ''}
@@ -93,6 +95,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     <div class="legend"><span><i style="background:var(--g)"></i>laterale</span><span><i style="background:#ff9a6b"></i>longitudinale</span><span id="cmpLeg"></span></div>
     <div id="cmpD" hidden><h3>Distacco <span class="small" style="text-transform:none;letter-spacing:0">(secondi, sopra: questo giro in vantaggio)</span></h3><div class="chart" id="cD"></div></div>
     <h3>Cerchio G</h3><div class="gg" id="gg"></div>
+    </div></div>
     <div class="row" style="margin-top:16px"><button class="btn grow" id="cmpBtn">Confronta con un altro giro</button><button class="btn" id="gpxBtn" title="Esporta la traccia GPX">${I.share} GPX</button></div>
     <div id="cmpBox"></div>
     <h3>Curve</h3>

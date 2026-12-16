@@ -1,0 +1,38 @@
+# Stato del progetto
+
+Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 16/12/2026.
+
+## Fatto e pubblicato
+
+- Registrazione con fusione sensori (Kalman con pesi dal rumore misurato), cruscotto verticale e
+  orizzontale, orientamento fermo, schermo sempre acceso, giri offline caricati dopo.
+- Calibrazione + passi facoltativi "inclina a destra" / "gira il manubrio"; esito salvato anche nella diagnostica.
+- Analisi del giro: mappa colorata, grafici sincronizzati, cerchio G, curve una per una, confronto
+  sullo stesso tratto, GPX, interruzioni segnalate.
+- Gruppi, inviti, uscite live con vista gruppo durante il giro, replay, allarme caduta con notifiche push.
+- Condivisione (persone, link, pubblico) ed Esplora.
+- Recupero password con codice personale; reset dal creatore del gruppo se permesso.
+- Diagnostica facoltativa (dati grezzi + consumi: CPU, batteria, rete, memoria ogni minuto) con ripasso nel simulatore.
+- **Backoffice admin** `#/admin` (panoramica, utenti, giri, diagnostica scaricabile, allarmi, spazio).
+- **Uso da PC**: barra laterale, pagine larghe, mappa e grafici affiancati; registrazione solo da telefono.
+- Base di conoscenza: `CLAUDE.md` + `docs/`.
+
+## Rimandato (deciso dal proprietario)
+
+- Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).
+- Prova di un'uscita di gruppo vera con due persone.
+
+## Limiti noti
+
+- Massimo di piega per curva ~+2° col rumore vero (la media in curva è giusta).
+- A velocità alte (> 90 km/h) con molte vibrazioni una curva dolce può leggere troppo (caso 7:41 del 16/12: 14° contro ~5°).
+- Su iPhone la registrazione si ferma a schermo spento o app in secondo piano (limite del browser): l'app lo segnala.
+- Consumo misurato: ~8% di batteria in 36 minuti con diagnostica attiva (non urgente).
+- Il giro del 16/12 salvato sul server (`0c710696-…`) è ancora calcolato con la fusione precedente
+  (si può ricalcolare dalla diagnostica, con copia in `ride_tracks_backup`).
+
+## Idee non ancora decise
+
+- Ricalcolo automatico dei giri salvati quando migliora la fusione (oggi è manuale).
+- Azioni nel backoffice (oggi sola lettura): togliere un giro pubblico, sbloccare il recupero di un account.
+- Circuiti e tempi sul giro (escluso per ora).

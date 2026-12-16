@@ -113,5 +113,15 @@ ok('il giro resta ad A, staccato dal gruppo', rg && rg.group_id === null && rg.s
 await A2.from('rides').delete().in('id', [rPriv, rGrp]);
 await B.from('live_positions').delete().eq('user_id', b.id);
 
+// ---------------------------------------------------------------- backoffice: solo amministratori
+ok('un utente normale non è admin', (await B.rpc('is_admin')).data === false);
+for (const [f, args] of [['admin_overview', {}], ['admin_users', { q: '' }], ['admin_rides', {}], ['admin_diag', {}], ['admin_alerts', {}], ['admin_diag_part', { upload: gid, part: 0 }]]) {
+  const r = await B.rpc(f, args);
+  ok(`${f} rifiutata a chi non è admin`, !!r.error && /not_admin/.test(r.error.message), r.error?.message || 'nessun errore');
+}
+ok('admin_overview rifiutata senza accesso', !!(await anon.rpc('admin_overview')).error);
+ok('tabella admins non leggibile', rows(await B.from('admins').select()) === 0);
+ok('admin_check non chiamabile dall\'app', !!(await B.rpc('admin_check')).error);
+
 console.log(`\n${n - fails}/${n} controlli superati · utenti di prova: zz_${tag}_a, zz_${tag}_b`);
 process.exit(fails ? 1 : 0);

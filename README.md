@@ -99,6 +99,19 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   accende subito. I grafici si disegnano una volta: il cursore che segue il dito è un elemento
   sopra la tela. Mappa, grafici e curve del giro arrivano subito dopo la pagina, un pezzo alla volta.
 
+- **Da computer**: stesso sito, con barra laterale, pagine larghe e la pagina del giro con mappa e
+  grafici affiancati. Si guardano e confrontano i giri e si gestiscono gruppi e condivisioni; si
+  registra solo dal telefono (il computer si riconosce dalle capacità dello schermo: nessun tocco,
+  puntatore preciso).
+- **Backoffice** (`#/admin`, solo per gli amministratori, link in Impostazioni): utenti, giri,
+  uscite, allarmi, spazio occupato, andamento degli ultimi 30 giorni e registrazioni diagnostiche
+  da scaricare. Le funzioni del database rifiutano chi non è in `public.admins`.
+
+## Documentazione per chi ci lavora
+
+`CLAUDE.md` (punto di partenza, regole fisse) e `docs/`: `ARCHITETTURA.md`, `DATI.md`, `SENSORI.md`,
+`DECISIONI.md`, `OPERAZIONI.md`, `STATO.md`.
+
 ## Struttura
 
 - `index.html`, `css/`, `js/`: l'app (JavaScript senza build). `js/recorder.js` contiene la fusione dei sensori.

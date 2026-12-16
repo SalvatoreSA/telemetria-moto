@@ -10,7 +10,8 @@
 //   Da fermi φk = 0 e si legge direttamente l'inclinazione della moto.
 // - Il giroscopio misura la velocità di rollio: integrandola si seguono i cambi di piega
 //   istantanei (nelle esse l'accelerometro sente anche l'oscillazione del telefono, che sta in
-//   alto). Un filtro complementare con correzione della deriva unisce le due misure.
+//   alto). Un filtro di Kalman (LeanKF) unisce le due misure con pesi presi dal rumore misurato
+//   in quel momento, e stima anche la deriva del giroscopio.
 // - Se il telefono è stato calibrato un po' storto, sui rettilinei (dove la moto è dritta) si
 //   misura l'errore e lo si toglie. A fine giro la piega viene ricalcolata in avanti e
 //   all'indietro sull'intera registrazione: niente ritardo e deriva tolta su tutto il giro.

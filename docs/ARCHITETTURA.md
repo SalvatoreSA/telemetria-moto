@@ -1,0 +1,67 @@
+# Architettura
+
+## Pezzi
+
+```
+telefono / PC (browser)                         Supabase (cipomofjapihjneruiqg)
+┌──────────────────────────────┐   supabase-js   ┌────────────────────────────────────┐
+│ index.html + css/app.css     │ ─────────────── │ Auth (nome@users.piega.app)        │
+│ js/app.js   router, barra    │   REST + RPC    │ Postgres + RLS (supabase/migrations)│
+│ js/api.js   dati + cache     │   Realtime      │ Funzioni edge: notify,             │
+│ js/views/*  pagine           │                 │   account-recovery, reset-password │
+│ js/recorder.js  sensori      │                 │ Web push (chiavi VAPID nei segreti)│
+│ js/idb.js   giri sul tel.    │                 └────────────────────────────────────┘
+│ sw.js       offline + push   │
+└──────────────────────────────┘
+GitHub Pages serve i file così come sono (nessuna build).
+```
+
+## Moduli frontend
+
+| File | Ruolo |
+|---|---|
+| `js/app.js` | Avvio, tabella `ROUTES` (hash `#/...`), barra di navigazione unica (`nav(tab)`), `topbar()`, ridisegno "soft" quando arrivano dati nuovi, ascolto realtime delle notifiche, ricarica quando il service worker ha una versione nuova (mai durante un giro). |
+| `js/api.js` | Tutto l'accesso a Supabase. `cached(name, fn)` = letture con cache in memoria + `localStorage` (`piega_cache`), la pagina si disegna subito coi dati vecchi e si ridisegna se cambiano (`onFresh`). **Ogni scrittura chiama `changed()`**. Anche upload dei giri in sospeso, diagnostica, funzioni admin. |
+| `js/ui.js` | `$`, `esc` (sempre per l'HTML!), toast, `sheet`/`confirmBox`/`promptBox`, formati numerici italiani, icone `I`, `isComputer()`. |
+| `js/views/misc.js` | Home, accesso/registrazione/recupero, notifiche, impostazioni (diagnostica, link admin), allarme, "segui". |
+| `js/views/record.js` | Preparazione (calibrazione, passi facoltativi, opzioni), cruscotto `.dash`, vista gruppo durante il giro, allarme caduta, salvataggio. Su computer mostra solo la spiegazione. |
+| `js/views/rides.js` | Elenco giri, pagina del giro (mappa + grafici + curve + confronto + GPX), Esplora, giro condiviso via link. |
+| `js/views/groups.js` | Gruppi, inviti, membri, uscite di gruppo (live + replay). |
+| `js/views/admin.js` | Backoffice (`#/admin`): panoramica, utenti, giri, diagnostica (scaricabile), allarmi. |
+| `js/recorder.js` | Fusione sensori, calibrazione, rilevamento caduta → `docs/SENSORI.md`. |
+| `js/track.js` | Formato traccia (codifica a differenze), statistiche, curve, interruzioni, GPX, confronto tratti. |
+| `js/diag.js` | Registrazione diagnostica (dati grezzi su IndexedDB, compressi, invio a pezzi) e misure di consumo. |
+| `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; mappa Leaflet (OSM scurita, o CARTO con chiave). |
+| `js/idb.js` | IndexedDB `chunks`/`meta` (giro in corso, sopravvive a chiusure), `pending` (giri da caricare), `diag`/`diagmeta`. |
+| `sw.js` | Cache dell'app (`CACHE`, **da cambiare a ogni pubblicazione**, e `SHELL` deve elencare ogni file js), tile e font, notifiche push. |
+
+## Flussi principali
+
+- **Registrazione**: `viewRecord` → `calibrate()` (+ `MountProbe` passi facoltativi) → `Recorder.start()`
+  (GPS + `devicemotion`) → campioni a 10 Hz salvati a blocchi in IndexedDB → stop → `refineLean`
+  (smoother) → `api.saveRide` (riga `rides` + `ride_tracks`) o `pending` se senza rete.
+- **Uscita di gruppo**: `group_sessions`; durante il giro `live_positions` ogni pochi secondi; la vista
+  gruppo legge le posizioni dei compagni; il giro salvato porta `group_id`/`session_id`.
+- **Allarme caduta**: `Recorder` rileva urto + moto a terra + ferma → schermata `.alarm` 30 s → riga
+  `alerts` + funzione `notify` (push a gruppo o persone scelte).
+- **Notifiche**: tabella `notifications` (realtime → badge e toast) + push dal service worker.
+
+## Layout
+
+- Telefono: barra in basso (`.nav`), `#app` è l'unico elemento che scorre (necessario su iOS a tutto
+  schermo), margini sicuri con `env(safe-area-inset-*)` e solo CSS (nessuna misura del dispositivo).
+- Cruscotto: `.dash` a tutto schermo; `.land` quando è più largo che alto; `.rot90/180/270` quando il
+  sistema gira lo schermo durante il giro (l'orientamento resta quello della partenza).
+- **Computer / schermi ≥ 960 px**: la stessa `.nav` diventa barra laterale (logo, schede,
+  Impostazioni in fondo; gli elementi `.nside` esistono solo lì), `#app` parte dopo la barra,
+  pagine fino a 1120 px, elenchi su due colonne, pagina del giro con mappa (fissa) e grafici
+  affiancati (`.rgrid`), pannelli come finestre centrate, hover col mouse. Si registra solo dal
+  telefono: `isComputer()` (nessun puntatore "a dito" e nessun punto di tocco) mostra la spiegazione.
+
+## Convenzioni di codice
+
+- Niente framework né build: template string + `esc()` per ogni valore inserito nell'HTML.
+- Ogni vista è `async function viewX(app, { params })` e può restituire una funzione di pulizia
+  (timer, mappe, canali realtime). Il router la chiama quando si cambia pagina.
+- Testi utente e commenti in italiano, frasi semplici. Numeri con i formattatori di `ui.js`.
+- Animazioni solo in `@media (prefers-reduced-motion: no-preference)`.

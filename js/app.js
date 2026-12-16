@@ -7,6 +7,7 @@ import { viewRecord, checkInterrupted, dashNotice } from './views/record.js';
 import { viewRides, viewRide, viewShared, viewExplore } from './views/rides.js';
 import { viewGroups, viewGroup, viewJoin, viewSession } from './views/groups.js';
 import { viewHome, viewAuth, viewNotifications, viewSettings, viewAlert, viewFollow } from './views/misc.js';
+import { viewAdmin } from './views/admin.js';
 
 const app = $('#app');
 // app aggiunta alla Home (niente barre del browser): alcuni ritocchi di stile
@@ -36,9 +37,10 @@ const ROUTES = [
   [/^#\/entra\/([\w-]+)$/, viewJoin, 'groups'],
   [/^#\/uscita\/([\w-]+)$/, viewSession, 'groups'],
   [/^#\/notifiche$/, viewNotifications, 'bell'],
-  [/^#\/impostazioni$/, viewSettings, 'home'],
+  [/^#\/impostazioni$/, viewSettings, 'settings'],
   [/^#\/allarme\/([\w-]+)$/, viewAlert, 'bell'],
   [/^#\/segui\/([\w-]+)$/, viewFollow, null, true],
+  [/^#\/admin$/, viewAdmin, 'settings'],
 ];
 
 // Barra in basso: una sola, fuori dalle pagine. Non si ricrea a ogni pagina e la scheda toccata si
@@ -51,7 +53,8 @@ function showNav(active) {
   if (active == null) { navEl.hidden = true; return; }
   if (!navEl.firstChild) {
     const a = (h, k, icon, label) => `<a href="${h}" data-k="${k}">${icon}<span>${label}</span></a>`;
-    navEl.innerHTML = a('#/', 'home', I.home, 'Home') + a('#/giri', 'rides', I.rides, 'Giri') + a('#/esplora', 'explore', I.explore, 'Esplora') + a('#/gruppi', 'groups', I.group, 'Gruppi') + a('#/notifiche', 'bell', I.bell, 'Avvisi');
+    navEl.innerHTML = `<a href="#/" class="nside nbrand" aria-label="Piega">${LOGO}<b>Piega</b></a>` + a('#/', 'home', I.home, 'Home') + a('#/giri', 'rides', I.rides, 'Giri') + a('#/esplora', 'explore', I.explore, 'Esplora') + a('#/gruppi', 'groups', I.group, 'Gruppi') + a('#/notifiche', 'bell', I.bell, 'Avvisi')
+      + `<a href="#/impostazioni" class="nside nset" data-k="settings">${I.gear}<span>Impostazioni</span></a>`;
     setUnread(unread);
   }
   navEl.hidden = false;

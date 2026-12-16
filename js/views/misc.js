@@ -143,7 +143,7 @@ export async function viewSettings(app) {
   const cal = loadCalibration();
   const diags = await listDiag();
   const rec = await idbRecording();
-  const [ps, hasCode] = await Promise.all([api.pushState().catch(() => 'unsupported'), api.hasRecoveryCode().catch(() => true)]);
+  const [ps, hasCode, admin] = await Promise.all([api.pushState().catch(() => 'unsupported'), api.hasRecoveryCode().catch(() => true), api.isAdmin().catch(() => false)]);
   app.innerHTML = `<div class="page">${topbar('Impostazioni', '#/')}
     <h3>Profilo</h3>
     <div class="card stack"><div><div class="small muted">Nome utente</div><b>@${esc(me.profile?.username)}</b></div>
@@ -175,10 +175,11 @@ export async function viewSettings(app) {
         ${rec && rec.active && d.rideT0 === rec.t0 && !d.ended ? '<span class="pill live">In corso</span>' : `<div class="row" style="flex-wrap:nowrap;gap:6px"><button class="btn sm ${d.uploadedAt ? '' : 'primary'}" data-dup>${d.uploadedAt ? 'Reinvia' : 'Invia'}</button><button class="btn sm icon" data-dfile aria-label="Salva il file">${I.share}</button><button class="btn sm icon danger" data-ddel aria-label="Elimina">${I.trash}</button></div>`}</div>`).join('')}</div>`
         : '<p class="small muted" style="margin:0">Nessuna registrazione diagnostica sul telefono.</p>'}
     </div>
+    ${admin ? '<h3>Amministrazione</h3><a class="item" href="#/admin"><div class="grow"><div class="t">Backoffice</div><div class="s">Utenti, giri, diagnostica, allarmi e spazio</div></div></a>' : ''}
     <h3>Account</h3>
     <div class="stack"><button class="btn danger" id="out">Esci</button></div>
     <p class="small muted" style="margin-top:24px">Piega · mappe © ${BASEMAP.credit.replace(', ', ', © ')}.</p>
-  </div>${nav('home')}`;
+  </div>${nav('settings')}`;
   $('#saveDn').onclick = async () => { const v = $('#dn').value.trim(); if (!v) return; await api.updateProfile(v.slice(0, 40)); toast('Nome salvato'); };
   $('#pw').onclick = async () => {
     const p = await promptBox('Nuova password (almeno 6 caratteri)', { type: 'password' });

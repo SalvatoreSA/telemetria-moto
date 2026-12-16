@@ -470,3 +470,22 @@ export async function uploadDiag(meta, parts, { gz, bytes }, onProgress) {
     onProgress && onProgress((i + 1) / parts.length);
   }
 }
+
+// ------------------------------------------------------------ amministrazione
+// Solo per chi è in public.admins: le funzioni del database rifiutano gli altri.
+export const isAdmin = cached('isAdmin', async () => !!chk(await sb.rpc('is_admin')));
+export async function adminOverview() { return chk(await sb.rpc('admin_overview')); }
+export async function adminUsers(q = '') { return chk(await sb.rpc('admin_users', { q, lim: 200 })) || []; }
+export async function adminRides() { return chk(await sb.rpc('admin_rides', { lim: 100 })) || []; }
+export async function adminDiag() { return chk(await sb.rpc('admin_diag')) || []; }
+export async function adminAlerts() { return chk(await sb.rpc('admin_alerts')) || []; }
+export async function adminDiagFile(d, onProgress) {
+  let b64 = '';
+  for (let i = 0; i < d.parts; i++) {
+    b64 += chk(await sb.rpc('admin_diag_part', { upload: d.id, part: i })) || '';
+    onProgress && onProgress((i + 1) / d.parts);
+  }
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: d.gz ? 'application/gzip' : 'application/json' });
+}

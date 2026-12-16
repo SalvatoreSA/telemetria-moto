@@ -1,7 +1,7 @@
 // Registrazione: preparazione, cruscotto di guida, allarme caduta, salvataggio.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, staleText, STALE_S, I } from '../ui.js';
+import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, staleText, STALE_S, I, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { Recorder, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
 import { leanGaugeSVG, setLeanGauge } from '../charts.js';
@@ -26,6 +26,16 @@ export async function viewRecord(app, { params: [sid] }) {
   // su questo telefono (senza rete l'elenco non si carica e si tengono le scelte salvate)
   let notifyIds = new Set(loaded ? (p.notify || []).filter(id => friends.some(f => f.id === id)) : (p.notify || []));
   const geoOk = 'geolocation' in navigator;
+  // computer (puntatore preciso e nessun tocco): niente sensori di movimento né GPS vero, si registra dal telefono
+  if (isComputer()) {
+    app.innerHTML = `<div class="page">${topbar(session ? 'Uscita di gruppo' : 'Nuovo giro', '#/')}
+      <div class="card stack"><h2>Si registra dal telefono</h2>
+      <p style="margin:0">Piega misura piega, forze G e posizione con i sensori del telefono fissato al manubrio: un computer non li ha. Apri <b>${esc(location.host + location.pathname)}</b> sul telefono ed entra con lo stesso account.</p>
+      <p class="small muted" style="margin:0">Da qui puoi guardare e confrontare i giri, gestire gruppi e condivisioni ${session ? 'e seguire l\'uscita' : ''}.</p>
+      <div class="row">${session ? `<a class="btn primary" href="#/uscita/${esc(session.id)}">Segui l'uscita</a>` : ''}<a class="btn" href="#/giri">I tuoi giri</a></div></div>
+    </div>${nav('home')}`;
+    return;
+  }
 
   app.innerHTML = `<div class="page">${topbar(session ? 'Uscita di gruppo' : 'Nuovo giro', '#/')}
     ${session ? `<div class="card"><span class="pill live">In corso</span><h2 style="margin-top:6px">${esc(session.name)}</h2><p class="muted small">${esc(session.groups?.name || '')}: la tua posizione sarà visibile al gruppo per tutta l'uscita e il giro verrà condiviso con il gruppo.</p></div>` : ''}
