@@ -139,7 +139,10 @@ async function chiedi(client: Client, modello: string, tipo: "ride" | "history",
           model: modello,
           instructions: tipo === "ride" ? GIRO : STORICO,
           input: "Dati (JSON):\n" + JSON.stringify(dati),
-          maxOutputTokens: 2500,
+          // i modelli che ragionano spendevano tutto il limite nel ragionamento e non scrivevano niente:
+          // ragionamento breve e più spazio (il limite conta ragionamento + testo)
+          maxOutputTokens: 8000,
+          reasoning: { effort: "low" },
           stream: true,
         },
       }, { retries: { strategy: "none" }, fetchOptions: { signal: ac.signal } });
