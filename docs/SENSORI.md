@@ -45,6 +45,12 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
 - **Passi facoltativi** (`MountProbe`, `probeStep`, `applyProbe`): "inclina la moto a destra" (verso
   del rollio, ordine assi, asse "avanti" `fwdAdj` dall'asse di rotazione) e "gira il manubrio"
   (telefono sullo sterzo o no, verso dell'imbardata). L'esito va in `cal.probe` (anche nella diagnostica).
+  «Moto ferma» per leggere l'inclinazione dalla gravità: nell'ultimo mezzo secondo il telefono ha ruotato
+  meno di 2° (scostamento massimo dell'angolo integrato) e la rotazione filtrata (0,1 s) è sotto 6 °/s;
+  un campione conta solo se la quiete dura altri 0,15 s, e il picco è la media del tratto fermo più
+  inclinato (almeno 15 letture). Prima si guardava la singola lettura sotto 5 °/s: col motore acceso
+  il giroscopio vibra (16/12 sera: 3,6 °/s di mediana, 14 al 90%) e il passo non trovava mai la moto
+  ferma (picco 0°, 4 tentativi falliti).
 - **Telefono sullo sterzo** (`cal.steer`): nei tornanti lenti si toglie l'inclinazione dovuta allo sterzo girato.
 
 ## Caduta

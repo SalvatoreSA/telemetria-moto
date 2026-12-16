@@ -1,7 +1,7 @@
 // Registrazione: preparazione, cruscotto di guida, allarme caduta, salvataggio.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, staleText, STALE_S, I, isComputer } from '../ui.js';
+import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmt2, fmtInt, staleText, STALE_S, I, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { Recorder, finishStored, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
 import { leanGaugeSVG, setLeanGauge } from '../charts.js';
@@ -77,7 +77,7 @@ export async function viewRecord(app, { params: [sid] }) {
     calBtn.disabled = true; bar.hidden = false; calBtn.textContent = 'Non muovere la moto…';
     try {
       const c = await calibrate(3000, f => { bar.firstElementChild.style.width = (f * 100) + '%'; });
-      $('#calInfo').textContent = 'Calibrato adesso. Da fermo l\'indicatore di piega mostra l\'inclinazione vera della moto.';
+      $('#calInfo').textContent = 'Calibrato adesso. La piega compare da 6-12 km/h: da fermi e a passo d\'uomo non si mostra, perché girando il manubrio il telefono si inclina.';
       const vi = $('#vibInfo'); vi.hidden = c.vib == null; vi.innerHTML = c.vib != null ? vibText(c.vib) : '';
       calBtn.textContent = 'Ricalibra'; bar.hidden = true;
       await probeSteps(c);
@@ -256,7 +256,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       <div class="lean"><div class="mx l"><small>Max sx</small><span id="mxL">0°</span></div>${leanGaugeSVG()}<div class="mx r"><small>Max dx</small><span id="mxR">0°</span></div></div>
       <div class="lower">
         <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#222" stroke-width="2"/><circle cx="55" cy="55" r="25" fill="none" stroke="#222" stroke-width="2"/><line x1="5" y1="55" x2="105" y2="55" stroke="#222"/><line x1="55" y1="5" x2="55" y2="105" stroke="#222"/><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
-        <div class="info"><div><b id="dst">0,0</b><span>km</span></div><div><b id="gnow">0,0</b><span>G</span></div><div><b id="vmax">0</b><span>km/h max</span></div><div><b id="gmax">0,0</b><span>G lat. max</span></div></div>
+        <div class="info"><div><b id="dst">0,0</b><span>km</span></div><div><b id="gnow">0,00</b><span>G</span></div><div><b id="vmax">0</b><span>km/h max</span></div><div><b id="gmax">0,00</b><span>G lat. max</span></div></div>
       </div>
     </div>
     ${session ? '<div class="gpanel" id="gpanel" hidden><div class="dmap" id="dmap"></div><div class="glist" id="glist"><p class="small muted">Cerco i compagni…</p></div></div>' : ''}
@@ -322,10 +322,12 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       peaks(s, 1);
       txt('mxL', Math.round(maxL) + '°'); txt('mxR', Math.round(maxR) + '°');
       vmax = Math.max(vmax, s.s); txt('vmax', String(Math.round(vmax)));
-      txt('gmax', fmt1(gmax));
-      txt('gnow', fmt1(Math.hypot(s.gx, s.gy)));
-      const gx = Math.max(-1.5, Math.min(1.5, s.gx)), gy = Math.max(-1.5, Math.min(1.5, s.gy));
-      el('gdot').style.transform = `translate(${(gx / 1.5 * 50).toFixed(1)}px, ${(-gy / 1.5 * 50).toFixed(1)}px)`;
+      // due decimali: su strada i G stanno quasi sempre tra 0,1 e 0,6, con un decimale sembravano fermi
+      txt('gmax', fmt2(gmax));
+      txt('gnow', fmt2(Math.hypot(s.gx, s.gy)));
+      // cerchio esterno 1 G, interno 0,5 G (prima 1,5 G: su strada il pallino si muoveva appena)
+      const gx = Math.max(-1, Math.min(1, s.gx)), gy = Math.max(-1, Math.min(1, s.gy));
+      el('gdot').style.transform = `translate(${(gx * 50).toFixed(1)}px, ${(-gy * 50).toFixed(1)}px)`;
       grp && grp.me(s, r);
       txt('dst', fmtKm(distM));
       txt('clock', fmtDur(s.t / 1000));

@@ -181,6 +181,13 @@ for (const [label, order, prior] of [['ordine x, y, z', 'xyz', null], ['ordine d
     }
     check(`${tag}: nessun verso cambiato in marcia`, run.rec.sRoll.sign === g.roll && (g.yaw === 0 || run.rec.sYaw.sign === g.yaw) && run.rec.gyro.order === g.order && !run.rec.gyroGen);
   }
+  // vibrazioni vere del motore al minimo (16/12 sera: il passo non trovava mai la moto ferma)
+  for (const ios of [false, true]) {
+    clock.reset();
+    const run = makeRun({ ios, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+    check(`passi di calibrazione, ${ios ? 'iPhone' : 'Android'} con le vibrazioni vere del motore: inclinazione riconosciuta`, run.found.tilt.ok && run.found.tilt.order === 'xyz' && run.found.signs?.roll === 1,
+      run.found.tilt.ok ? `${run.found.tilt.deg}°` : run.found.tilt.why);
+  }
   // gesti sbagliati: a sinistra, troppo poco, manubrio fermo su un supporto al telaio
   clock.reset();
   let r = makeRun({ ios: true, mount: FRAME, probe: { tilt: -6, bars: 0 } });

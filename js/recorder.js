@@ -201,7 +201,7 @@ export class MountProbe {
   }
   reset() {
     this.aF = null; this.g0 = null; this.t = 0; this.fin = false;
-    this.th = { xyz: [0, 0, 0], zxy: [0, 0, 0] }; this.peak = 0; this.pk = null; this.stillT = 0;
+    this.th = { xyz: [0, 0, 0], zxy: [0, 0, 0] }; this.peak = 0; this.pk = null; this.hist = null; this.wF = null; this.wait = null; this.seg = null;
     this.Y = 0; this.yMax = 0; this.yMin = 0; this.first = 0; this.win = null; this.ax = { u: 0, f: 0, n: 0, deg: 0 };
   }
   // una lettura dei sensori (a, rr come in devicemotion; dt in s)
@@ -217,14 +217,41 @@ export class MountProbe {
     // si guarda la gravità solo a moto quasi immobile: mentre si inclina, il telefono (in alto)
     // accelera di lato e sembrerebbe inclinato dall'altra parte
     // (ferma da mezzo secondo, così anche il filtro della gravità si è assestato)
-    this.stillT = Math.hypot(raw.alpha, raw.beta, raw.gamma) < 5 ? this.stillT + dt : 0;
-    const still = this.stillT >= 0.5;
+    // moto ferma = il telefono ha ruotato meno di 1° nell'ultimo mezzo secondo (angolo integrato dal
+    // giroscopio). Prima si guardava la singola lettura sotto 5 °/s, ma col motore acceso il giroscopio
+    // da fermi vibra (16/12 sera: 3,6 °/s di mediana, 14 al 90%) e non restava mai sotto per mezzo
+    // secondo: «inclina a destra» non trovava mai la moto ferma (picco 0°). Integrando, la vibrazione
+    // si annulla, mentre un'inclinazione anche lenta (2° in mezzo secondo) conta come movimento.
+    const hs = this.hist || (this.hist = []);
+    hs.push([this.t, this.th.xyz]);
+    while (hs.length > 2 && this.t - hs[1][0] >= 0.5) hs.shift();
+    // (lo scostamento più grande nella finestra, non solo da inizio a fine: tornando indietro dopo
+    // aver inclinato la rotazione netta si annulla)
+    let dev = 0;
+    for (const [, o] of hs) dev = Math.max(dev, Math.hypot(...sub(this.th.xyz, o)));
+    // e la rotazione di adesso (media su qualche lettura, contro la vibrazione) sotto 5 °/s: un
+    // movimento appena iniziato non ha ancora spostato l'angolo, ma la gravità è già falsata
+    const w0 = [raw.alpha, raw.beta, raw.gamma];
+    this.wF = this.wF ? add(this.wF, scale(sub(w0, this.wF), lp(dt, 0.1))) : w0;
+    const still = this.t - hs[0][0] >= 0.5 && dev / RAD < 2 && Math.hypot(...this.wF) < 6;
     if (kind === 'tilt') {
       const n = unit(this.aF);
       const side = (Math.asin(clamp(dot(n, this.lat), -1, 1)) - Math.asin(clamp(dot(this.g0, this.lat), -1, 1))) / RAD;  // + = destra
-      if (!still) return;
-      if (Math.abs(side) > Math.abs(this.peak)) { this.peak = side; this.pk = { g: n, th: { xyz: [...this.th.xyz], zxy: [...this.th.zxy] } }; }
-      if (Math.abs(this.peak) >= 3 && Math.abs(side) < 0.4 * Math.abs(this.peak)) this.fin = true;
+      // un campione vale solo se la moto resta ferma anche nei 0,15 s dopo: all'inizio di un
+      // movimento la gravità è già falsata prima che il giroscopio filtrato se ne accorga
+      // Nei tratti fermi si fa la media (le vibrazioni del motore fanno tremare la gravità di
+      // qualche decimo di grado a lettura): il picco è il tratto fermo più inclinato.
+      const q = this.wait || (this.wait = []);
+      if (!still) { q.length = 0; this.seg = null; return; }
+      q.push({ t: this.t, side, g: n, th: { xyz: [...this.th.xyz], zxy: [...this.th.zxy] } });
+      while (q.length && this.t - q[0].t >= 0.15) {
+        const c = q.shift(), S = this.seg || (this.seg = { n: 0, side: 0, g: [0, 0, 0] });
+        S.n++; S.side += c.side; S.g = add(S.g, c.g);
+        if (S.n < 15) continue; // almeno ~1/4 di secondo fermo
+        const m = S.side / S.n;
+        if (Math.abs(m) > Math.abs(this.peak)) { this.peak = m; this.pk = { g: unit(S.g), th: c.th }; }
+        if (Math.abs(this.peak) >= 3 && Math.abs(m) < 0.4 * Math.abs(this.peak)) this.fin = true;
+      }
     } else {
       const w = scale(ORDERS[this.order](raw), RAD), up = this.cal.up;
       this.Y += dot(w, up) * dt / RAD;

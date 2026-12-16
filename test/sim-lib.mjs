@@ -174,7 +174,8 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
       st.tap = null;
       return kind === 'tilt' ? P.tiltResult() : P.barsResult();
     };
-    const t = step('tilt', [[0.5, {}], [1.5, { tilt: probe.tilt }], [2, {}]]);
+    // hold: secondi tenuta inclinata (l'app chiede di tenerla un attimo)
+    const t = step('tilt', [[0.5, {}], [1.5, { tilt: probe.tilt }], ...(probe.hold ? [[probe.hold, { tilt: probe.tilt }]] : []), [2, {}]]);
     if (t.ok) step('bars', probe.bars ? [[0.5, {}], [2, { bars: probe.bars }], [2.5, { bars: -probe.bars }], [2, {}]] : [[0.5, {}], [3, {}]]);
     found = { tilt: t, bars: P.bars, signs: P.signs() };
     if (found.signs) {
