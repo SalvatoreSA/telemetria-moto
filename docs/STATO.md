@@ -18,6 +18,9 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - **Uso da PC**: barra laterale, pagine larghe, mappa e grafici affiancati; registrazione solo da telefono.
 - Base di conoscenza: `CLAUDE.md` + `docs/`.
 
+- Analisi AI (OpenRouter, modelli gratuiti): cumulativa in homepage ("Il tuo coach", da 3 giri) e del singolo
+  giro nel dettaglio del giro. Si chiedono con un pulsante e restano salvate.
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).
@@ -32,10 +35,11 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Il giro del 16/12 salvato sul server (`0c710696-…`) è ancora calcolato con la fusione precedente
   (si può ricalcolare dalla diagnostica, con copia in `ride_tracks_backup`).
 
+- Analisi AI: i modelli gratuiti di OpenRouter sono spesso al limite ("rate-limited upstream"): allora
+  l'analisi non parte e si riprova più tardi. Per renderla affidabile servono credito OpenRouter o un modello a pagamento.
+
 ## Idee non ancora decise
 
-- Consigli AI in homepage: c'è la funzione edge `coach` (OpenRouter, modello gratuito), manca la scheda
-  nell'app, il calcolo del riassunto del giro e il salvataggio. Serve il segreto `OPENROUTER_API_KEY`.
 - Ricalcolo automatico dei giri salvati quando migliora la fusione (oggi è manuale).
 - Azioni nel backoffice (oggi sola lettura): togliere un giro pubblico, sbloccare il recupero di un account.
 - Circuiti e tempi sul giro (escluso per ora).

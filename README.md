@@ -70,6 +70,10 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 - **Curve una per una**: ogni curva del giro con verso, piega massima, velocità di entrata, minima e
   di uscita, e la frenata prima (G, da che velocità, quanti metri prima o se continua dentro la curva).
   Si ordinano per sequenza, piega o frenata; toccandone una la mappa ci va sopra.
+- **Analisi AI** (con un pulsante, poi resta salvata): nel giro, cosa è andato bene, i momenti da guardare
+  per la sicurezza (curve citate per numero) e un esercizio per il prossimo giro; in Home, «Il tuo coach»
+  sull'andamento di tutti i giri (da 3 giri in su) con cosa allenare nelle prossime uscite. All'AI vanno
+  solo numeri, mai la posizione. Usa modelli gratuiti tramite OpenRouter: a volte sono occupati, si riprova.
 - **Confronto sullo stesso tratto**: si sceglie un altro giro (prima quelli passati dalla stessa zona,
   anche di altri); Piega trova i tratti percorsi da entrambi nello stesso verso (anche se i giri
   partono in punti diversi o fanno strade in parte diverse), li colora sulla mappa dove si guadagna o

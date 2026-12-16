@@ -21,6 +21,7 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `recovery_codes` | hash del codice di recupero, tentativi, blocco | nessuno (solo funzioni) |
 | `diag_uploads`, `diag_parts` | diagnostica inviata (base64 di gzip a pezzi da ~1 MB), ultime 5 per persona | solo il proprio |
 | `ride_tracks_backup` | copie prima di ricalcolare un giro | nessuno (solo SQL di amministrazione) |
+| `ai_analyses` | analisi AI: `kind` ride (una per giro) o history (una per persona), `input` inviato, `text`, `model` | solo il proprietario (scrive solo la funzione `coach`) |
 | `admins` | chi è amministratore | nessuno (solo `is_admin()` e funzioni admin) |
 
 Login: l'email tecnica è `<username>@users.piega.app` (senza conferma); `handle_new_user` crea il profilo
@@ -44,9 +45,12 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   chiama sia l'autore dell'evento. Usa la service role (segreto di Supabase).
 - `account-recovery`: crea/usa il codice di recupero. Pubblicata con `--no-verify-jwt` (la usa chi non è entrato). 5 errori → blocco 1 h.
 - `reset-password`: il creatore di un gruppo reimposta la password di un membro che l'ha permesso (`allow_reset`), con notifica.
-- `coach`: consigli di guida con l'AI tramite OpenRouter (`_shared/coach-ai.ts`, modello gratuito in `MODELLO`).
-  Riceve `{riassunto}` (solo numeri del giro, niente GPS), risponde `{modello, testo}`. Solo utenti entrati.
-  Senza il segreto `OPENROUTER_API_KEY` risponde 503 `ai_non_configurata`. Non ancora usata dall'app.
+- `coach`: consigli di guida con l'AI tramite OpenRouter (`_shared/coach-ai.ts`: istruzioni e modelli gratuiti
+  in `MODELLI`, provati in ordine se uno è al limite). Due richieste: `{tipo:'ride', ride_id, curve}` (le curve le
+  calcola l'app con `rideCurveSummary` in `js/coach.js`; riepilogo del giro e media dei giri precedenti li legge
+  la funzione) e `{tipo:'history'}` (andamento degli ultimi 60 giri, tutto calcolato nella funzione, servono 3 giri).
+  Salva in `ai_analyses` e non rifà un'analisi se i dati non sono cambiati; massimo 10 nuove al giorno per persona.
+  Mai la posizione, solo numeri. Segreto `OPENROUTER_API_KEY`.
 - `_shared/push.ts`: invio web push (chiavi VAPID nei segreti di Supabase; la pubblica è in `js/config.js`).
 
 ## Regole per modificarlo

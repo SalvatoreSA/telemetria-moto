@@ -489,3 +489,28 @@ export async function adminDiagFile(d, onProgress) {
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   return new Blob([u], { type: d.gz ? 'application/gzip' : 'application/json' });
 }
+
+// ------------------------------------------------------------ analisi AI (funzione edge coach)
+export const aiAnalysis = cached('aiAnalysis', async (kind, rideId = null) => {
+  let q = sb.from('ai_analyses').select('id, kind, ride_id, rides_count, last_ride_at, model, text, created_at').eq('owner_id', me.id).eq('kind', kind);
+  if (rideId) q = q.eq('ride_id', rideId);
+  return chk(await q.maybeSingle());
+}, { max: 6 });
+const AI_ERR = {
+  limite: 'Il servizio AI gratuito ha raggiunto il limite di richieste: riprova più tardi.',
+  limite_personale: 'Hai chiesto molte analisi oggi: riprova domani.',
+  pochi_giri: "Servono almeno 3 giri per l'analisi complessiva.",
+  ai_non_configurata: 'Analisi AI non ancora attiva.',
+  modello: 'Il modello AI non è disponibile in questo momento: riprova più tardi.',
+  credito: 'Il servizio AI non è disponibile in questo momento.',
+};
+export async function requestAnalysis(body) {
+  const { data, error } = await sb.functions.invoke('coach', { body });
+  if (error) {
+    let code = '';
+    try { code = (await error.context.json()).error; } catch {}
+    throw new Error(AI_ERR[code] || (/Failed to fetch|NetworkError/i.test(error.message) ? 'Connessione assente: riprova quando hai rete.' : "L'analisi non è riuscita: riprova più tardi."));
+  }
+  changed();
+  return data;
+}

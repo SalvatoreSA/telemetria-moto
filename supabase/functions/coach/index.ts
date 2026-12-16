@@ -1,26 +1,103 @@
-// Consigli di guida con l'AI: riceve il riassunto in numeri di un giro e restituisce il testo.
-// Solo per utenti con accesso. Nessuna traccia GPS: solo numeri riassunti.
+// Consigli di guida con l'AI (OpenRouter). Due richieste:
+//  { tipo: "ride", ride_id, curve: {...} }  analisi di un giro (le curve le calcola l'app dalla traccia)
+//  { tipo: "history" }                       analisi cumulativa di tutti i giri, calcolata qui
+// Le analisi si salvano in ai_analyses e non si rifanno se i dati non sono cambiati (il piano
+// gratuito ha poche richieste al giorno). Mai la posizione: solo numeri.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { OpenRouter } from "npm:@openrouter/sdk";
 import { cors, json } from "../_shared/cors.ts";
 import { caller } from "../_shared/push.ts";
-import { consigli, ErroreCoach, MODELLO } from "../_shared/coach-ai.ts";
+import { consigli, ErroreCoach } from "../_shared/coach-ai.ts";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const MAX_AL_GIORNO = 10; // analisi nuove per persona in 24 ore
+const COLS = "id, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel";
+
+const r1 = (v: number) => Math.round(v * 10) / 10, r2 = (v: number) => Math.round(v * 100) / 100;
+const media = (a: number[]) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0);
+// riga del giro in forma compatta e leggibile per il modello
+function riga(r: any) {
+  return {
+    data: String(r.started_at).slice(0, 10), km: r1(r.distance_m / 1000), min: Math.round((r.moving_s || r.duration_s) / 60),
+    vel_media: Math.round(r.avg_speed), vel_max: Math.round(r.max_speed),
+    piega_max_sx: Math.round(r.max_lean_left), piega_max_dx: Math.round(r.max_lean_right),
+    g_frenata_max: r2(r.max_g_brake), g_accel_max: r2(r.max_g_accel), g_lat_max: r2(r.max_g_lat),
+  };
+}
+function medie(rs: any[]) {
+  const m = (k: string, f = (v: number) => v) => media(rs.map((r) => f(r[k])));
+  return {
+    giri: rs.length, km_medi: r1(m("distance_m") / 1000), vel_media: Math.round(m("avg_speed")), vel_max: Math.round(m("max_speed")),
+    piega_max_sx: r1(m("max_lean_left")), piega_max_dx: r1(m("max_lean_right")),
+    g_frenata_max: r2(m("max_g_brake")), g_accel_max: r2(m("max_g_accel")), g_lat_max: r2(m("max_g_lat")),
+  };
+}
+// l'app manda solo numeri sulle curve: si tengono i campi attesi, nient'altro
+function pulisciCurve(c: any) {
+  if (!c || typeof c !== "object") return null;
+  const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(c)) if (k !== "elenco" && num(v) != null) out[k] = num(v);
+  if (Array.isArray(c.elenco)) out.elenco = c.elenco.slice(0, 60).map((x: any) => {
+    const o: Record<string, unknown> = {};
+    for (const k of ["n", "dir", "piega", "v_in", "v_min", "v_out", "frenata_g", "frenata_da_kmh", "frenata_m_prima", "frena_in_curva"])
+      if (k in (x ?? {})) o[k] = k === "dir" ? (x.dir === "sx" ? "sx" : "dx") : k === "frena_in_curva" ? !!x[k] : num(x[k]);
+    return o;
+  });
+  return out;
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    if (!(await caller(admin, req))) return json({ error: "not_authenticated" }, 401);
+    const me = await caller(admin, req);
+    if (!me) return json({ error: "not_authenticated" }, 401);
+    const b = await req.json().catch(() => null);
+    const tipo = b?.tipo;
+    if (tipo !== "ride" && tipo !== "history") return json({ error: "richiesta_non_valida" }, 400);
+    if (JSON.stringify(b).length > 20000) return json({ error: "richiesta_troppo_grande" }, 400);
+
+    const { data: tutti } = await admin.from("rides").select(COLS).eq("owner_id", me).order("started_at", { ascending: false }).limit(60);
+    const giri = tutti ?? [];
+    let dati: Record<string, unknown>, riga_ai: Record<string, unknown>;
+
+    if (tipo === "ride") {
+      const ride = giri.find((r) => r.id === b.ride_id);
+      if (!ride) return json({ error: "giro_non_trovato" }, 404);
+      const { data: gia } = await admin.from("ai_analyses").select("*").eq("kind", "ride").eq("ride_id", ride.id).maybeSingle();
+      if (gia) return json(gia);
+      const prima = giri.filter((r) => r.started_at < ride.started_at).slice(0, 20);
+      dati = { giro: riga(ride), curve: pulisciCurve(b.curve), media_giri_precedenti: prima.length ? medie(prima) : null };
+      riga_ai = { kind: "ride", ride_id: ride.id };
+    } else {
+      if (giri.length < 3) return json({ error: "pochi_giri" }, 400);
+      const { data: gia } = await admin.from("ai_analyses").select("*").eq("kind", "history").eq("owner_id", me).maybeSingle();
+      if (gia && gia.rides_count === giri.length && gia.last_ride_at && +new Date(gia.last_ride_at) === +new Date(giri[0].started_at)) return json(gia);
+      const meta = Math.ceil(giri.length / 2);
+      dati = {
+        totali: { giri: giri.length, km: Math.round(giri.reduce((s, r) => s + r.distance_m, 0) / 1000), dal: String(giri[giri.length - 1].started_at).slice(0, 10) },
+        piu_recenti: medie(giri.slice(0, meta)), piu_vecchi: medie(giri.slice(meta)),
+        giri: giri.slice(0, 30).map(riga),
+      };
+      riga_ai = { kind: "history", rides_count: giri.length, last_ride_at: giri[0].started_at };
+    }
+
+    const dal = new Date(Date.now() - 864e5).toISOString();
+    const { count } = await admin.from("ai_analyses").select("id", { count: "exact", head: true }).eq("owner_id", me).gte("created_at", dal);
+    if ((count ?? 0) >= MAX_AL_GIORNO) return json({ error: "limite_personale" }, 429);
+
     const chiave = Deno.env.get("OPENROUTER_API_KEY");
     if (!chiave) return json({ error: "ai_non_configurata" }, 503);
-    const b = await req.json().catch(() => null);
-    if (!b || typeof b.riassunto !== "object" || JSON.stringify(b.riassunto).length > 8000)
-      return json({ error: "riassunto_non_valido" }, 400);
     const client = new OpenRouter({ apiKey: chiave, httpReferer: "https://salvatoresa.github.io/telemetria-moto/", appTitle: "Piega" });
-    return json({ modello: MODELLO, testo: await consigli(client, b.riassunto) });
+    const { modello, testo } = await consigli(client, tipo, dati);
+
+    if (tipo === "history") await admin.from("ai_analyses").delete().eq("kind", "history").eq("owner_id", me);
+    const { data: salvata, error } = await admin.from("ai_analyses")
+      .insert({ ...riga_ai, owner_id: me, model: modello, input: dati, text: testo }).select("*").single();
+    if (error) throw error;
+    return json(salvata);
   } catch (e) {
-    if (e instanceof ErroreCoach) return json({ error: e.codice, message: e.message }, e.stato);
+    if (e instanceof ErroreCoach) return json({ error: e.codice, message: e.message, dettaglio: e.dettaglio || undefined }, e.stato);
     console.error(e);
     return json({ error: "errore_interno" }, 500);
   }

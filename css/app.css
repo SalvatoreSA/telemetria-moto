@@ -380,3 +380,12 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
   .hero { padding: 28px 26px; }
   .hero .go { max-width: 360px; }
 }
+
+/* analisi AI */
+.ai-card .ai-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ai-text h4 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
+.ai-text ul { margin: 0; padding-left: 18px; }
+.ai-text li, .ai-text p { margin: 4px 0; font-size: 14px; line-height: 1.45; }
+.ai-note { margin: 10px 0 0; }
+.ai-text.short { max-height: 190px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.ai-more { margin-top: 4px; }
