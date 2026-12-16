@@ -33,7 +33,7 @@ export function replay(data, { fresh = false } = {}) {
   Date.now = () => meta.startedAt + (T - p0);
   try {
     let cal = meta.cal ? structuredClone(meta.cal) : null;
-    if (cal && fresh) { cal.signs = null; delete cal.mountOff; delete cal.fwdAdj; }
+    if (cal && fresh) { cal.signs = null; cal.steer = null; delete cal.mountOff; delete cal.fwdAdj; }
     const crashes = [], trace = [], events = [];
     // ordine degli assi del giroscopio noto all'avvio (le registrazioni più vecchie non lo hanno)
     const rec = new Recorder({ cal, crashDetection: meta.crash !== false, onCrash: () => crashes.push(T - p0), gyroOrder: fresh ? null : meta.gyro ?? null });
@@ -119,6 +119,23 @@ export function report(res) {
     say(`  avanti della moto rispetto al retro del telefono: ${f1(ang)}° (${rec.alN} confronti col GPS)`);
   }
   say(`  deriva del giroscopio: ${rec.gyroBias.map(b => f1(b / RAD)).join(' / ')} °/s`);
+  // passi dopo la calibrazione ("inclina a destra", "gira il manubrio"): confronto con quel che
+  // il giro impara da solo (ripasso da zero, senza i versi dei passi)
+  const pr = cal?.probe;
+  if (pr) {
+    say('\nPASSI DI CALIBRAZIONE');
+    say(`  ${new Date(pr.at).toLocaleString('it-IT')}${pr.skipped ? ' · in parte saltati' : ''} · su della moto nel telefono [${pr.up.join(', ')}]`);
+    for (const t of pr.tries) say(t.k === 'tilt'
+      ? `  inclina: ${t.ok ? `ok, ${t.deg}°, rollio dal giroscopio ${t.rollDeg}° (${t.roll > 0 ? '+' : '−'}), ordine ${t.order}${t.sure ? '' : ' incerto'}` : `da rifare (${t.why}, picco ${t.peak}°${t.rollDeg != null ? `, rollio ${t.rollDeg}°` : ''})`}${t.fit ? ` · scarti xyz ${t.fit.xyz} / zxy ${t.fit.zxy} / gravità ${t.fit.d}` : ''}`
+      : `  manubrio: ${t.moved ? `girato, prima a ${t.first > 0 ? 'imbardata +' : 'imbardata −'}, da ${t.yaw[0]}° a ${t.yaw[1]}°, ${t.win} finestre, asse ${t.axis}°${t.steer ? ' → sullo sterzo' : ' → non sullo sterzo'}` : 'nessuna rotazione'}`);
+    const sg2 = v => v > 0 ? '+' : v < 0 ? '−' : '?';
+    if (pr.signs) say(`  versi dai passi: imbardata ${sg2(pr.signs.yaw)}, rollio ${sg2(pr.signs.roll)}, accelerazione ${sg2(pr.signs.long)}, ordine ${pr.signs.order} (indizi per il verso dell'accelerometro: ${(pr.cand || []).map(sg2).join(' ') || 'nessuno'})`);
+    const fr = res.fresh;
+    if (fr && pr.signs) {
+      const cmp = (k, v) => !fr[k].known ? 'non imparato' : fr[k].value === v ? 'uguale' : 'DIVERSO';
+      say(`  giro ripassato da zero: imbardata ${cmp('sYaw', pr.signs.yaw)}, rollio ${cmp('sRoll', pr.signs.roll)}, accelerazione ${cmp('sLong', pr.signs.long)}, ordine ${fr.gyro.order === pr.signs.order ? 'uguale' : 'DIVERSO'}, sterzo ${fr.steerOn === cal.steer ? 'uguale' : 'DIVERSO'}`);
+    }
+  }
   // piega e forze
   const mov = trace.filter(p => p.s > 20);
   const st = stats(samples);
@@ -138,6 +155,25 @@ export function report(res) {
   say(`  picchi oltre 2,5 G: ${hits.length}${hits.length ? ' → ' + hits.slice(0, 12).map(p => `${fmtT(p.t)} ${f1(p.acc)} G a ${Math.round(p.s)} km/h`).join(', ') : ''}`);
   say(`  oltre la soglia d'urto (${CRASH.impactG} G): ${hits.filter(p => p.acc > CRASH.impactG).length}`);
   say(`  allarmi caduta nel ripasso: ${crashes.length ? crashes.map(fmtT).join(', ') : 'nessuno'}${events.some(e => e.kind === 'crash') ? ' · durante il giro: ' + events.filter(e => e.kind === 'crash').map(e => fmtT(e.t)).join(', ') : ''}`);
+  // consumi (una riga 'perf' al minuto, solo con le registrazioni più recenti)
+  const perf = events.filter(e => e.kind === 'perf' && e.data);
+  if (perf.length) {
+    const secs = perf.reduce((s, e) => s + (e.data.s || 0), 0), cpu = {};
+    for (const e of perf) for (const [k, [n, ms]] of Object.entries(e.data.cpu || {})) { const c = cpu[k] || (cpu[k] = [0, 0]); c[0] += n; c[1] += ms; }
+    say('\nCONSUMI');
+    say(`  tempo di calcolo dell'app: ${Object.entries(cpu).map(([k, [n, ms]]) => `${k} ${f1(ms / secs / 10)}% (${Math.round(n / secs)}/s, ${(ms / Math.max(1, n)).toFixed(2)} ms l'uno)`).join(' · ')}`);
+    const lt = perf.reduce((s, e) => [s[0] + (e.data.long?.[0] || 0), s[1] + (e.data.long?.[1] || 0)], [0, 0]);
+    if (lt[0]) say(`  compiti lunghi del browser: ${lt[0]}, ${Math.round(lt[1])} ms in tutto`);
+    const net = perf.reduce((s, e) => [s[0] + (e.data.net?.[0] || 0), s[1] + (e.data.net?.[1] || 0)], [0, 0]);
+    say(`  rete: ${net[0]} richieste, ${f1(net[1] / 1024)} MB (${f1(net[1] / (secs / 60))} KB/min, tiles della mappa comprese)`);
+    const bat = perf.filter(e => e.data.bat);
+    if (bat.length >= 2) {
+      const a = bat[0], b = bat[bat.length - 1], h = (b.t - a.t) / 3600000;
+      say(`  batteria: ${Math.round(a.data.bat[0] * 100)}% → ${Math.round(b.data.bat[0] * 100)}%${b.data.bat[1] ? ' (in carica)' : ''}, ${f1((a.data.bat[0] - b.data.bat[0]) * 100 / h)}%/ora`);
+    } else say('  batteria: non disponibile in questo browser');
+    const mem = perf.map(e => e.data.mem).filter(x => x != null);
+    if (mem.length) say(`  memoria: ${f1(mem[0])} → ${f1(mem[mem.length - 1])} MB`);
+  }
   // curve
   const cv = curves(samples);
   if (cv.length) {
@@ -162,7 +198,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   const file = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--csv');
   if (!file) { console.log('uso: node test/replay.mjs registrazione.json.gz [--csv uscita.csv] [--da-zero]'); process.exit(1); }
-  const res = replay(readDiag(file), { fresh: args.includes('--da-zero') });
+  const data = readDiag(file), fresh = args.includes('--da-zero');
+  const res = replay(data, { fresh });
+  // con i passi di calibrazione: si ripassa anche da zero, per vedere se il giro conferma i versi
+  if (!fresh && data.meta.cal?.probe?.signs) res.fresh = replay(data, { fresh: true }).rec;
   console.log(report(res));
   const ci = args.indexOf('--csv');
   if (ci >= 0) { writeFileSync(args[ci + 1], csv(res)); console.log(`\nCSV: ${args[ci + 1]}`); }

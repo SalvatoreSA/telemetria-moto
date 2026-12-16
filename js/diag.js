@@ -9,6 +9,7 @@
 //   [1, t, lat, lon, acc, speed, heading, alt]   posizione GPS (null dove manca)
 //   [2, t, l, s, gx, gy]                         campione del cruscotto (per verificare il ripasso)
 //   [3, t, tipo, dati]                           evento: visibilità, errore GPS, allarme…
+//                                                ogni minuto 'perf': consumi (vedi DiagLog.perfTick)
 import { idb } from './idb.js';
 
 export const DIAG_VERSION = 1;
@@ -24,7 +25,39 @@ export class DiagLog {
     this.meta = { v: DIAG_VERSION, startedAt: Date.now(), p0: r(this.p0, 100), rows: 0, bytes: 0, ...info,
       id: this.id, cal: info.cal ? JSON.parse(JSON.stringify(info.cal)) : null };
     this.rows = []; this.seq = 0; this.count = [0, 0, 0, 0];
+    this.perf = {}; this.perfT = performance.now(); this.long = [0, 0]; this.res = 0;
   }
+  // tempo speso in una parte dell'app (sensori, GPS, cruscotto, invii…): numero di volte e ms
+  cost(k, ms, bytes) { const p = this.perf[k] || (this.perf[k] = [0, 0, 0]); p[0]++; p[1] += ms; if (bytes) p[2] += bytes; }
+  // Consumi, una volta al minuto: per capire dopo il giro cosa pesa sulla batteria.
+  //   cpu: { parte: [volte, ms, byte] } · long: compiti lunghi del browser [numero, ms]
+  //   net: richieste di rete nel minuto [numero, KB] · bat: livello (0-1) e in carica, dove il
+  //   browser lo dice (Chrome sì, Safari no) · mem: MB usati (solo Chrome) · vis: pagina visibile
+  perfTick(extra) {
+    const now = performance.now(), cpu = {};
+    for (const [k, [n, ms, b]] of Object.entries(this.perf)) cpu[k] = b ? [n, r(ms, 10), b] : [n, r(ms, 10)];
+    let net = null;
+    try {
+      const all = performance.getEntriesByType('resource');
+      const fresh = all.slice(this.res); this.res = all.length;
+      if (all.length > 200) { performance.clearResourceTimings(); this.res = 0; }
+      net = [fresh.length, r(fresh.reduce((s, e) => s + (e.transferSize || 0), 0) / 1024, 10)];
+    } catch {}
+    const m = performance.memory;
+    this.event('perf', { s: r((now - this.perfT) / 1000, 10), cpu, long: [this.long[0], r(this.long[1], 1)], net,
+      bat: battery.level != null ? [battery.level, battery.charging] : null, mem: m ? r(m.usedJSHeapSize / 1048576, 10) : null,
+      vis: typeof document !== 'undefined' ? document.visibilityState : null, ...extra });
+    this.perf = {}; this.perfT = now; this.long = [0, 0];
+  }
+  // misura i compiti lunghi del browser (dove si può) e scrive i consumi ogni minuto
+  startPerf() {
+    try {
+      this._po = new PerformanceObserver(l => { for (const e of l.getEntries()) { this.long[0]++; this.long[1] += e.duration; } });
+      this._po.observe({ type: 'longtask', buffered: false });
+    } catch {}
+    this._pt = setInterval(() => this.perfTick(), 60000);
+  }
+  stopPerf() { try { this._po?.disconnect(); } catch {} clearInterval(this._pt); this.perfTick({ end: true }); }
   t(now = performance.now()) { return r(now - this.p0, 100); }
   push(row) { this.rows.push(row); this.count[row[0]]++; }
   motion(e, now) {
@@ -59,8 +92,18 @@ export class DiagLog {
   }
 }
 
+// livello della batteria, dove il browser lo dà (Chrome, Android); su iPhone resta vuoto
+const battery = { level: null, charging: null };
+try {
+  navigator.getBattery?.().then(b => {
+    const up = () => { battery.level = b.level; battery.charging = b.charging; };
+    up(); b.addEventListener('levelchange', up); b.addEventListener('chargingchange', up);
+  }).catch(() => {});
+} catch {}
+
 export async function startDiag(info) {
   const d = new DiagLog(info);
+  d.meta.device = { screen: [screen.width, screen.height, devicePixelRatio], cores: navigator.hardwareConcurrency || null };
   // si tengono solo le ultime registrazioni: i dati grezzi occupano qualche MB all'ora
   try {
     const all = (await idb.allDiagMeta()).sort((a, b) => b.startedAt - a.startedAt);

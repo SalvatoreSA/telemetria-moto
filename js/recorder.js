@@ -195,7 +195,7 @@ export class MountProbe {
     this.cal = cal; this.order = order || loadGyroOrder()?.order || 'xyz';
     this.fwd = cal.fwdAdj || cal.fwd; this.lat = unit(cross(cal.up, this.fwd));
     this.bias = cal.gyro0 || [0, 0, 0];
-    this.tilt = null; this.bars = null;
+    this.tilt = null; this.bars = null; this.tries = []; this.cand = null;
     this.reset();
   }
   reset() {
@@ -242,6 +242,12 @@ export class MountProbe {
   }
   // esito di "inclina a destra"
   tiltResult() {
+    const res = this._tilt();
+    // ogni tentativo resta nel file diagnostico (cal.probe), anche quelli da rifare
+    this.tries.push({ k: 'tilt', s: Math.round(this.t * 10) / 10, peak: Math.round(this.peak * 10) / 10, ...res });
+    return res;
+  }
+  _tilt() {
     if (!this.pk || Math.abs(this.peak) < 3) return { ok: false, why: 'none' };
     if (this.peak < 0) return { ok: false, why: 'left' };
     const { g, th } = this.pk, d = sub(g, this.g0), gm = unit(add(g, this.g0));
@@ -249,16 +255,19 @@ export class MountProbe {
     const rx = res('xyz'), rz = res('zxy');
     let order = this.order, sure = false;
     if (Math.min(rx, rz) < 0.5 * Math.max(rx, rz) && Math.min(rx, rz) < 0.5 * norm(d) ** 2) { order = rx < rz ? 'xyz' : 'zxy'; sure = true; }
-    const roll = dot(th[order], this.fwd) / RAD;
-    if (Math.abs(roll) < 0.5 * this.peak || Math.abs(roll) > 2 * this.peak) return { ok: false, why: 'unclear' };
+    const roll = dot(th[order], this.fwd) / RAD, fit = { xyz: Math.round(rx * 1e4) / 1e4, zxy: Math.round(rz * 1e4) / 1e4, d: Math.round(norm(d) ** 2 * 1e4) / 1e4 };
+    if (Math.abs(roll) < 0.5 * this.peak || Math.abs(roll) > 2 * this.peak) return { ok: false, why: 'unclear', rollDeg: Math.round(roll * 10) / 10, fit };
     this.order = order;
-    return (this.tilt = { ok: true, order, sure, roll: Math.sign(roll), deg: Math.round(this.peak * 10) / 10 });
+    return (this.tilt = { ok: true, order, sure, roll: Math.sign(roll), deg: Math.round(this.peak * 10) / 10, rollDeg: Math.round(roll * 10) / 10, fit });
   }
   // esito di "gira il manubrio"
   barsResult() {
     const A = this.ax, tilt = A.n >= 2 ? Math.atan2(A.f, A.u) / RAD : 0;
     const moved = !!this.first && A.deg > 10;
-    return (this.bars = { moved, first: this.first, steer: moved && Math.abs(tilt) > 8, axis: Math.round(tilt * 10) / 10 });
+    this.bars = { moved, first: this.first, steer: moved && Math.abs(tilt) > 8, axis: Math.round(tilt * 10) / 10,
+      yaw: [Math.round(this.yMin), Math.round(this.yMax)], win: A.n, deg: Math.round(A.deg) };
+    this.tries.push({ k: 'bars', s: Math.round(this.t * 10) / 10, ...this.bars });
+    return this.bars;
   }
   // versi per la calibrazione (0 = da imparare in marcia)
   signs() {
@@ -272,6 +281,7 @@ export class MountProbe {
     if (b && b.steer) cand.push(-Math.sign(b.axis));                    // asse di sterzo inclinato all'indietro
     if (b && b.moved) cand.push(-b.first * rs);                         // primo giro di manubrio: a destra
     const s = cand.length && cand.every(x => x === cand[0]) ? cand[0] : 0;
+    this.cand = cand;
     return { yaw: s ? -rs * s : 0, roll: rs, long: s, order: t.order, from: 'cal' };
   }
 }
@@ -303,12 +313,19 @@ export function probeStep(probe, kind, ms = 10000, onProgress) {
 }
 
 // Salva quel che i passi hanno trovato: versi, ordine degli assi, telefono sullo sterzo.
-export function applyProbe(cal, probe) {
+// Anche se i passi sono saltati o falliti, l'esito resta nella calibrazione (cal.probe) e quindi
+// nel file diagnostico: serve a verificare sui giri veri che i passi diano i versi giusti.
+export function probeRecord(cal, probe, skipped = false) {
   const sg = probe.signs();
+  cal.probe = { at: Date.now(), skipped, tries: probe.tries, signs: sg, cand: probe.cand, up: cal.up.map(x => Math.round(x * 1000) / 1000) };
   if (!sg) return null;
   cal.signs = sg;
   if (probe.bars) cal.steer = probe.bars.steer;
-  if (probe.tilt.sure) saveGyroOrder({ order: probe.tilt.order, at: Date.now(), from: 'cal' });
+  return sg;
+}
+export function applyProbe(cal, probe, skipped = false) {
+  const sg = probeRecord(cal, probe, skipped);
+  if (sg && probe.tilt.sure) saveGyroOrder({ order: probe.tilt.order, at: Date.now(), from: 'cal' });
   saveCalibration(cal);
   return sg;
 }
@@ -502,11 +519,13 @@ export class Recorder {
       this.samples = [];
     }
     // un solo istante per evento: registratore e copia diagnostica vedono lo stesso tempo
-    this._onMotion = e => { const now = performance.now(); if (this.diag) this.diag.motion(e, now); this.motion(e, now); };
+    // con la registrazione diagnostica si misura anche quanto costa ogni parte (consumi)
+    this._onMotion = e => { const now = performance.now(); if (this.diag) this.diag.motion(e, now); this.motion(e, now); if (this.diag) this.diag.cost('motion', performance.now() - now); };
     window.addEventListener('devicemotion', this._onMotion);
-    this.gps = navigator.geolocation.watchPosition(p => { const now = performance.now(); if (this.diag) this.diag.fix(p, now); this.fix(p, now); }, e => this.gpsError(e),
+    this.gps = navigator.geolocation.watchPosition(p => { const now = performance.now(); if (this.diag) this.diag.fix(p, now); this.fix(p, now); if (this.diag) this.diag.cost('gps', performance.now() - now); }, e => this.gpsError(e),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-    this.tick = setInterval(() => this.emit(), 100);
+    this.tick = setInterval(() => { const t = performance.now(); this.emit(); if (this.diag) this.diag.cost('tick', performance.now() - t); }, 100);
+    if (this.diag) this.diag.startPerf();
     this.flush = setInterval(() => this.persist(), 5000);
   }
 
@@ -517,7 +536,7 @@ export class Recorder {
     if (this.gps != null) navigator.geolocation.clearWatch(this.gps);
     await this.persist();
     this.saveSigns();
-    if (this.diag) { this.diag.event('stop'); await this.diag.flush({ ended: true, ...this.diagSummary() }); }
+    if (this.diag) { this.diag.stopPerf(); this.diag.event('stop'); await this.diag.flush({ ended: true, ...this.diagSummary() }); }
     return { t0: this.t0, samples: this.finalize() };
   }
 
@@ -879,7 +898,9 @@ export class Recorder {
     a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.sw = 0; a.st = 0; a.tr = 0;
     if (fresh) { this.samples.push(s); this.buffer.push(s); a.dr = 0; }
     if (this.diag) this.diag.sample(s, now);
+    const t1 = performance.now();
     this.onSample && this.onSample(s, this);
+    if (this.diag) this.diag.cost('dash', performance.now() - t1);
     if (this.crashDetection) this.checkCrash(now);
   }
 

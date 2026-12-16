@@ -9,10 +9,10 @@
 // all'indietro di 24° (in curva l'angolo di sterzo della geometria, da fermi quello voluto). L'accelerazione del telefono è quella vera del punto in cui sta (anche
 // l'oscillazione quando la moto cambia piega). La piega della moto può differire da quella
 // "teorica" atan(v·ω/g): pilota che si sporge dentro (moto meno piegata) o fuori, gomme larghe.
-import { Recorder, calibrationFrom, CRASH, MountProbe } from '../js/recorder.js';
+import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord } from '../js/recorder.js';
 import { stats } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
-import { replay } from './replay.mjs';
+import { replay, report } from './replay.mjs';
 
 let T = 0;                       // tempo simulato in ms
 // nelle prove della diagnostica l'orologio ha la risoluzione di uno vero (0,01 ms o più grossa)
@@ -92,13 +92,6 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
     rec = new Recorder({ cal: c, onCrash: e => crashes.push(T), gyroOrder });
   }
   rec.running = true; rec.t0 = Date.now();
-  // registrazione diagnostica come nell'app: copia di sensori, GPS e campioni del cruscotto
-  if (diag) {
-    rec.diag = new DiagLog({ cal: rec.cal, crash: true });
-    const m = rec.motion.bind(rec), f = rec.fix.bind(rec);
-    rec.motion = e => { rec.diag.motion(e); m(e); };
-    rec.fix = p => { rec.diag.fix(p); f(p); };
-  }
   const log = [];
   // segue un profilo: ogni passo dà velocità desiderata e raggio di curva (+ destra, - sinistra, 0 dritto)
   // hang: piega della moto = piega teorica × (1 + hang) (−0,2 pilota dentro, +0,12 gomme larghe)
@@ -176,10 +169,18 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
     if (t.ok) step('bars', probe.bars ? [[0.5, {}], [2, { bars: probe.bars }], [2.5, { bars: -probe.bars }], [2, {}]] : [[0.5, {}], [3, {}]]);
     found = { tilt: t, bars: P.bars, signs: P.signs() };
     if (found.signs) {
-      const c = { ...rec.cal, signs: found.signs, steer: P.bars.steer };
+      const c = structuredClone(rec.cal);
+      probeRecord(c, P);
       rec = new Recorder({ cal: c, onCrash: e => crashes.push(T), gyroOrder: t.sure ? { order: t.order } : gyroOrder });
       rec.running = true; rec.t0 = Date.now();
     }
+  }
+  // registrazione diagnostica come nell'app: copia di sensori, GPS e campioni del cruscotto
+  if (diag) {
+    rec.diag = new DiagLog({ cal: rec.cal, crash: true });
+    const m = rec.motion.bind(rec), f = rec.fix.bind(rec);
+    rec.motion = e => { rec.diag.motion(e); m(e); };
+    rec.fix = p => { rec.diag.fix(p); f(p); };
   }
   return { rec, drive, log, crashes, st, found };
 }
@@ -377,9 +378,13 @@ for (const [label, order, prior] of [['ordine x, y, z', 'xyz', null], ['ordine d
 // la stessa piega: è quello che servirà per analizzare i giri veri.
 for (const ios of [false, true]) {
   T = 0; QUANT = true;
-  const run = makeRun({ ios, mount: { tilt: 25 * RAD, roll: 4 * RAD }, diag: true });
+  // su iPhone anche i passi dopo la calibrazione, e i consumi una volta ogni 10 s
+  const run = makeRun({ ios, mount: { tilt: 25 * RAD, roll: 4 * RAD }, diag: true, ...(ios ? { probe: { tilt: 6, bars: 0 } } : {}) });
   run.drive(4, { v: 0 });
-  for (const [sec, o] of [...warm, [12, { v: 70 / 3.6, R: 90, hang: -0.25 }], [3, { v: 70 / 3.6 }], [8, { v: 60 / 3.6, R: -60 }], [6, { v: 0, accel: 5 }]]) run.drive(sec, o);
+  for (const [sec, o] of [...warm, [12, { v: 70 / 3.6, R: 90, hang: -0.25 }], [3, { v: 70 / 3.6 }], [8, { v: 60 / 3.6, R: -60 }], [6, { v: 0, accel: 5 }]]) {
+    run.drive(sec, o);
+    if (ios) { run.rec.diag.cost('motion', 0.05 * sec * 60); run.rec.diag.perfTick(); }
+  }
   const fin = run.rec.finalize().map(p => ({ ...p }));
   const file = JSON.parse(JSON.stringify({ format: 'piega-diag', meta: run.rec.diag.meta, chunks: [run.rec.diag.take()] }));
   const kb = JSON.stringify(file).length / 1024;
@@ -393,6 +398,13 @@ for (const ios of [false, true]) {
   check(`${tag}: diagnostica, ripasso della piega dal vivo`, res.trace.length === run.log.length && Math.max(...liveDiff) < 0.5, `${res.trace.length} campioni, scarto massimo ${Math.max(...liveDiff).toFixed(2)}°`);
   check(`${tag}: diagnostica, ripasso della piega a fine giro`, n === fin.length && Math.max(...finDiff) < 0.5, `scarto massimo ${Math.max(...finDiff).toFixed(2)}°`);
   check(`${tag}: diagnostica, versi appresi uguali`, res.rec.sYaw.value === run.rec.sYaw.value && res.rec.sRoll.value === run.rec.sRoll.value && res.rec.sLong.value === run.rec.sLong.value);
+  if (ios) {
+    res.fresh = replay(file, { fresh: true }).rec;
+    const rep = report(res);
+    check(`${tag}: diagnostica, passi di calibrazione nel resoconto`, /PASSI DI CALIBRAZIONE[\s\S]*inclina: ok[\s\S]*giro ripassato da zero: imbardata uguale, rollio uguale/.test(rep),
+      (rep.match(/giro ripassato da zero.*/) || ['manca'])[0]);
+    check(`${tag}: diagnostica, consumi nel resoconto`, /CONSUMI\n  tempo di calcolo dell'app: .*motion/.test(rep), (rep.match(/tempo di calcolo.*/) || ['manca'])[0]);
+  }
   QUANT = false;
   check(`${tag}: diagnostica, dimensione`, kb / (T / 3600000) < 25000, `${Math.round(kb)} kB per ${Math.round(T / 1000)} s (${(kb / (T / 3600000) / 1024).toFixed(1)} MB/ora prima della compressione)`);
 }

@@ -101,11 +101,11 @@ export async function viewRecord(app, { params: [sid] }) {
       const t = await step('tilt', '<b>Inclina la moto verso destra</b> di qualche grado (basta spostare il peso sul piede destro), <b>tienila un attimo</b>, poi torna dritto.',
         r => r.ok, r => r.why === 'left' ? 'Sembra inclinata verso <b>sinistra</b>. Riprova verso destra.'
           : r.why === 'none' ? 'Non ho sentito l\'inclinazione. Inclinala un po\' di più e tienila ferma un attimo.' : 'Misura poco chiara (forse si è mossa troppo). Riprova con calma.', 12000);
-      if (!t) return;
+      if (!t) { applyProbe(c, probe, true); return; }
       await step('bars', '<b>Gira il manubrio tutto a destra, poi tutto a sinistra, poi dritto.</b> Se il telefono non è sul manubrio non cambia niente: va bene lo stesso.',
         () => true, () => '', 12000);
       // anche se il manubrio è stato saltato, l'inclinazione basta per il verso della piega
-      const sg = applyProbe(c, probe);
+      const sg = applyProbe(c, probe, skipped);
       if (sg) msg = sg.yaw ? 'Fatto: destra e sinistra già riconosciute' : 'Fatto: piega già orientata, il resto si impara nei primi metri';
     } finally { box.hidden = true; stopProbe = null; toast(msg); }
   }
@@ -324,6 +324,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       const now = Date.now();
       if ((session || followToken) && now - lastLive > (session ? 10000 : 15000)) {
         lastLive = now; lastLivePos = s;
+        diagLog && diagLog.cost('live', 0);
         api.pushPosition({ lat: s.la, lon: s.lo, speed: s.s, heading: r.heading, session_id: session?.id || null, follow_token: followToken, notify_ids: notifyIds || [] });
       }
     },
