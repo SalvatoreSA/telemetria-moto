@@ -106,6 +106,37 @@ export function bodyLean(samples) {
   return n >= 30 ? s / n : null;
 }
 
+// Profilo G per il cerchio G: G smussate su ~0,5 s (via le vibrazioni), solo sopra 10 km/h.
+// env: per ogni settore di 10° (da −180°, angolo di atan2(gy, gx)) il 99° percentile di |G|,
+// cioè quanta G si usa davvero in quella direzione. inLean: in piega oltre 12°, quota del tempo
+// in frenata (< −0,1 G) e in accelerazione (> 0,1 G).
+export const GG_SECTORS = 36;
+export function ggProfile(samples, W = 4) {
+  const pts = [], lean = [];
+  let sx = 0, sy = 0, sl = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const p = samples[i];
+    sx += p.gx; sy += p.gy; sl += p.l;
+    if (i >= W) { const q = samples[i - W]; sx -= q.gx; sy -= q.gy; sl -= q.l; }
+    if (i < W - 1 || p.s <= 10) continue;
+    pts.push(sx / W, sy / W); lean.push(sl / W);
+  }
+  const sec = Array.from({ length: GG_SECTORS }, () => []);
+  let nL = 0, nB = 0, nA = 0;
+  for (let j = 0; j < lean.length; j++) {
+    const x = pts[2 * j], y = pts[2 * j + 1];
+    const k = Math.min(GG_SECTORS - 1, Math.floor((Math.atan2(y, x) + Math.PI) / (2 * Math.PI) * GG_SECTORS));
+    sec[k].push(Math.hypot(x, y));
+    if (Math.abs(lean[j]) > 12) { nL++; if (y < -0.1) nB++; else if (y > 0.1) nA++; }
+  }
+  const env = sec.map(a => {
+    if (a.length < 10) return 0;
+    a.sort((u, v) => u - v);
+    return a[Math.floor(0.99 * (a.length - 1))];
+  });
+  return { pts, env, inLean: nL >= 20 ? { brake: nB / nL, accel: nA / nL } : null };
+}
+
 export function cumulative(samples) {
   const c = [0];
   for (let i = 1; i < samples.length; i++) {

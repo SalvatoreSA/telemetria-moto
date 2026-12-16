@@ -1,6 +1,6 @@
 // Test delle analisi del giro su percorsi sintetici (node test/track-tests.mjs):
 // curve una per una, interruzioni, GPX, stesso tratto in due giri.
-import { curves, gaps, toGPX, matchTracks, cumulative } from '../js/track.js';
+import { curves, gaps, toGPX, matchTracks, cumulative, ggProfile, GG_SECTORS } from '../js/track.js';
 
 const G = 9.81, RAD = Math.PI / 180;
 const results = [];
@@ -101,6 +101,24 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   // stessa strada in verso opposto: nessun tratto
   const rev = A.slice().reverse().map((p, i) => ({ ...p, t: i * 100 }));
   check('stesso tratto: stessa strada in verso opposto, nessun tratto', matchTracks(A, rev).stretches.length === 0, `${matchTracks(A, rev).stretches.length}`);
+}
+
+// ---------------------------------------------------------------- cerchio G
+{
+  // curva a destra a G laterale costante 0,4, con frenata 0,3 in piega e gas 0,2 in piega; vibrazioni ±0,05
+  const S = [];
+  for (let i = 0; i < 3000; i++) {
+    const ph = Math.floor(i / 1000), vib = (i % 2 ? 0.05 : -0.05);
+    S.push({ t: i * 100, la: 45, lo: 9, s: 60, l: 22, gx: 0.4 + vib, gy: [0, -0.3, 0.2][ph] + vib, al: 0 });
+  }
+  const P = ggProfile(S);
+  const sec = a => Math.floor((a / 180 * Math.PI + Math.PI) / (2 * Math.PI) * GG_SECTORS);
+  const eR = P.env[sec(0)], eB = P.env[sec(Math.atan2(-0.3, 0.4) * 180 / Math.PI)];
+  check('cerchio G: bordo a destra ≈ 0,4 G (vibrazioni smussate)', Math.abs(eR - 0.4) < 0.03, eR.toFixed(3));
+  check('cerchio G: bordo nel quadrante freno in piega ≈ 0,5 G', Math.abs(eB - 0.5) < 0.03, eB.toFixed(3));
+  check('cerchio G: nessun bordo a sinistra', P.env[sec(179)] === 0);
+  check('cerchio G: in piega un terzo frenata e un terzo gas', Math.abs(P.inLean.brake - 1 / 3) < 0.02 && Math.abs(P.inLean.accel - 1 / 3) < 0.02, JSON.stringify(P.inLean));
+  check('cerchio G: sotto 10 km/h non conta', ggProfile(S.map(p => ({ ...p, s: 5 }))).inLean === null);
 }
 
 const fails = results.filter(r => !r.ok).length;

@@ -193,7 +193,7 @@ const SENSORS = () => {
   await page.waitForTimeout(2500);
   await shot('07-ride'); await shot('08-ride-full', true);
   const stats = await page.$$eval('.stat', els => els.map(e => e.innerText.replace(/\n/g, ' ')));
-  ok('statistiche del giro', stats.some(s => /Piega max dx/.test(s) && /(19|2[0-6])°/.test(s)), JSON.stringify(stats.slice(0, 6)));
+  ok('statistiche del giro', stats.some(s => /Piega max/.test(s) && /(19|2[0-6])°\s*dx/.test(s)), JSON.stringify(stats.slice(0, 6)));
   const rideUrl = page.url();
   // interruzione, curve, GPX
   ok('giro: l\'interruzione è segnalata', /Registrazione interrotta una volta/.test(await page.textContent('body')));
@@ -201,7 +201,8 @@ const SENSORS = () => {
   ok('giro: curve una per una', curvesTxt.length >= 1 && curvesTxt.every(t => /Destra · (1[89]|2\d)°/.test(t)), curvesTxt.slice(0, 3).join(' | '));
   await page.click('#curves .item.curve'); await page.waitForTimeout(800);
   await shot('07b-ride-curve');
-  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#gpxBtn')]);
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#moreBtn').then(() => page.click('#gpxBtn'))]);
+  await page.click('.sheet [data-close]'); await page.waitForTimeout(300);
   const gpx = require('fs').readFileSync(await dl.path(), 'utf8');
   ok('giro: esportazione GPX', dl.suggestedFilename().endsWith('.gpx') && (gpx.match(/<trkpt /g) || []).length > 40 && (gpx.match(/<trkseg>/g) || []).length === 2, `${dl.suggestedFilename()}, ${(gpx.match(/<trkpt /g) || []).length} punti`);
   // confronto con un altro giro sullo stesso cerchio, più lento
@@ -255,7 +256,8 @@ const SENSORS = () => {
   await page.click('.sheet [data-close]');
   await page.goto(link); await page.waitForTimeout(2500);
   ok('il proprietario che apre il link va alla pagina del giro', page.url() === rideUrl, page.url());
-  await page.check('#pub'); await page.waitForTimeout(1000);
+  await page.click('#moreBtn'); await page.check('#pub'); await page.waitForTimeout(1000);
+  await page.click('.sheet [data-close]');
   await page.goto(BASE + '#/esplora'); await page.waitForTimeout(3000);
   await shot('09-explore');
   ok('"Altri risultati" nascosto con pochi giri', !(await page.isVisible('#more')));

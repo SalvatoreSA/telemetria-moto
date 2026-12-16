@@ -66,18 +66,15 @@ function renderRide(app, { ride, track, pending, shared }) {
   const fmtGain = g => `${g >= 0 ? '+' : '−'}${fmt1(Math.abs(g))} s`;
   const back = shared ? (me.id ? '#/' : null) : '#/giri';
   app.innerHTML = `<div class="page">
-    <div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1 id="ttl">${esc(ride.title)}</h1>${own && !pending ? `<button class="btn icon ghost" id="shareBtn" aria-label="Condividi">${I.share}</button>` : ''}</div>
+    <div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1 id="ttl">${esc(ride.title)}</h1>${own && !pending ? `<button class="btn icon ghost" id="shareBtn" aria-label="Condividi">${I.share}</button>` : ''}${samples.length >= 2 || (own && !pending) ? `<button class="btn icon ghost" id="moreBtn" aria-label="Altre azioni">${I.more}</button>` : ''}</div>
     <p class="muted small" style="margin-top:-4px">${[fmtDate(ride.started_at), ride.place, ride.profiles?.display_name, ride.groups?.name ? 'Gruppo ' + ride.groups.name : null].filter(Boolean).map(esc).join(' · ')}${pending ? ' · <b>sul telefono, non ancora caricato</b>' : ''}</p>
     <div class="stats" style="margin:12px 0">
       <div class="stat"><b class="cu">${fmtKm(ride.distance_m)}<small>km</small></b><span>Distanza</span></div>
       <div class="stat"><b>${fmtDur(ride.moving_s || ride.duration_s)}</b><span>In movimento</span></div>
       <div class="stat"><b class="cu">${fmtInt(ride.avg_speed)}<small>km/h</small></b><span>Media</span></div>
       <div class="stat"><b class="cu">${fmtInt(ride.max_speed)}<small>km/h</small></b><span>Velocità max</span></div>
-      <div class="stat l"><b class="cu">${fmtInt(ride.max_lean_left)}°</b><span>Piega max sx</span></div>
-      <div class="stat r"><b class="cu">${fmtInt(ride.max_lean_right)}°</b><span>Piega max dx</span></div>
-      <div class="stat g"><b class="cu">${fmt2(ride.max_g_lat)}</b><span>G laterale max</span></div>
+      <div class="stat lr"><b><span class="l">${fmtInt(ride.max_lean_left)}°</span><small>sx</small> <span class="r">${fmtInt(ride.max_lean_right)}°</span><small>dx</small></b><span>Piega max</span></div>
       <div class="stat g"><b class="cu">${fmt2(ride.max_g_brake)}</b><span>G frenata max</span></div>
-      <div class="stat g"><b class="cu">${fmt2(ride.max_g_accel)}</b><span>G accel. max</span></div>
     </div>
     ${body != null ? `<p class="small muted body-note"><b class="${Math.abs(body) < 1.5 ? 'mid' : body > 0 ? 'in' : 'out'}">${body >= 0 ? '+' : '−'}${fmt1(Math.abs(body))}°</b> ${Math.abs(body) < 1.5 ? 'Nelle curve la moto ha piegato quanto richiesto dalla curva: corpo in linea con la moto.' : body > 0 ? 'Nelle curve la moto ha piegato meno di quanto richiesto dalla curva: il corpo stava dentro.' : 'Nelle curve la moto ha piegato più di quanto richiesto dalla curva: corpo fuori, o gomme larghe.'}</p>` : ''}
     ${holes.length ? `<p class="small muted gap-note"><b>Registrazione interrotta ${holes.length === 1 ? 'una volta' : holes.length + ' volte'}</b> (${holeMs < 90000 ? Math.round(holeMs / 1000) + ' s' : Math.round(holeMs / 60000) + ' min'} senza dati): app in secondo piano, schermo spento o GPS assente. Sulla mappa il tratto mancante è tratteggiato.</p>` : ''}
@@ -85,30 +82,29 @@ function renderRide(app, { ride, track, pending, shared }) {
     <div class="seg" id="met">${Object.entries(METRICS).map(([k, m]) => `<button data-m="${k}" class="${k === metric ? 'on' : ''}">${m.label}</button>`).join('')}</div>
     <div class="rgrid"><div class="rcol1">
     <div class="map" id="map" style="margin-top:8px"></div>
-    <div class="legend" id="leg" style="margin-top:6px"><span><i class="round" style="background:#6fe0a0"></i>partenza</span><span><i class="round" style="background:#ff6b6b"></i>arrivo</span><span><i class="round" style="background:#fff"></i>punto scelto (tocca mappa o grafici)</span><span id="cmpMapLeg"></span></div>
+    <div class="legend" id="leg" style="margin-top:6px"><span><i class="round" style="background:#6fe0a0"></i>partenza</span><span><i class="round" style="background:#ff6b6b"></i>arrivo</span><span><i class="round" style="background:#fff"></i>punto scelto</span><span id="cmpMapLeg"></span></div>
     <div class="readout" id="ro"></div>
     </div><div class="rcol2">
     <h3>Velocità</h3><div class="chart" id="cS"></div>
     <h3>Piega <span class="small" style="text-transform:none;letter-spacing:0">(sopra destra, sotto sinistra)</span></h3><div class="chart" id="cL"></div>
     ${hasK ? '<div class="legend"><span><i style="background:#4fb4ff"></i>moto (misurata)</span><span><i style="background:rgba(255,255,255,.5)"></i>richiesta dalla curva (moto + pilota)</span></div>' : ''}
-    <h3>Forze G</h3><div class="chart" id="cG"></div>
-    <div class="legend"><span><i style="background:var(--g)"></i>laterale</span><span><i style="background:#ff9a6b"></i>longitudinale</span><span id="cmpLeg"></span></div>
+    <h3>Frenata e accelerazione <span class="small" style="text-transform:none;letter-spacing:0">(G, sotto: frenata)</span></h3><div class="chart" id="cG"></div>
+    <div class="legend"><span id="cmpLeg"></span></div>
     <div id="cmpD" hidden><h3>Distacco <span class="small" style="text-transform:none;letter-spacing:0">(secondi, sopra: questo giro in vantaggio)</span></h3><div class="chart" id="cD"></div></div>
     <h3>Cerchio G</h3><div class="gg" id="gg"></div>
+    <div class="legend" style="justify-content:center"><span><i style="background:#ff7a2f"></i>G usata (bordo)</span><span id="ggCmpLeg"></span></div>
+    <p class="small muted" id="ggNote" style="text-align:center;margin:4px 0 0"></p>
     </div></div>
-    <div class="row" style="margin-top:16px"><button class="btn grow" id="cmpBtn">Confronta con un altro giro</button><button class="btn" id="gpxBtn" title="Esporta la traccia GPX">${I.share} GPX</button></div>
+    <button class="btn block" id="cmpBtn" style="margin-top:16px">Confronta con un altro giro</button>
     <div id="cmpBox"></div>
     <h3>Curve</h3>
     <div id="curves"></div>`}
-    ${own && !pending ? `<h3>Gestisci</h3><div class="stack">
-      <button class="btn" id="ren">Rinomina</button>
-      ${ride.group_id ? '<p class="small muted" style="margin:0">Giro di gruppo: lo vedono tutti i membri del gruppo.</p>' : ''}
-      <label class="check"><input type="checkbox" id="pub" ${ride.visibility === 'public' ? 'checked' : ''}><span><b>Pubblico</b><span class="small muted">Chiunque lo trova in Esplora.</span></span></label>
-      <button class="btn danger" id="del">${I.trash} Elimina il giro</button></div>` : ''}
     ${shared && !me.id ? '<p class="banner info" style="margin-top:16px">Ti piace? Registra anche tu i tuoi giri con Piega. <a href="#/accedi">Crea un account</a></p>' : ''}
   </div>${me.id ? nav('rides') : ''}`;
 
-  if (own && !pending) wireOwner(app, ride);
+  if (own && !pending) $('#shareBtn').onclick = () => shareSheet(ride);
+  const more = $('#moreBtn');
+  if (more) more.onclick = () => moreSheet(ride, { own: own && !pending, samples });
   countUp(app);
   if (samples.length < 2) return;
   let map = null, gg = null;
@@ -140,6 +136,8 @@ function renderRide(app, { ride, track, pending, shared }) {
 
     const ro = $('#ro');
     gg = ggChart($('#gg'), samples);
+    const il = gg.inLean;
+    $('#ggNote').textContent = il ? `In piega oltre 12°: freni il ${Math.round(il.brake * 100)}% del tempo, acceleri il ${Math.round(il.accel * 100)}%.` : '';
     function setCursor(i) {
       const p = samples[i];
       cursorMk.setLatLng([p.la, p.lo]);
@@ -159,7 +157,7 @@ function renderRide(app, { ride, track, pending, shared }) {
         ...(hasK && !cmp ? [{ y: samples.map(p => p.k ?? p.l), color: 'rgba(255,255,255,.4)', width: 1.2 }] : []),
         { y: samples.map(p => p.l), color: '#4fb4ff' }] }));
       charts.push(lineChart($('#cG'), { x: cum, yLabel: 'G', symmetric: true, onCursor: setCursor, series: [
-        { y: samples.map(p => p.gy), color: '#ff9a6b', width: 1.2 }, { y: samples.map(p => p.gx), color: '#b7f34a' }] }));
+        { y: samples.map(p => p.gy), color: '#ff9a6b' }] }));
       if (cmp && cmp.m.stretches.length) charts.push(lineChart($('#cD'), { x: cum, yLabel: 's', symmetric: true, onCursor: setCursor, series: [
         { y: Array.from(cmp.m.gainA), color: '#ffd64a' }] }));
     };
@@ -206,12 +204,6 @@ function renderRide(app, { ride, track, pending, shared }) {
     curvesBox.innerHTML = '<p class="small muted">Cerco le curve…</p>';
     afterPaint(drawCurves);
 
-    // ------------------------------------------------ GPX
-    $('#gpxBtn').onclick = async () => {
-      const name = (ride.title || 'giro').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'giro';
-      await shareFile(new Blob([toGPX(ride, samples)], { type: 'application/gpx+xml' }), `${name}.gpx`);
-    };
-
     // ------------------------------------------------ confronto sullo stesso tratto
     $('#cmpBtn').onclick = () => pickCompare(ride, async other => {
       $('#cmpBox').innerHTML = '<p class="small muted" style="margin:10px 0 0">Cerco i tratti in comune…</p>';
@@ -246,6 +238,8 @@ function renderRide(app, { ride, track, pending, shared }) {
         $('#map').scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
       $('#cmpD').hidden = !m.stretches.length;
+      gg.setRef(s2);
+      $('#ggCmpLeg').innerHTML = '<i style="background:#ffd64a"></i>confronto';
       mk(); setCursor(0);
       $('#cmpBtn').textContent = 'Cambia giro da confrontare';
       if (!m.stretches.length) toast('Nessun tratto in comune con quel giro.');
@@ -270,22 +264,38 @@ async function pickCompare(ride, cb) {
     (el, close) => el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { close(); cb(all.find(r => r.id === b.dataset.id)); }));
 }
 
-function wireOwner(app, ride) {
-  $('#ren').onclick = async () => {
-    const t = await promptBox('Titolo del giro', { value: ride.title });
-    if (!t) return;
-    await api.updateRide(ride.id, { title: t }); ride.title = t; $('#ttl').textContent = t; toast('Rinominato');
-  };
-  $('#pub').onchange = async e => {
-    const v = e.target.checked ? 'public' : 'private';
-    try { await api.updateRide(ride.id, { visibility: v }); ride.visibility = v; toast(v === 'public' ? 'Ora è pubblico' : 'Non è più pubblico'); }
-    catch (er) { e.target.checked = !e.target.checked; toast(api.errText(er)); }
-  };
-  $('#del').onclick = async () => {
-    if (!(await confirmBox('Eliminare il giro? Non si potrà recuperare.', 'Elimina', true))) return;
-    await api.deleteRide(ride.id); toast('Giro eliminato'); go('#/giri');
-  };
-  $('#shareBtn').onclick = () => shareSheet(ride);
+// Azioni meno usate, in un pannello: GPX per tutti, il resto solo per il proprietario.
+function moreSheet(ride, { own, samples }) {
+  sheet(`<h2>Giro</h2><div class="stack">
+    ${samples.length >= 2 ? `<button class="btn" id="gpxBtn">${I.share} Esporta GPX</button>` : ''}
+    ${own ? `<button class="btn" id="ren">Rinomina</button>
+    ${ride.group_id ? '<p class="small muted" style="margin:0">Giro di gruppo: lo vedono tutti i membri del gruppo.</p>' : ''}
+    <label class="check"><input type="checkbox" id="pub" ${ride.visibility === 'public' ? 'checked' : ''}><span><b>Pubblico</b><span class="small muted">Chiunque lo trova in Esplora.</span></span></label>
+    <button class="btn danger" id="del">${I.trash} Elimina il giro</button>` : ''}
+    <button class="btn" data-close>Chiudi</button></div>`, (el, close) => {
+    const q = s => el.querySelector(s);
+    if (q('#gpxBtn')) q('#gpxBtn').onclick = async () => {
+      const name = (ride.title || 'giro').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'giro';
+      await shareFile(new Blob([toGPX(ride, samples)], { type: 'application/gpx+xml' }), `${name}.gpx`);
+    };
+    if (!own) return;
+    q('#ren').onclick = async () => {
+      close();
+      const t = await promptBox('Titolo del giro', { value: ride.title });
+      if (!t) return;
+      await api.updateRide(ride.id, { title: t }); ride.title = t; $('#ttl').textContent = t; toast('Rinominato');
+    };
+    q('#pub').onchange = async e => {
+      const v = e.target.checked ? 'public' : 'private';
+      try { await api.updateRide(ride.id, { visibility: v }); ride.visibility = v; toast(v === 'public' ? 'Ora è pubblico' : 'Non è più pubblico'); }
+      catch (er) { e.target.checked = !e.target.checked; toast(api.errText(er)); }
+    };
+    q('#del').onclick = async () => {
+      close();
+      if (!(await confirmBox('Eliminare il giro? Non si potrà recuperare.', 'Elimina', true))) return;
+      await api.deleteRide(ride.id); toast('Giro eliminato'); go('#/giri');
+    };
+  });
 }
 
 async function shareSheet(ride) {

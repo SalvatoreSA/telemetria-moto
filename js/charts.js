@@ -3,6 +3,8 @@
 // riquadro; il cursore è un elemento sopra la tela che si sposta e basta. Così trascinare il dito
 // sul grafico non ridisegna niente. Risoluzione al massimo doppia: a 3x la tela pesa più del doppio
 // e a quella dimensione non si vede differenza.
+import { ggProfile, GG_SECTORS } from './track.js';
+
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const DPR = () => Math.min(2, window.devicePixelRatio || 1);
 
@@ -124,9 +126,13 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric }) {
   };
 }
 
-// Cerchio G: G laterale (x) e longitudinale (y), punti di tutta la traccia; il punto scelto è un
-// pallino sopra la tela.
+// Cerchio G: G laterale (x) e longitudinale (y). Scala fissa (1,5 G) uguale per tutti i giri, così
+// si confrontano a occhio. Densità a celle (più scuro dove si passa più tempo), bordo arancione =
+// G usata davvero in ogni direzione (ggProfile), bordo giallo tratteggiato = giro di confronto.
+// Il punto scelto è un pallino sopra la tela.
 export function ggChart(box, samples, max = 1.5) {
+  const prof = ggProfile(samples);
+  let refEnv = null;
   const cv = document.createElement('canvas');
   const dot = document.createElement('i'); dot.className = 'cur-dot'; dot.hidden = true;
   box.innerHTML = ''; box.append(cv, dot);
@@ -137,27 +143,53 @@ export function ggChart(box, samples, max = 1.5) {
     dot.hidden = false;
     dot.style.transform = `translate(${(S / 2 + (cur.gx / max) * r).toFixed(1)}px, ${(S / 2 - (cur.gy / max) * r).toFixed(1)}px)`;
   };
-  const draw = () => {
+  const envPath = (c, env, cx, cy, r) => {
+    c.beginPath();
+    for (let k = 0; k <= GG_SECTORS; k++) {
+      const a = -Math.PI + ((k % GG_SECTORS) + 0.5) * 2 * Math.PI / GG_SECTORS, e = Math.min(env[k % GG_SECTORS], max) / max * r;
+      const x = cx + Math.cos(a) * e, y = cy - Math.sin(a) * e;
+      k ? c.lineTo(x, y) : c.moveTo(x, y);
+    }
+    c.stroke();
+  };
+  const draw = (force) => {
     if (!alive) return;
     const w = box.clientWidth;
-    if (w < 60 || w === S) return;
+    if (w < 60 || (w === S && !force)) return;
     const first = !S;
     S = w;
     cv.style.height = S + 'px';
     const c = fit(cv, S, S);
     const r = S / 2 - 10, cx = S / 2, cy = S / 2;
     c.strokeStyle = css('--line'); c.fillStyle = css('--muted'); c.font = '11px system-ui'; c.textAlign = 'center';
-    for (let g = 0.5; g <= max; g += 0.5) { c.beginPath(); c.arc(cx, cy, (g / max) * r, 0, 7); c.stroke(); c.fillText(g.toFixed(1), cx + 12, cy - (g / max) * r + 12); }
+    for (let g = 0.5; g <= max; g += 0.5) { c.beginPath(); c.arc(cx, cy, (g / max) * r, 0, 7); c.stroke(); c.textAlign = 'right'; c.fillText(g.toFixed(1), cx + (g / max) * r - 3, cy + 12); c.textAlign = 'center'; }
     c.beginPath(); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.stroke();
     c.fillText('accelera', cx, 12); c.fillText('frena', cx, S - 3);
-    // tutti i punti in un solo tracciato (un rettangolo alla volta costa molto di più)
-    c.fillStyle = 'rgba(183,243,74,.35)'; c.beginPath();
-    const step = Math.max(1, Math.floor(samples.length / 4000));
-    for (let i = 0; i < samples.length; i += step) {
-      const p = samples[i];
-      c.rect(cx + (p.gx / max) * r - 1, cy - (p.gy / max) * r - 1, 2, 2);
+    c.textAlign = 'left'; c.fillText('sx', 2, cy - 4); c.textAlign = 'right'; c.fillText('dx', S - 2, cy - 4);
+    // quadranti: dove si combinano piega e freno/gas
+    c.font = '10px system-ui'; c.textAlign = 'center';
+    const q = r * 0.78;
+    c.fillText('gas in piega', cx - q, cy - q); c.fillText('gas in piega', cx + q, cy - q);
+    c.fillText('freno in piega', cx - q, cy + q); c.fillText('freno in piega', cx + q, cy + q);
+    // densità: celle da ~0,05 G, trasparenza in scala logaritmica del numero di campioni
+    const N = Math.max(20, Math.round(r / 5)), cell = r / N, cnt = new Map();
+    let top = 1;
+    for (let j = 0; j < prof.pts.length; j += 2) {
+      const ix = Math.round(prof.pts[j] / max * N), iy = Math.round(prof.pts[j + 1] / max * N);
+      if (ix * ix + iy * iy > N * N) continue;
+      const key = ix * 4096 + iy, v = (cnt.get(key) || 0) + 1;
+      cnt.set(key, v); if (v > top) top = v;
     }
-    c.fill();
+    const lt = Math.log(1 + top);
+    for (const [key, v] of cnt) {
+      const ix = Math.round(key / 4096), iy = key - ix * 4096;
+      c.fillStyle = `rgba(183,243,74,${(0.12 + 0.88 * Math.log(1 + v) / lt).toFixed(2)})`;
+      c.fillRect(cx + ix * cell - cell / 2, cy - iy * cell - cell / 2, cell, cell);
+    }
+    c.lineJoin = 'round';
+    if (refEnv) { c.strokeStyle = '#ffd64a'; c.lineWidth = 1.5; c.setLineDash([4, 4]); envPath(c, refEnv, cx, cy, r); c.setLineDash([]); }
+    c.strokeStyle = '#ff7a2f'; c.lineWidth = 2; envPath(c, prof.env, cx, cy, r);
+    c.lineWidth = 1;
     place();
     if (first) fadeIn(cv);
   };
@@ -165,7 +197,13 @@ export function ggChart(box, samples, max = 1.5) {
   const ro = new ResizeObserver(() => { if (ready) draw(); });
   ro.observe(box);
   later(() => { ready = true; draw(); });
-  return { set(p) { cur = p; place(); }, destroy() { alive = false; ro.disconnect(); } };
+  return {
+    inLean: prof.inLean,
+    set(p) { cur = p; place(); },
+    // giro di confronto: solo il suo bordo, sulla stessa scala
+    setRef(s) { refEnv = s ? ggProfile(s).env : null; if (ready) draw(true); },
+    destroy() { alive = false; ro.disconnect(); },
+  };
 }
 
 // Indicatore di piega per il cruscotto (SVG): arco con la moto inclinata.

@@ -160,6 +160,7 @@ export const I = {
   pause: P('<path d="M7 4h3v16H7zM14 4h3v16h-3z" fill="currentColor"/>'),
   plus: P('<path d="M12 5v14M5 12h14"/>'),
   pin: P('<path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>'),
+  more: P('<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>'),
   trash: P('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
 };
 export const LOGO = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#ff5a1f"/><path d="M14 46 A22 22 0 0 1 50 22" fill="none" stroke="#1a0a03" stroke-width="6" stroke-linecap="round"/><path d="M32 46 L44 18" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="46" r="5" fill="#fff"/></svg>`;
