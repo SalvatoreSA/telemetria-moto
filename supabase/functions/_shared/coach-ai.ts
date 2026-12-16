@@ -83,18 +83,25 @@ export class ErroreCoach extends Error {
 
 type Client = { responses: { send: (r: unknown, o?: unknown) => Promise<any> } };
 
-// Restituisce il testo e il modello che ha risposto.
-// Tempi: il lavoro in sottofondo della funzione edge viene fermato dopo circa 150 s, quindi ogni
-// modello ha al massimo 45 s e dopo 125 s non se ne prova un altro.
-const PER_MODELLO_MS = 45_000, TOTALE_MS = 125_000;
-export async function consigli(client: Client, tipo: "ride" | "history", dati: Record<string, unknown>) {
-  let ultimo: ErroreCoach | null = null;
+// Tempi: il lavoro in sottofondo della funzione edge viene fermato dopo circa 150 s:
+// dopo 125 s non si prova un altro modello.
+const TOTALE_MS = 125_000;
+
+// Restituisce il testo e il modello che ha risposto. Il testo arriva a pezzi (streaming):
+// onPezzo riceve ogni pezzo appena il modello lo scrive; onDaCapo dice che si ricomincia con un altro
+// modello (quello prima si è fermato a metà), quindi il testo mostrato finora va buttato.
+export type Ascolto = { onPezzo?: (t: string) => void; onDaCapo?: () => void };
+export async function consigli(client: Client, tipo: "ride" | "history", dati: Record<string, unknown>, ascolto: Ascolto = {}) {
+  let ultimo: ErroreCoach | null = null, scritto = false;
   const t0 = Date.now();
   for (const modello of MODELLI) {
     const resta = TOTALE_MS - (Date.now() - t0);
     if (resta < 10_000) break;
+    if (scritto) ascolto.onDaCapo?.();
+    scritto = false;
     try {
-      return { modello, testo: await chiedi(client, modello, tipo, dati, Math.min(PER_MODELLO_MS, resta)) };
+      const testo = await chiedi(client, modello, tipo, dati, resta, (t) => { scritto = true; ascolto.onPezzo?.(t); });
+      return { modello, testo };
     } catch (e) {
       if (!(e instanceof ErroreCoach) || !e.riprova) throw e;
       ultimo = e;
@@ -103,33 +110,62 @@ export async function consigli(client: Client, tipo: "ride" | "history", dati: R
   throw ultimo ?? new ErroreCoach("lento", "I modelli gratuiti non hanno risposto in tempo.", 504);
 }
 
-async function chiedi(client: Client, modello: string, tipo: "ride" | "history", dati: Record<string, unknown>, ms: number): Promise<string> {
-  let r: any;
+// Tempi del singolo modello: deve iniziare a scrivere entro PRIMO_MS e finire entro "ms".
+const PRIMO_MS = 35_000;
+async function chiedi(client: Client, modello: string, tipo: "ride" | "history", dati: Record<string, unknown>, ms: number, pezzo: (t: string) => void): Promise<string> {
+  const ac = new AbortController();
+  let iniziato = false;
+  const tFine = setTimeout(() => ac.abort(), ms);
+  const tPrimo = setTimeout(() => { if (!iniziato) ac.abort(); }, Math.min(PRIMO_MS, ms));
+  let testo = "";
   try {
-    r = await client.responses.send({
-      responsesRequest: {
-        model: modello,
-        instructions: tipo === "ride" ? GIRO : STORICO,
-        input: "Dati (JSON):\n" + JSON.stringify(dati),
-        maxOutputTokens: 2500,
-      },
-    }, { timeoutMs: ms, retries: { strategy: "none" } });
-  } catch (e: any) {
-    const s = e?.statusCode ?? e?.status;
-    const det = `${modello}: ${String(e?.body ?? e?.message ?? e).slice(0, 300)}`;
-    console.error("OpenRouter", s, det);
-    if (!s && /timeout|timed out|abort/i.test(String(e?.name) + String(e?.message)))
-      throw new ErroreCoach("lento", "I modelli gratuiti non hanno risposto in tempo.", 504, true, `${modello}: tempo scaduto`);
-    if (s === 401) throw new ErroreCoach("chiave_non_valida", "Chiave OpenRouter non valida o revocata.", 500);
-    if (s === 402) throw new ErroreCoach("credito", "Credito OpenRouter esaurito.", 503);
-    if (s === 429) throw new ErroreCoach("limite", "Limite di richieste gratuite raggiunto: riprova più tardi.", 429, true, det);
-    if (s === 404 || (s >= 500 && s < 600)) throw new ErroreCoach("modello", "Modello non disponibile.", 503, true, det);
-    throw new ErroreCoach("rete", `OpenRouter non raggiungibile: ${det}`);
+    let flusso: any;
+    try {
+      flusso = await client.responses.send({
+        responsesRequest: {
+          model: modello,
+          instructions: tipo === "ride" ? GIRO : STORICO,
+          input: "Dati (JSON):\n" + JSON.stringify(dati),
+          maxOutputTokens: 2500,
+          stream: true,
+        },
+      }, { retries: { strategy: "none" }, fetchOptions: { signal: ac.signal } });
+    } catch (e: any) {
+      throw errore(e, modello, ac.signal.aborted);
+    }
+    try {
+      for await (const ev of flusso) {
+        if (ev?.type === "response.output_text.delta" && ev.delta) {
+          iniziato = true;
+          testo += ev.delta;
+          pezzo(ev.delta);
+        } else if (ev?.type === "error" || ev?.type === "response.failed") {
+          const m = ev?.message ?? ev?.response?.error?.message ?? ev?.type;
+          throw new ErroreCoach(/rate|429/i.test(String(m)) ? "limite" : "risposta", String(m).slice(0, 200), 502, true, `${modello}: ${m}`);
+        } else if (ev?.type === "response.completed" || ev?.type === "response.incomplete") break;
+      }
+    } catch (e: any) {
+      if (e instanceof ErroreCoach) throw e;
+      throw errore(e, modello, ac.signal.aborted);
+    }
+  } finally {
+    clearTimeout(tFine);
+    clearTimeout(tPrimo);
   }
-  if (!r || !("output" in r)) throw new ErroreCoach("risposta", "Risposta inattesa da OpenRouter.", 502, true);
-  if (r.status !== "completed") throw new ErroreCoach("risposta", r.error?.message ?? `Risposta finita come ${r.status}`, 502, true);
-  const msg = r.output.find((o: any) => o.type === "message");
-  const testo = msg?.content?.find((p: any) => p.type === "output_text")?.text?.trim();
-  if (!testo) throw new ErroreCoach("vuota", `Risposta vuota (${r.id}).`, 502, true);
+  testo = testo.trim();
+  if (!testo) throw new ErroreCoach("vuota", `Risposta vuota da ${modello}.`, 502, true);
   return testo.slice(0, 12000);
+}
+
+function errore(e: any, modello: string, scaduto: boolean): ErroreCoach {
+  const s = e?.statusCode ?? e?.status;
+  const det = `${modello}: ${String(e?.body ?? e?.message ?? e).slice(0, 300)}`;
+  console.error("OpenRouter", s, det);
+  if (scaduto || (!s && /timeout|timed out|abort/i.test(String(e?.name) + String(e?.message))))
+    return new ErroreCoach("lento", "I modelli gratuiti non hanno risposto in tempo.", 504, true, `${modello}: tempo scaduto`);
+  if (s === 401) return new ErroreCoach("chiave_non_valida", "Chiave OpenRouter non valida o revocata.", 500);
+  if (s === 402) return new ErroreCoach("credito", "Credito OpenRouter esaurito.", 503);
+  if (s === 429) return new ErroreCoach("limite", "Limite di richieste gratuite raggiunto: riprova più tardi.", 429, true, det);
+  if (s === 404 || (s >= 500 && s < 600)) return new ErroreCoach("modello", "Modello non disponibile.", 503, true, det);
+  return new ErroreCoach("rete", `OpenRouter non raggiungibile: ${det}`, 502, true, det);
 }

@@ -51,8 +51,11 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   la funzione) e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).
   Le prove (meno di 1 km o 2 minuti in movimento) non contano, né qui né nell'app (`realRide` in `js/coach.js`).
   Salva in `ai_analyses` e non rifà un'analisi se i dati non sono cambiati; massimo 10 nuove al giorno per persona.
-  Risponde subito (202) con la riga «in corso» e genera il testo in sottofondo (`EdgeRuntime.waitUntil`):
-  45 s al massimo per modello, nessun modello nuovo dopo 125 s. L'app rilegge la riga ogni 4 s e conta i
+  Con `stream:true` (l'app) risponde con righe JSON mentre il modello scrive: `riga` (in corso), `pezzo`,
+  `dacapo` (si riparte con un altro modello), `fine` o `errore`; il testo compare man mano. Il lavoro gira
+  comunque in sottofondo (`EdgeRuntime.waitUntil`) e si salva anche se il telefono si stacca. Senza `stream`
+  risponde subito (202) con la riga «in corso».
+  Ogni modello deve iniziare a scrivere entro 35 s; nessun modello nuovo dopo 125 s. L'app rilegge la riga ogni 4 s e conta i
   secondi; se si esce e si torna l'attesa riprende. Una riga «in corso» da più di 3 minuti si può rifare.
   Mai la posizione, solo numeri. Segreto `OPENROUTER_API_KEY`.
 - `_shared/push.ts`: invio web push (chiavi VAPID nei segreti di Supabase; la pubblica è in `js/config.js`).

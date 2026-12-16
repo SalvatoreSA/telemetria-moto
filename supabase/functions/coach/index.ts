@@ -104,18 +104,41 @@ Deno.serve(async (req) => {
     if (error) throw error;
 
     const client = new OpenRouter({ apiKey: chiave, httpReferer: "https://salvatoresa.github.io/telemetria-moto/", appTitle: "Piega" });
+
+    // Con { stream: true } la risposta è un flusso di righe JSON (una per riga) che l'app legge mentre
+    // arriva: {t:"riga"} la riga in corso, {t:"pezzo", x} un pezzo di testo, {t:"dacapo"} si riparte con
+    // un altro modello, {t:"fine", riga} oppure {t:"errore", error}. Se il telefono si stacca (schermo
+    // spento, cambio pagina) il lavoro continua lo stesso e si salva: l'app ritrova la riga dopo.
+    const flusso = b.stream === true ? new TransformStream<Uint8Array, Uint8Array>() : null;
+    const scrittore = flusso?.writable.getWriter();
+    const enc = new TextEncoder();
+    let staccato = false;
+    const manda = (o: unknown) => {
+      if (!scrittore || staccato) return;
+      scrittore.write(enc.encode(JSON.stringify(o) + "\n")).catch(() => { staccato = true; });
+    };
+    manda({ t: "riga", riga: riga_db });
+
     const lavoro = (async () => {
       try {
-        const { modello, testo } = await consigli(client, tipo, dati);
-        await admin.from("ai_analyses").update({ status: "done", model: modello, text: testo, error: null, ...fine, updated_at: new Date().toISOString(), created_at: new Date().toISOString() }).eq("id", riga_db.id);
+        const { modello, testo } = await consigli(client, tipo, dati, {
+          onPezzo: (x) => manda({ t: "pezzo", x }),
+          onDaCapo: () => manda({ t: "dacapo" }),
+        });
+        const { data: finita } = await admin.from("ai_analyses").update({ status: "done", model: modello, text: testo, error: null, ...fine, updated_at: new Date().toISOString(), created_at: new Date().toISOString() }).eq("id", riga_db.id).select(RIGA).single();
+        manda({ t: "fine", riga: finita });
       } catch (e) {
         const codice = e instanceof ErroreCoach ? e.codice : "errore_interno";
         console.error("coach", codice, e instanceof ErroreCoach ? e.dettaglio : e);
         await admin.from("ai_analyses").update({ status: "error", error: codice, updated_at: new Date().toISOString() }).eq("id", riga_db.id);
+        manda({ t: "errore", error: codice });
+      } finally {
+        if (scrittore && !staccato) await scrittore.close().catch(() => {});
       }
     })();
     // @ts-ignore EdgeRuntime esiste nelle funzioni di Supabase
-    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(lavoro); else await lavoro;
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(lavoro); else if (!flusso) await lavoro;
+    if (flusso) return new Response(flusso.readable, { headers: { ...cors, "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache" } });
     return json(riga_db, 202);
   } catch (e) {
     if (e instanceof ErroreCoach) return json({ error: e.codice, message: e.message, dettaglio: e.dettaglio || undefined }, e.stato);

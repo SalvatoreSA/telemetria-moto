@@ -58,6 +58,9 @@ export function analysisHtml(text) {
   return html;
 }
 
+// testo che sta arrivando, col cursore in fondo all'ultima riga (segnaposto invisibile, poi sostituito)
+const liveHtml = t => analysisHtml(t + '\u2063').replace('\u2063', '<span class="ai-caret"></span>');
+
 const NOTE = '<p class="small muted ai-note">Consigli generati da un modello AI tramite OpenRouter, a partire dai soli numeri dei giri (mai la posizione). Possono sbagliare: non sostituiscono un corso di guida.</p>';
 
 // Scheda: mostra l'analisi salvata, oppure il pulsante per chiederla. Se l'analisi è "in corso"
@@ -66,7 +69,7 @@ const NOTE = '<p class="small muted ai-note">Consigli generati da un modello AI 
 // opts: { kind, rideId, title, intro, stale(a) → true se va rifatta, body() → dati da inviare }
 const WAIT_MAX = 200; // secondi: oltre, la funzione è stata fermata senza scrivere il risultato
 export async function coachCard(box, opts) {
-  let a = null, open = false, timer = null, failed = '';
+  let a = null, open = false, timer = null, failed = '', live = null; // live: testo che sta arrivando
   const since = x => Math.max(0, Math.round((Date.now() - new Date(x.updated_at).getTime()) / 1000));
   const pending = () => a && a.status === 'pending' && since(a) < WAIT_MAX;
   const draw = () => {
@@ -74,6 +77,12 @@ export async function coachCard(box, opts) {
     const busy = pending();
     const err = failed || (a && a.status === 'error' ? api.aiErrText(a.error) : a && a.status === 'pending' && !busy ? api.aiErrText('lento') : '');
     const stale = a && a.text && opts.stale && opts.stale(a);
+    if (live != null && busy) {
+      // il testo compare man mano che il modello lo scrive
+      box.innerHTML = `<div class="card ai-card"><div class="ai-head"><b>${esc(opts.title)}</b><span class="small muted">sta scrivendo…</span></div>
+        <div class="ai-text" id="aiLive">${liveHtml(live)}</div>${NOTE}</div>`;
+      return;
+    }
     const showBtn = !busy && (!a || !a.text || stale || err);
     box.innerHTML = `<div class="card ai-card">
       <div class="ai-head"><b>${esc(opts.title)}</b>${a && a.text ? `<span class="small muted">${fmtDate(a.created_at)}</span>` : ''}</div>
@@ -86,10 +95,18 @@ export async function coachCard(box, opts) {
     if (more) more.onclick = () => { open = !open; draw(); };
     const b = $('#aiGo', box);
     if (b) b.onclick = async () => {
-      b.disabled = true; failed = '';
-      try { a = await api.requestAnalysis(await opts.body()); open = true; }
-      catch (e) { failed = e.message; }
-      draw(); watch();
+      b.disabled = true; failed = ''; live = null;
+      let raf = 0;
+      const paint = () => { raf = 0; const el = $('#aiLive', box); if (el) el.innerHTML = liveHtml(live); else draw(); };
+      try {
+        const fin = await api.requestAnalysis(await opts.body(), {
+          riga: r => { a = r; draw(); watch(); },
+          pezzo: x => { live = (live || '') + x; if (!raf) raf = requestAnimationFrame(paint); },
+          dacapo: () => { live = ''; },
+        });
+        if (fin) { a = fin; open = true; }
+      } catch (e) { failed = e.message; if (a && a.status === 'pending') a = { ...a, status: 'error' }; }
+      live = null; stop(); draw(); watch();
     };
   };
   const stop = () => { clearInterval(timer); timer = null; };
@@ -102,7 +119,7 @@ export async function coachCard(box, opts) {
       if (!box.isConnected) return stop();
       const el = $('#aiSec', box);
       if (el) el.textContent = since(a);
-      if (++n % 4) return;
+      if (++n % 4 || live != null) return;
       try { const r = await api.aiAnalysisNow(opts.kind, opts.rideId || null); if (r) a = r; } catch {}
       if (!pending()) { stop(); if (a.status === 'done') { open = true; api.changed(); } draw(); }
     }, 1000);

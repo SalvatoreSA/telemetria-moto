@@ -499,7 +499,8 @@ async function aiRow(kind, rideId) {
   if (rideId) q = q.eq('ride_id', rideId);
   return chk(await q.maybeSingle());
 }
-export const aiAnalysis = cached('aiAnalysis', (kind, rideId = null) => aiRow(kind, rideId), { max: 6 });
+// non resta sul telefono: lo stato (in corso / pronta) deve venire dal server
+export const aiAnalysis = cached('aiAnalysis', (kind, rideId = null) => aiRow(kind, rideId), { keep: false, max: 6 });
 export const aiAnalysisNow = (kind, rideId = null) => aiRow(kind, rideId);
 const AI_ERR = {
   limite: 'Il servizio AI gratuito ha raggiunto il limite di richieste: riprova più tardi.',
@@ -511,14 +512,47 @@ const AI_ERR = {
   lento: "L'AI gratuita è lenta o occupata in questo momento: riprova tra qualche minuto.",
 };
 export const aiErrText = code => AI_ERR[code] || "L'analisi non è riuscita: riprova più tardi.";
-export async function requestAnalysis(body) {
-  const { data, error } = await sb.functions.invoke('coach', { body, timeout: 30000 });
-  if (error) {
+// Chiede l'analisi e legge il testo mentre il modello lo scrive (righe JSON, vedi la funzione coach).
+// on: { riga(r), pezzo(testo), dacapo(), fine(r) }. Restituisce la riga finale; se il flusso si
+// interrompe a metà (schermo spento, rete) restituisce null: l'analisi continua sul server e la
+// scheda la ritrova rileggendo la riga.
+export async function requestAnalysis(body, on = {}) {
+  const { data: { session } } = await sb.auth.getSession();
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/coach`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${session?.access_token}`, apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, stream: true }),
+    });
+  } catch { throw new Error('Connessione assente: riprova quando hai rete.'); }
+  if (!res.ok) {
     let code = '';
-    try { code = (await error.context.json()).error; } catch {}
-    if (!code && /Failed to fetch|NetworkError|Failed to send/i.test(error.message)) throw new Error('Connessione assente: riprova quando hai rete.');
+    try { code = (await res.json()).error; } catch {}
     throw new Error(aiErrText(code));
   }
   changed();
-  return data;
+  // risposta normale (analisi già pronta o già in corso): nessun flusso
+  if (!(res.headers.get('content-type') || '').includes('ndjson')) return res.json();
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', last = null;
+  try {
+    for (;;) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (!line) continue;
+        const o = JSON.parse(line);
+        if (o.t === 'riga') { last = o.riga; on.riga?.(o.riga); }
+        else if (o.t === 'pezzo') on.pezzo?.(o.x);
+        else if (o.t === 'dacapo') on.dacapo?.();
+        else if (o.t === 'fine') { changed(); return o.riga; }
+        else if (o.t === 'errore') { changed(); throw Object.assign(new Error(aiErrText(o.error)), { ai: true }); }
+      }
+    }
+  } catch (e) { if (e.ai) throw e; }
+  return null;
 }
