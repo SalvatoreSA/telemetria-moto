@@ -118,6 +118,8 @@ Deno.serve(async (req) => {
       scrittore.write(enc.encode(JSON.stringify(o) + "\n")).catch(() => { staccato = true; });
     };
     manda({ t: "riga", riga: riga_db });
+    // mentre si cercano modelli liberi non arriva testo: un segnale ogni 5 s tiene aperta la connessione
+    const battito = flusso ? setInterval(() => manda({ t: "attesa" }), 5000) : 0;
 
     const lavoro = (async () => {
       try {
@@ -133,6 +135,7 @@ Deno.serve(async (req) => {
         await admin.from("ai_analyses").update({ status: "error", error: codice, updated_at: new Date().toISOString() }).eq("id", riga_db.id);
         manda({ t: "errore", error: codice });
       } finally {
+        clearInterval(battito);
         if (scrittore && !staccato) await scrittore.close().catch(() => {});
       }
     })();

@@ -5,11 +5,17 @@
 
 // Modelli gratuiti in ordine di preferenza: se uno è al limite o non disponibile si prova il successivo.
 // Se OpenRouter li ritira si cambiano qui (elenco: https://openrouter.ai/models, filtro "free").
+// I modelli gratuiti sono spesso "rate-limited upstream" (il fornitore è occupato): più ce ne sono,
+// più è facile trovarne uno libero. "openrouter/free" sceglie da solo un modello gratuito libero
+// (anche piccoli, quindi è l'ultima riserva).
 export const MODELLI = [
   "google/gemma-4-31b-it:free",
   "z-ai/glm-5.3:free",
   "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3.5-super-vl:free",
   "google/gemma-4-26b-a4b-it:free",
+  "nvidia/nemotron-3.5-lightning:free",
+  "openrouter/free",
 ];
 
 const BASE = `Sei un istruttore esperto di guida sicura in moto su strada aperta (non in pista).
@@ -94,9 +100,12 @@ export type Ascolto = { onPezzo?: (t: string) => void; onDaCapo?: () => void };
 export async function consigli(client: Client, tipo: "ride" | "history", dati: Record<string, unknown>, ascolto: Ascolto = {}) {
   let ultimo: ErroreCoach | null = null, scritto = false;
   const t0 = Date.now();
-  for (const modello of MODELLI) {
+  // due giri: se al primo sono tutti occupati, dopo una breve pausa spesso qualcuno si è liberato
+  const giri = [...MODELLI, "pausa", ...MODELLI];
+  for (const modello of giri) {
     const resta = TOTALE_MS - (Date.now() - t0);
     if (resta < 10_000) break;
+    if (modello === "pausa") { await new Promise((r) => setTimeout(r, 8000)); continue; }
     if (scritto) ascolto.onDaCapo?.();
     scritto = false;
     try {
