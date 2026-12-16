@@ -72,7 +72,7 @@ const NOTE = '<p class="small muted ai-note">Consigli generati da un modello AI 
 // (la genera la funzione in sottofondo) rilegge ogni 4 s e conta i secondi: la si ritrova anche
 // tornando sulla pagina più tardi.
 // opts: { kind, rideId, title, intro, stale(a) → true se va rifatta, body() → dati da inviare }
-const FORMATO = '2026-12-16T18:50:00Z'; // come FORMATO in supabase/functions/_shared/coach-ai.ts
+const FORMATO = '2026-12-16T19:20:00Z'; // come FORMATO in supabase/functions/_shared/coach-ai.ts
 const WAIT_MAX = 200; // secondi: oltre, la funzione è stata fermata senza scrivere il risultato
 export async function coachCard(box, opts) {
   let a = null, open = false, timer = null, failed = '', live = null; // live: testo che sta arrivando

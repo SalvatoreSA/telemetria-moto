@@ -9,6 +9,10 @@ import { lineChart, ggChart } from '../charts.js';
 import { idb } from '../idb.js';
 import { coachCard, rideCurveSummary, realRide } from '../coach.js';
 
+// Il telefono misura solo quanto si rallenta: chiudendo il gas il freno motore dà già 0,1-0,25 G.
+// Da 0,35 G in su è quasi sicuramente freno (non si sa se anteriore o posteriore).
+const BRAKE_G = 0.35;
+
 export function rideItem(r, { showOwner } = {}) {
   const lean = Math.max(r.max_lean_left || 0, r.max_lean_right || 0, r.max_lean || 0);
   const sub = [fmtDate(r.started_at), r.place, showOwner && (r.profiles?.display_name || r.owner_name), r.groups?.name].filter(Boolean).map(esc).join(' · ');
@@ -154,10 +158,13 @@ function renderRide(app, { ride, track, pending, shared }) {
       const ro2 = reopenAfter(samples, c);
       const parts = [];
       const br = curveBrakes(samples, c);
-      if (br.entry) parts.push(`freni ${fmt2(br.entry.g)} G da ${fmtInt(br.entry.v)} km/h ${br.entry.inside ? 'e continui a frenare dentro la curva' : 'e rilasci prima di piegare'}`);
-      else parts.push('entri senza frenare');
+      // sotto 0,35 G può essere solo gas chiuso (freno motore): non si può dire "freni"
+      if (br.entry) parts.push(br.entry.g >= BRAKE_G
+        ? `freni ${fmt2(br.entry.g)} G da ${fmtInt(br.entry.v)} km/h ${br.entry.inside ? 'e continui a frenare dentro la curva' : 'e rilasci prima di piegare'}`
+        : `rallenti ${fmt2(br.entry.g)} G (gas chiuso o un filo di freno) da ${fmtInt(br.entry.v)} km/h ${br.entry.inside ? 'e continui anche dentro la curva' : 'e smetti prima di piegare'}`);
+      else parts.push('entri senza rallentare');
       parts.push(`${fmtInt(c.lean)}° alla corda a ${fmtInt(c.vMin)} km/h`);
-      if (br.mid) parts.push(`poi freni di nuovo a metà curva (${fmt2(br.mid.g)} G)`);
+      if (br.mid) parts.push(br.mid.g >= BRAKE_G ? `poi freni di nuovo a metà curva (${fmt2(br.mid.g)} G)` : `poi rallenti di nuovo a metà curva (${fmt2(br.mid.g)} G, gas chiuso o freno)`);
       parts.push(ro2 == null ? 'non riapri il gas in uscita' : ro2 <= 0.3 ? 'riapri il gas già alla corda' : `riapri il gas ${fmtS(ro2)} s dopo la corda`);
       parts.push(`esci a ${fmtInt(c.vOut)} km/h`);
       box.innerHTML = `<div class="row" style="align-items:center;margin-top:8px"><button class="btn icon ghost" id="cvPrev" aria-label="Curva precedente">‹</button>
@@ -166,7 +173,7 @@ function renderRide(app, { ride, track, pending, shared }) {
         <p class="small" id="cvTxt" style="margin:4px 0 8px">${esc(parts.join(', ').replace(/^./, m => m.toUpperCase()))}.</p>
         <div class="chart" id="cvS"></div>
         <div class="chart" id="cvL" style="margin-top:6px"></div>
-        <div class="legend"><span><i style="background:#ff5a1f"></i>velocità</span><span><i style="background:#4fb4ff"></i>piega</span><span><i style="background:#ff9a6b"></i>G ×100 (sotto: frenata)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>`;
+        <div class="legend"><span><i style="background:#ff5a1f"></i>velocità</span><span><i style="background:#4fb4ff"></i>piega</span><span><i style="background:#ff9a6b"></i>G ×100 (sotto: rallentamento)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>`;
       detail.forEach(d => d.destroy());
       dOff = i0;
       const band = [samples[c.i0].t - win[0].t, samples[c.i1].t - win[0].t];
@@ -187,7 +194,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     };
     gg = ggChart($('#gg'), samples);
     const il = gg.inLean;
-    $('#ggNote').textContent = il ? `In piega oltre 12°: freni il ${Math.round(il.brake * 100)}% del tempo, acceleri il ${Math.round(il.accel * 100)}%.` : '';
+    $('#ggNote').textContent = il ? `In piega oltre 12°: rallenti (gas chiuso o freno) il ${Math.round(il.brake * 100)}% del tempo, acceleri il ${Math.round(il.accel * 100)}%.` : '';
     function setCursor(i) {
       const p = samples[i];
       cursorMk.setLatLng([p.la, p.lo]);
@@ -225,11 +232,11 @@ function renderRide(app, { ride, track, pending, shared }) {
       const list = cv.map((c, k) => ({ c, k })).sort((a, b) => cvSort === 'lean' ? b.c.lean - a.c.lean : cvSort === 'brake' ? b.c.brakeG - a.c.brakeG : a.k - b.k);
       const shown = cvAll ? list : list.slice(0, 8);
       curvesBox.innerHTML = `<p class="small muted" style="margin-top:0">${cv.length} curve: ${nR} a destra, ${cv.length - nR} a sinistra. Tocca una curva per vederla sulla mappa.</p>
-        <div class="seg" id="cvSort"><button data-s="order" class="${cvSort === 'order' ? 'on' : ''}">In ordine</button><button data-s="lean" class="${cvSort === 'lean' ? 'on' : ''}">Più piegate</button><button data-s="brake" class="${cvSort === 'brake' ? 'on' : ''}">Frenate</button></div>
+        <div class="seg" id="cvSort"><button data-s="order" class="${cvSort === 'order' ? 'on' : ''}">In ordine</button><button data-s="lean" class="${cvSort === 'lean' ? 'on' : ''}">Più piegate</button><button data-s="brake" class="${cvSort === 'brake' ? 'on' : ''}">Rallentamenti</button></div>
         <div class="list" style="margin-top:8px">${shown.map(({ c, k }) => `<button class="item curve${k === dSel ? ' on' : ''}" data-ci="${k}">
           <span class="cnum ${c.dir > 0 ? 'r' : 'l'}">${k + 1}</span>
           <div class="grow"><div class="t">${c.dir > 0 ? 'Destra' : 'Sinistra'} · ${fmtInt(c.lean)}°</div>
-          <div class="s">${fmtInt(c.vIn)} → ${fmtInt(c.vMin)} → ${fmtInt(c.vOut)} km/h${c.brake ? ` · frenata ${fmt2(c.brakeG)} G da ${fmtInt(c.brake.v)} km/h${c.brake.trail ? ', anche dentro la curva' : `, ${fmtInt(c.brake.from)} m prima`}` : ''}</div></div>
+          <div class="s">${fmtInt(c.vIn)} → ${fmtInt(c.vMin)} → ${fmtInt(c.vOut)} km/h${c.brake ? ` · ${c.brakeG >= BRAKE_G ? 'frenata' : 'rallenti'} ${fmt2(c.brakeG)} G da ${fmtInt(c.brake.v)} km/h${c.brake.trail ? ', anche dentro la curva' : `, ${fmtInt(c.brake.from)} m prima`}` : ''}</div></div>
           <div class="k"><b>${fmtKm(c.d)}</b><span>km</span></div></button>`).join('')}</div>
         ${list.length > 8 ? `<button class="btn block" id="cvMore" style="margin-top:8px">${cvAll ? 'Mostra meno' : `Mostra tutte (${list.length})`}</button>` : ''}`;
       curvesBox.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { cvSort = b.dataset.s; drawCurves(); });

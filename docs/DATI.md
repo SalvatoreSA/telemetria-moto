@@ -50,9 +50,10 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   calcola l'app con `rideCurveSummary` in `js/coach.js`, con le stesse funzioni del dettaglio curva; riepilogo
   del giro e media dei giri precedenti li legge la funzione). `_shared/coach-dati.ts` trasforma tutto in parole
   (chiavi già italiane, niente nomi di campi da ricopiare) e sceglie le curve da citare: al massimo 3 per la
-  sicurezza (frenata decisa che continua in piega, seconda frenata dopo la corda, frenata oltre 0,6 G; pesate
-  anche per la velocità) e 2 per la tecnica (gas riaperto 1,5-4 s dopo la corda). Un filo di freno mentre si
-  piega non è un errore. Sezioni: giro «In breve / Strada: sicurezza / Tecnica: guidare meglio / Prossimo giro»,
+  sicurezza (frenata da 0,35 G che continua oltre 0,3 G sopra 8° di piega, seconda frenata da 0,35 G dopo la
+  corda, frenata oltre 0,6 G; pesate anche per la velocità) e 2 per la tecnica (gas riaperto 1,5-4 s dopo la
+  corda). Il telefono misura solo il rallentamento: sotto 0,35 G può essere solo gas chiuso (freno motore),
+  quindi si dice «rallenti» e non è mai un errore. Sezioni: giro «In breve / Strada: sicurezza / Tecnica: guidare meglio / Prossimo giro»,
   andamento «In breve / Andamento / Strada: sicurezza / Tecnica: guidare meglio / Da allenare». `FORMATO`
   (in `coach-ai.ts` e `js/coach.js`) è la data delle istruzioni: le analisi più vecchie si possono rifare
   (pulsante «Rifai con la nuova analisi»); va cambiata insieme alle istruzioni. e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).

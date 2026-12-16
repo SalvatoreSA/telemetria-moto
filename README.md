@@ -65,7 +65,8 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   ricavata dal punto vecchio.
 - **Analisi**: mappa colorata per velocità, piega o G con legenda (sfondo OpenStreetMap scurito, senza
   chiavi; con una chiave CARTO in `js/config.js` si usa la mappa scura di CARTO); dettaglio di una curva alla volta (velocità, piega e frenata/gas ingranditi
-  sulla curva, con una frase che la racconta: frenata prima o dentro la curva, piega e velocità alla corda,
+  sulla curva, con una frase che la racconta: frenata prima o dentro la curva (sotto 0,35 G «rallenti»,
+  perché può essere solo gas chiuso: il telefono misura quanto rallenti, non se usi il freno), piega e velocità alla corda,
   frenate a metà curva, quando si riapre il gas; frecce per passare alla successiva); cerchio G a scala fissa (1,5 G, uguale per tutti i giri) con densità, bordo della G
   usata in ogni direzione, bordo del giro di confronto e quota di tempo in frenata/gas mentre si è in piega.
   GPX, rinomina, pubblico ed eliminazione stanno nel menu ⋯ in alto.

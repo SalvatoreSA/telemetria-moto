@@ -17,11 +17,13 @@ const n2 = (v: number) => r2(v).toFixed(2).replace(".", ",");
 const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
 
 // soglie (G e gradi)
-const FRENATA_DECISA = 0.35; // sotto: "un filo di freno" mentre si piega, normale e anzi utile
-const PIEGA_FRENANDO = 8;    // piega con frenata ancora sopra 0,2 G oltre la quale la frenata conta come "in piega"
+// Il telefono misura solo quanto si rallenta: chiudendo il gas il freno motore dà già 0,1-0,25 G, quindi
+// sotto FRENATA_DECISA si parla di "rallentare" (gas chiuso o un filo di freno), mai di "frenare".
+const FRENATA_DECISA = 0.35; // da qui in su è quasi sicuramente freno
+const PIEGA_FRENANDO = 8;    // piega con rallentamento ancora sopra 0,3 G oltre la quale la frenata conta come "in piega"
 const GAS_TARDI = 1.5;       // secondi dalla corda alla riapertura del gas
 const GAS_TROPPO = 4;        // oltre: la curva è fatta a gas costante, non è un gas riaperto tardi
-const META = 0.25;           // seconda frenata dopo la corda
+const META = FRENATA_DECISA; // seconda frenata dopo la corda (sotto può essere solo gas chiuso)
 
 export function giroInParole(r: any) {
   return {
@@ -81,7 +83,7 @@ function daGuardare(cv: Curva[]) {
     let peso = 0;
     if (c.g != null && c.dentro && c.g >= FRENATA_DECISA && pf >= PIEGA_FRENANDO) {
       peso = Math.max(peso, c.g * pf / 10 * Math.sqrt((c.daKmh ?? c.vIn) / 60)); // conta anche la velocità
-      pezzi.push(`entri a ${c.vIn} km/h, freni a ${n2(c.g)} G partendo da ${c.daKmh ?? c.vIn} km/h e sei ancora sopra 0,2 G di frenata a ${Math.round(pf)}° di piega`);
+      pezzi.push(`entri a ${c.vIn} km/h, freni a ${n2(c.g)} G partendo da ${c.daKmh ?? c.vIn} km/h e rallenti ancora oltre 0,3 G a ${Math.round(pf)}° di piega`);
     } else if (c.g != null && c.g >= 0.6) {
       peso = Math.max(peso, c.g);
       pezzi.push(`frenata molto forte prima della curva: ${n2(c.g)} G partendo da ${c.daKmh ?? c.vIn} km/h`);
@@ -113,10 +115,10 @@ export function curveInParole(c: any) {
     "a destra": dx.length, "a sinistra": sx.length,
     "piega media in curva a destra °": dx.length ? r1(media(dx.map((x) => x.piega))) : null,
     "piega media in curva a sinistra °": sx.length ? r1(media(sx.map((x) => x.piega))) : null,
-    "curve senza frenare prima": cv.filter((x) => x.g == null).length,
-    "ingressi con un filo di freno mentre inizi a piegare (sotto 0,35 G: normale)": cv.filter((x) => x.dentro && x.g != null && (x.g < FRENATA_DECISA || pf(x) < PIEGA_FRENANDO)).length,
-    "frenate decise che continuano in piega (0,35 G o più, ancora sopra 0,2 G oltre 8° di piega)": cv.filter((x) => x.dentro && x.g != null && x.g >= FRENATA_DECISA && pf(x) >= PIEGA_FRENANDO).length,
-    "curve con una seconda frenata dopo la corda (0,25 G o più)": cv.filter((x) => x.meta != null && x.meta >= META).length,
+    "curve senza rallentare prima": cv.filter((x) => x.g == null).length,
+    "ingressi rallentando mentre inizi a piegare, sotto 0,35 G (gas chiuso o un filo di freno: normale)": cv.filter((x) => x.dentro && x.g != null && (x.g < FRENATA_DECISA || pf(x) < PIEGA_FRENANDO)).length,
+    "frenate decise che continuano in piega (0,35 G o più, ancora oltre 0,3 G sopra 8° di piega)": cv.filter((x) => x.dentro && x.g != null && x.g >= FRENATA_DECISA && pf(x) >= PIEGA_FRENANDO).length,
+    "curve con una seconda frenata dopo la corda (0,35 G o più)": cv.filter((x) => x.meta != null && x.meta >= META).length,
     "frenate oltre 0,6 G": cv.filter((x) => x.g != null && x.g >= 0.6).length,
   };
   if (conGas.length) {
@@ -127,7 +129,7 @@ export function curveInParole(c: any) {
   }
   const corpo = num(c.corpo_gradi), frena = num(c.in_piega_frena_pct), accel = num(c.in_piega_accel_pct), buchi = num(c.registrazione_interrotta_s);
   if (corpo != null) out["corpo rispetto alla moto in curva, ° (positivo = dentro la curva, negativo = fuori)"] = corpo;
-  if (frena != null) out["tempo in piega (oltre 12°) passato frenando, %"] = frena;
+  if (frena != null) out["tempo in piega (oltre 12°) passato rallentando (gas chiuso o freno), %"] = frena;
   if (accel != null) out["tempo in piega (oltre 12°) passato accelerando, %"] = accel;
   if (buchi) out["secondi di registrazione persi"] = buchi;
   return {

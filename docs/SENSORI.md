@@ -24,7 +24,11 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
     che il registratore scrive ogni 5 s in `localStorage` `piega_fine_giro`. Prima restava la piega dal
     vivo (16/12 sera: 33,8° salvati contro 29,3° rifiniti).
 - Piega `k` (richiesta dalla curva) salvata insieme a `l` (moto): la differenza dice se il corpo era
-  dentro o fuori (nota sotto le statistiche del giro).
+  dentro o fuori (nota sotto le statistiche del giro). È lo spostamento del peso dell'insieme, non l'angolo
+  del busto; le gomme larghe fanno piegare la moto un po' più del teorico (spinge la stima verso «fuori»).
+- Freno o gas chiuso non si distinguono: si misura solo il rallentamento. Il freno motore dà già
+  0,1-0,25 G, quindi nei testi «freni» vale da 0,35 G (`BRAKE_G` in `js/views/rides.js`, `FRENATA_DECISA`
+  in `supabase/functions/_shared/coach-dati.ts`); sotto si dice «rallenti».
 - Sotto 6-12 km/h la piega non si mostra (`leanGate`): girando lo sterzo il telefono si inclina.
 
 ## Versi e assi imparati dai dati (mai dal tipo di telefono)
