@@ -57,8 +57,9 @@ Deno.serve(async (req) => {
     if (tipo !== "ride" && tipo !== "history") return json({ error: "richiesta_non_valida" }, 400);
     if (JSON.stringify(b).length > 20000) return json({ error: "richiesta_troppo_grande" }, 400);
 
-    const { data: tutti } = await admin.from("rides").select(COLS).eq("owner_id", me).order("started_at", { ascending: false }).limit(60);
-    const giri = tutti ?? [];
+    const { data: tutti } = await admin.from("rides").select(COLS).eq("owner_id", me).order("started_at", { ascending: false }).limit(80);
+    // le prove (meno di 1 km o di 2 minuti in movimento) non sono giri: si ignorano
+    const giri = (tutti ?? []).filter((r) => r.distance_m >= 1000 && r.moving_s >= 120);
     let dati: Record<string, unknown>, riga_ai: Record<string, unknown>;
 
     if (tipo === "ride") {

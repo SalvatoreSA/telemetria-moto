@@ -7,7 +7,7 @@ import { idb } from '../idb.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { crashAlarm } from './record.js';
-import { coachCard } from '../coach.js';
+import { coachCard, realRide } from '../coach.js';
 import { loadCalibration, saveCalibration, signsUsable, resetGyroOrder } from '../recorder.js';
 import { makeMap, dotIcon, BASEMAP } from '../map.js';
 
@@ -20,6 +20,7 @@ export async function viewHome(app) {
     api.hasRecoveryCode().catch(() => true),
   ]);
   const total = rides.reduce((s, r) => s + r.distance_m, 0);
+  const real = rides.filter(realRide);
   const maxLean = Math.max(0, ...rides.map(r => Math.max(r.max_lean_left, r.max_lean_right)));
   app.innerHTML = `<div class="page">
     <div class="top"><div class="brand">${LOGO}<b>Piega</b></div><a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
@@ -33,17 +34,17 @@ export async function viewHome(app) {
       <p class="muted" style="margin:4px 0 16px">${rides.length ? `${rides.length} ${rides.length === 1 ? 'giro' : 'giri'} · piega massima ${fmtInt(maxLean)}°` : 'Fissa il telefono al manubrio e registra il primo giro.'}</p>
       <a class="btn primary go" href="#/registra">Inizia un giro</a>
     </div>
-    ${rides.length >= 3 ? '<div id="aiHome" style="margin-top:12px"></div>' : ''}
+    ${real.length >= 3 ? '<div id="aiHome" style="margin-top:12px"></div>' : rides.length ? `<p class="small muted" style="margin:12px 2px 0">Il tuo coach AI arriva dopo 3 giri veri (oltre 1 km): ${real.length ? `ne hai ${real.length}` : 'per ora nessuno'}.</p>` : ''}
     ${pending.length ? `<p class="banner" style="margin-top:12px">${pending.length} ${pending.length === 1 ? 'giro da caricare' : 'giri da caricare'}: partono da soli appena c'è rete.</p>` : ''}
     <h3>Ultimi giri</h3>
     <div class="list">${rides.length ? rides.slice(0, 5).map(r => rideItem(r)).join('') : '<p class="empty">Ancora nessun giro.</p>'}</div>
     ${rides.length > 5 ? '<a class="btn block ghost" href="#/giri" style="margin-top:8px">Tutti i giri</a>' : ''}
   </div>${nav('home')}`;
   countUp(app);
-  if (rides.length >= 3) coachCard($('#aiHome'), {
+  if (real.length >= 3) coachCard($('#aiHome'), {
     kind: 'history', title: 'Il tuo coach',
-    intro: `Un istruttore virtuale legge l'andamento dei tuoi ${rides.length} giri: come stai cambiando, abitudini da correggere per la sicurezza, punti forti e cosa allenare nelle prossime uscite.`,
-    stale: a => a.rides_count !== rides.length || +new Date(a.last_ride_at) !== +new Date(rides[0].started_at),
+    intro: `Un istruttore virtuale legge l'andamento dei tuoi ${real.length} giri: come stai cambiando, abitudini da correggere per la sicurezza, punti forti e cosa allenare nelle prossime uscite.`,
+    stale: a => a.rides_count !== real.length || +new Date(a.last_ride_at) !== +new Date(real[0].started_at),
     body: () => ({ tipo: 'history' }),
   });
   $$('[data-rec]').forEach(b => b.onclick = e => { e.preventDefault(); go('#/registra/' + b.dataset.rec); });

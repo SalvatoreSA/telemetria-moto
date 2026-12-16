@@ -36,6 +36,7 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Il giro del 16/12 salvato sul server (`0c710696-…`) è ancora calcolato con la fusione precedente
   (si può ricalcolare dalla diagnostica, con copia in `ride_tracks_backup`).
 
+- Analisi AI: con i modelli gratuiti una risposta può richiedere 10-60 s (l'app conta i secondi).
 - Analisi AI: i modelli gratuiti di OpenRouter sono spesso al limite ("rate-limited upstream"): allora
   l'analisi non parte e si riprova più tardi. Per renderla affidabile servono credito OpenRouter o un modello a pagamento.
 

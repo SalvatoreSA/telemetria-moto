@@ -7,7 +7,7 @@ import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, matchTracks, r
 import { makeMap, coloredTrack, METRICS, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { lineChart, ggChart } from '../charts.js';
 import { idb } from '../idb.js';
-import { coachCard, rideCurveSummary } from '../coach.js';
+import { coachCard, rideCurveSummary, realRide } from '../coach.js';
 
 export function rideItem(r, { showOwner } = {}) {
   const lean = Math.max(r.max_lean_left || 0, r.max_lean_right || 0, r.max_lean || 0);
@@ -79,7 +79,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     </div>
     ${body != null ? `<p class="small muted body-note"><b class="${Math.abs(body) < 1.5 ? 'mid' : body > 0 ? 'in' : 'out'}">${body >= 0 ? '+' : '−'}${fmt1(Math.abs(body))}°</b> ${Math.abs(body) < 1.5 ? 'Nelle curve la moto ha piegato quanto richiesto dalla curva: corpo in linea con la moto.' : body > 0 ? 'Nelle curve la moto ha piegato meno di quanto richiesto dalla curva: il corpo stava dentro.' : 'Nelle curve la moto ha piegato più di quanto richiesto dalla curva: corpo fuori, o gomme larghe.'}</p>` : ''}
     ${holes.length ? `<p class="small muted gap-note"><b>Registrazione interrotta ${holes.length === 1 ? 'una volta' : holes.length + ' volte'}</b> (${holeMs < 90000 ? Math.round(holeMs / 1000) + ' s' : Math.round(holeMs / 60000) + ' min'} senza dati): app in secondo piano, schermo spento o GPS assente. Sulla mappa il tratto mancante è tratteggiato.</p>` : ''}
-    ${own && !pending && samples.length >= 2 ? '<div id="aiBox" style="margin:12px 0"></div>' : ''}
+    ${own && !pending && samples.length >= 2 && realRide(ride) ? '<div id="aiBox" style="margin:12px 0"></div>' : ''}
     ${samples.length < 2 ? '<p class="empty">Traccia non disponibile.</p>' : `
     <div class="seg" id="met">${Object.entries(METRICS).map(([k, m]) => `<button data-m="${k}" class="${k === metric ? 'on' : ''}">${m.label}</button>`).join('')}</div>
     <div class="rgrid"><div class="rcol1">
@@ -106,7 +106,7 @@ function renderRide(app, { ride, track, pending, shared }) {
   if (more) more.onclick = () => moreSheet(ride, { own: own && !pending, samples });
   countUp(app);
   if (samples.length < 2) return;
-  if (own && !pending) coachCard($('#aiBox'), {
+  if (own && !pending && realRide(ride)) coachCard($('#aiBox'), {
     kind: 'ride', rideId: ride.id, title: 'Analisi AI del giro',
     intro: 'Un istruttore virtuale legge i numeri di questo giro e delle sue curve e ti dice cosa è andato bene, cosa guardare per la sicurezza e cosa provare al prossimo giro.',
     body: () => ({ tipo: 'ride', ride_id: ride.id, curve: rideCurveSummary(samples, cv || (cv = curves(samples))) }),

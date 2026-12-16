@@ -48,7 +48,8 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
 - `coach`: consigli di guida con l'AI tramite OpenRouter (`_shared/coach-ai.ts`: istruzioni e modelli gratuiti
   in `MODELLI`, provati in ordine se uno è al limite). Due richieste: `{tipo:'ride', ride_id, curve}` (le curve le
   calcola l'app con `rideCurveSummary` in `js/coach.js`; riepilogo del giro e media dei giri precedenti li legge
-  la funzione) e `{tipo:'history'}` (andamento degli ultimi 60 giri, tutto calcolato nella funzione, servono 3 giri).
+  la funzione) e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).
+  Le prove (meno di 1 km o 2 minuti in movimento) non contano, né qui né nell'app (`realRide` in `js/coach.js`).
   Salva in `ai_analyses` e non rifà un'analisi se i dati non sono cambiati; massimo 10 nuove al giorno per persona.
   Tempi: 40 s al massimo per modello e nessun modello nuovo dopo 90 s (la funzione viene fermata a ~150 s);
   l'app aspetta al massimo 130 s. Prima, un modello lento lasciava l'app ferma su «Analisi in corso».

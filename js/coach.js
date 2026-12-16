@@ -4,6 +4,9 @@ import * as api from './api.js';
 import { $, esc, toast, fmtDate } from './ui.js';
 import { curves, ggProfile, bodyLean, gaps } from './track.js';
 
+// Le prove (meno di 1 km o di 2 minuti in movimento) non contano: stessa regola della funzione coach.
+export const realRide = r => r.distance_m >= 1000 && (r.moving_s || 0) >= 120;
+
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 
 // Numeri sulle curve del giro (niente posizione): li calcola il telefono dalla traccia.
@@ -65,15 +68,18 @@ export async function coachCard(box, opts) {
     box.innerHTML = `<div class="card ai-card">
       <div class="ai-head"><b>${esc(opts.title)}</b>${a ? `<span class="small muted">${fmtDate(a.created_at)}</span>` : ''}</div>
       ${a ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost ai-more" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : `<p class="small muted" style="margin:6px 0 10px">${esc(opts.intro)}</p>`}
-      ${!a || stale ? `<button class="btn ${a ? '' : 'primary '}block" id="aiGo" ${busy ? 'disabled' : ''}>${busy ? 'Analisi in corso… (fino a un minuto)' : a ? 'Aggiorna con i giri nuovi' : 'Analizza con l\'AI'}</button>` : ''}
+      ${!a || stale ? `<button class="btn ${a ? '' : 'primary '}block" id="aiGo" ${busy ? 'disabled' : ''}>${busy ? 'Analisi in corso… <span id="aiSec">0</span> s' : a ? 'Aggiorna con i giri nuovi' : 'Analizza con l\'AI'}</button>` : ''}
       ${NOTE}</div>`;
     const more = $('#aiMore', box);
     if (more) more.onclick = () => { open = !open; draw(a, busy); };
     const b = $('#aiGo', box);
     if (b) b.onclick = async () => {
       draw(a, true);
+      // contatore: l'AI gratuita può metterci un minuto, così si vede che sta lavorando
+      const t0 = Date.now(), tick = setInterval(() => { const el = $('#aiSec', box); if (el) el.textContent = Math.round((Date.now() - t0) / 1000); else clearInterval(tick); }, 1000);
       try { open = true; draw(await api.requestAnalysis(await opts.body())); }
-      catch (e) { toast(e.message, 4500); draw(a); }
+      catch (e) { toast(e.message, 4500); open = false; draw(a); }
+      finally { clearInterval(tick); }
     };
   };
   let a = null, open = false;
