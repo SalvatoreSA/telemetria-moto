@@ -16,7 +16,10 @@
 //   all'indietro sull'intera registrazione: niente ritardo e deriva tolta su tutto il giro.
 // I segni (destra/sinistra, accelera/frena) vengono imparati da soli confrontando i sensori
 // con il GPS, così funziona con qualsiasi telefono (Android e iPhone usano convenzioni
-// opposte) e con qualsiasi supporto.
+// opposte) e con qualsiasi supporto. Anche l'ordine degli assi del giroscopio si verifica sui
+// dati (vedi GyroOrder): i browser non lo danno tutti allo stesso modo.
+// - Da fermi e a passo d'uomo la piega non si mostra: col telefono sul manubrio, girando lo
+//   sterzo il telefono si inclina (l'asse di sterzo è inclinato all'indietro) e sembrerebbe piega.
 
 import { dist, bearing, move } from './track.js';
 import { idb } from './idb.js';
@@ -78,7 +81,7 @@ export function calibrationFrom(mean, previous) {
   const same = previous && previous.up && previous.fwd && dot(previous.up, up) > 0.8 && dot(previous.fwd, fwd) > 0.8;
   let fwdAdj = null;
   if (same && previous.fwdAdj) { const fa = sub(previous.fwdAdj, scale(up, dot(previous.fwdAdj, up))); if (norm(fa) > 0.5) fwdAdj = unit(fa); }
-  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj };
+  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj, steer: same ? previous.steer ?? null : null };
 }
 
 // Calibrazione: moto dritta e ferma per qualche secondo. Le vibrazioni del motore acceso
@@ -129,6 +132,108 @@ export function vibLevel(v) {
 
 const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
 
+// Piega mostrata e salvata: piena da 12 km/h, nulla sotto i 6 (da fermi la "piega" è lo sterzo
+// girato o un piede a terra, non guida). Vale dal vivo e a fine giro allo stesso modo.
+export const leanGate = kmh => clamp((kmh - 6) / 6, 0, 1);
+
+// Telefono sullo sterzo (supporto sul manubrio o sul cannotto): in curva lo sterzo è girato verso
+// l'interno e, siccome l'asse di sterzo è inclinato all'indietro, il telefono si inclina con lui
+// verso l'interno della curva. Conta solo nei tornanti lenti (a 20 km/h su 12 m di raggio ≈ 3°).
+// Angolo di sterzo dalla geometria: δ ≈ passo · ω · cos φ / (v · cos ε); inclinazione del telefono
+// asin(sin ε · sin δ). Passo e inclinazione dell'asse tipici di una moto stradale.
+const STEER = { rake: 24 * RAD, base: 1.4 };
+const steerTilt = (v, omega, phi) => v > 1.5
+  ? Math.asin(Math.sin(STEER.rake) * Math.sin(Math.atan(STEER.base * omega * Math.cos(phi) / (v * Math.cos(STEER.rake))))) / RAD : 0;
+
+// Ordine degli assi del giroscopio. rotationRate dà alpha, beta, gamma: per la specifica sono le
+// rotazioni attorno agli assi z, x, y del telefono, ma Safari (e non solo) li dà attorno a x, y, z.
+// Con l'ordine sbagliato imbardata, rollio e beccheggio si mescolano: la piega dal giroscopio
+// non torna e il verso del rollio non si impara. Non ci si fida del browser, si guarda i dati:
+// - da fermi (si sale in sella, si gira il manubrio, un piede a terra) la gravità vista dal
+//   telefono ruota esattamente come dice il giroscopio: Δĝ = −θ × ĝ. Solo l'ordine giusto torna;
+// - in marcia la rotazione attorno all'asse "su" della moto segue la rotta del GPS: con l'ordine
+//   giusto passo per passo, con quello sbagliato ne resta solo una parte.
+// L'ordine dipende dal browser, non dal supporto: si salva a parte e vale per i giri successivi.
+const ORDERS = {
+  xyz: r => [r.alpha, r.beta, r.gamma],
+  zxy: r => [r.beta, r.gamma, r.alpha],
+};
+const ORDER_KEY = 'piega_gyro';
+export function loadGyroOrder() {
+  try { const o = JSON.parse(localStorage.getItem(ORDER_KEY)); return o && ORDERS[o.order] ? o : null; } catch { return null; }
+}
+function saveGyroOrder(o) { try { localStorage.setItem(ORDER_KEY, JSON.stringify(o)); } catch {} }
+export function resetGyroOrder() { try { localStorage.removeItem(ORDER_KEY); } catch {} }
+// versi di imbardata e rollio salvati e validi con l'ordine degli assi attuale (vedi Recorder)
+export function signsUsable(cal) {
+  const s = cal?.signs;
+  return !!s && (s.order || 'zxy') === (loadGyroOrder()?.order || 'xyz') && !!(s.yaw || s.roll);
+}
+
+class GyroOrder {
+  constructor(saved) {
+    // senza informazioni si parte da x, y, z (quello trovato sui telefoni veri)
+    this.order = saved && ORDERS[saved.order] ? saved.order : 'xyz';
+    this.decided = false;
+    this.votes = { xyz: 0, zxy: 0 };
+    this.win = null; this.aF = null;
+    this.yaw = { n: 0, xx: 0, xyz: [0, 0], zxy: [0, 0] };   // per ordine: [Σ x·y, Σ y²]
+    this.acc = { xyz: 0, zxy: 0, n: 0 };
+  }
+  get map() { return ORDERS[this.order]; }
+  // a ogni lettura: up = asse "su" della calibrazione; halted = moto ferma (GPS)
+  motion(rr, a, up, dt, now, halted) {
+    if (this.decided) return;
+    const w = { xyz: ORDERS.xyz(rr), zxy: ORDERS.zxy(rr) };
+    this.acc.xyz += dot(w.xyz, up); this.acc.zxy += dot(w.zxy, up); this.acc.n++;
+    // gravità poco filtrata (le vibrazioni del motore restano, ma si mediano nella finestra)
+    this.aF = this.aF ? add(this.aF, scale(sub(a, this.aF), lp(dt, 0.08))) : a;
+    if (!halted) { this.win = null; return; }
+    if (!this.win) { this.win = { t0: now, g0: unit(this.aF), th: { xyz: [0, 0, 0], zxy: [0, 0, 0] } }; return; }
+    for (const k of ['xyz', 'zxy']) this.win.th[k] = add(this.win.th[k], scale(w[k], RAD * dt));
+    if (now - this.win.t0 < 400) return;
+    const { g0, th } = this.win; this.win = null;
+    const g1 = unit(this.aF), d = sub(g1, g0), gm = unit(add(g0, g1));
+    // serve una rotazione vera (qualche grado), e che uno dei due ordini la spieghi bene
+    if (Math.max(norm(th.xyz), norm(th.zxy)) < 4 * RAD || norm(d) < 2 * RAD) return;
+    const res = k => norm(add(d, cross(th[k], gm))) ** 2;
+    const rx = res('xyz'), rz = res('zxy'), best = rx < rz ? 'xyz' : 'zxy', rb = Math.min(rx, rz);
+    if (rb < 0.5 * Math.max(rx, rz) && rb < 0.5 * norm(d) ** 2) this.votes[best]++;
+  }
+  // a ogni fix: rate = variazione della rotta GPS (°/s), solo in curva vera
+  fix(rate) {
+    if (this.decided) return;
+    const n = this.acc.n; const y = { xyz: this.acc.xyz / n, zxy: this.acc.zxy / n };
+    this.acc = { xyz: 0, zxy: 0, n: 0 };
+    if (!(n > 10) || rate == null) return;
+    const Y = this.yaw; Y.n++; Y.xx += rate * rate;
+    for (const k of ['xyz', 'zxy']) { Y[k][0] += rate * y[k]; Y[k][1] += y[k] * y[k]; }
+  }
+  // errore del confronto con la rotta, a passo ±1 (con l'ordine giusto il giroscopio segue il GPS)
+  err(k) { const Y = this.yaw; return Y[k][1] - 2 * Math.abs(Y[k][0]) + Y.xx; }
+  // l'ordine giusto, quando i dati bastano (null se non si sa ancora)
+  decide() {
+    if (this.decided) return null;
+    const V = this.votes, Y = this.yaw;
+    let pick = null;
+    if (V.xyz >= 8 && V.xyz >= 4 * V.zxy) pick = 'xyz';
+    else if (V.zxy >= 8 && V.zxy >= 4 * V.xyz) pick = 'zxy';
+    else if (V.xyz + V.zxy < 8 && Y.n >= 25) {
+      const ex = this.err('xyz'), ez = this.err('zxy');
+      const r = Y.n >= 60 ? 1.25 : 1.4;
+      if (ez > r * ex) pick = 'xyz'; else if (ex > r * ez) pick = 'zxy';
+    }
+    if (!pick) return null;
+    this.decided = true;
+    return pick;
+  }
+  summary() {
+    const Y = this.yaw;
+    return { order: this.order, decided: this.decided, votes: { ...this.votes }, fixes: Y.n,
+      err: Y.n ? { xyz: Math.round(this.err('xyz') / Y.n * 10) / 10, zxy: Math.round(this.err('zxy') / Y.n * 10) / 10 } : null };
+  }
+}
+
 // Stimatore del segno: conta quante volte due grandezze hanno lo stesso verso.
 class SignLearner {
   constructor(prior) { this.sum = 0; this.n = 0; this.sign = prior || 0; }
@@ -148,7 +253,7 @@ class SignLearner {
 //   la variazione di A tra inizio e fine;
 // - filtro complementare in avanti e all'indietro, mediati: niente ritardo.
 // Aggiunge k (φk, piega "teorica" dell'insieme moto + pilota) e toglie i dati grezzi.
-export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0 } = {}) {
+export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = false } = {}) {
   const raw = p => p.kr !== undefined;
   const st = samples.filter(p => raw(p) && p.st).map(p => p.or);
   const mo = st.length >= 50 ? median(st) : mountOff;
@@ -164,7 +269,10 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0 } = {}) {
   }
   for (const p of samples) {
     if (p.k !== undefined) p.k = Math.round(p.k * 10) / 10;
-    delete p.kr; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.A;
+    // telefono sullo sterzo: si toglie l'inclinazione dovuta allo sterzo girato; e, come sul
+    // cruscotto, niente piega da fermi e a passo d'uomo
+    if (p.A !== undefined) p.l = clamp(p.l - (steer && p.tr ? yaw * p.tr : 0), -75, 75) * leanGate(p.s);
+    delete p.kr; delete p.tr; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.A;
   }
   return samples;
 }
@@ -191,22 +299,28 @@ function smoothSegment(S, i0, i1, roll) {
 }
 
 export class Recorder {
-  constructor({ onSample, onState, onCrash, crashDetection = true, cal, diag = null } = {}) {
+  constructor({ onSample, onState, onCrash, crashDetection = true, cal, diag = null, gyroOrder } = {}) {
     this.onSample = onSample; this.onState = onState; this.onCrash = onCrash;
     // registrazione diagnostica (facoltativa): copia dei dati grezzi, vedi diag.js
     this.diag = diag;
     this.cal = cal !== undefined ? cal : loadCalibration();
     // senza calibrazione mancano gli assi della moto: niente piega, G né rilevamento caduta
     this.crashDetection = crashDetection && !!this.cal;
+    // ordine degli assi del giroscopio: quello già trovato su questo telefono, se c'è
+    this.gyro = new GyroOrder(gyroOrder !== undefined ? gyroOrder : loadGyroOrder());
+    this.gyroGen = 0;   // cresce se l'ordine cambia durante il giro
     const s = this.cal?.signs || {};
-    this.sYaw = new SignLearner(s.yaw); this.sRoll = new SignLearner(s.roll); this.sLong = new SignLearner(s.long);
+    // i versi di imbardata e rollio valgono solo con l'ordine degli assi con cui sono stati imparati
+    // (quelli salvati prima che l'ordine si verificasse erano con l'ordine della specifica)
+    const sameOrder = (s.order || 'zxy') === this.gyro.order;
+    this.sYaw = new SignLearner(sameOrder ? s.yaw : 0); this.sRoll = new SignLearner(sameOrder ? s.roll : 0); this.sLong = new SignLearner(s.long);
     this.samples = []; this.buffer = [];
     this.running = false;
     this.gps = null; this.lastFix = null; this.lastGpsSpeed = 0;
     this.v = 0; this.heading = null; this.pos = null; this.alt = null; this.corr = null;
     this.lean = 0; this.leanK = 0; this.gLat = 0; this.gLong = 0; this.along = 0;
     this.omega = 0; this.roll = 0; this.lastMotion = 0;
-    this.prevLeanK = 0; this.prevLeanKt = 0; this._yawSign = undefined; this._rollSum = 0; this._rollT = 0;
+    this.prevLeanKt = 0; this._yawSign = undefined; this._rollInt = 0; this._rollHist = [];
     this.lastCourse = null;
     this._omegaAvg = 0; this._omegaN = 0; this._alongAvg = 0; this._alongN = 0;
     this.accMag = 1; this.tiltDeg = 0; this.sideTilt = 0;
@@ -225,7 +339,10 @@ export class Recorder {
     this.fwd = this.cal ? this.cal.fwdAdj || this.cal.fwd : null;
     this.lat = this.cal ? unit(cross(this.cal.up, this.fwd)) : null;
     this.alS = [0, 0, 0]; this.alW = 0; this.alN = this.cal?.fwdAdj ? 8 : 0; this._linSum = [0, 0, 0]; this._linN = 0;
-    this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, sw: 0, st: 0 };
+    this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, sw: 0, st: 0, tr: 0 };
+    // telefono sullo sterzo: già noto per questo supporto, o da scoprire da fermi (vedi steerCheck)
+    // (finché l'ordine degli assi non è deciso si tiene il conto per entrambi)
+    this.steerOn = !!this.cal?.steer; this.steerAcc = { xyz: { n: 0, u: 0, f: 0 }, zxy: { n: 0, u: 0, f: 0 } }; this._sw = {}; this.steerTilt = 0;
   }
 
   async start(resume) {
@@ -270,7 +387,7 @@ export class Recorder {
       if (p.ls !== undefined) { if (p.ls && p.ls !== fl) p.gy = -p.gy; delete p.ls; }
       delete p.u;
     }
-    refineLean(this.samples, { yaw: fy, roll: this.sRoll.known ? this.sRoll.value : 0, mountOff: this.mountOff });
+    refineLean(this.samples, { yaw: fy, roll: this.sRoll.known ? this.sRoll.value : 0, mountOff: this.mountOff, steer: this.steerOn });
     return this.samples;
   }
 
@@ -280,9 +397,11 @@ export class Recorder {
       yaw: this.sYaw.known ? this.sYaw.value : 0,
       roll: this.sRoll.known ? this.sRoll.value : 0,
       long: this.sLong.known ? this.sLong.value : 0,
+      order: this.gyro.order,
     };
     // errore di montaggio: si tiene quando è stato misurato su abbastanza rettilineo
     if (this.straightS > 20) this.cal.mountOff = Math.round(this.mountOff * 10) / 10;
+    if (this.steerAcc[this.gyro.order].n >= 4) this.cal.steer = this.steerOn;
     if (this.alN >= 8 && this.fwd) this.cal.fwdAdj = this.fwd.map(x => Math.round(x * 1e4) / 1e4);
     try { saveCalibration(this.cal); } catch {}
   }
@@ -291,7 +410,8 @@ export class Recorder {
   diagSummary() {
     return { learned: { yaw: this.sYaw.known ? this.sYaw.value : 0, roll: this.sRoll.known ? this.sRoll.value : 0, long: this.sLong.known ? this.sLong.value : 0,
       mountOff: Math.round(this.mountOff * 10) / 10, straightS: Math.round(this.straightS), fwd: this.fwd, alN: this.alN,
-      gyroBias: this.gyroBias.map(b => Math.round(b / RAD * 100) / 100) } };
+      gyroBias: this.gyroBias.map(b => Math.round(b / RAD * 100) / 100), gyro: this.gyro.summary(),
+      steer: (S => ({ on: this.steerOn, n: S.n, tilt: S.n ? Math.round(Math.atan2(S.f, S.u) / RAD * 10) / 10 : null }))(this.steerAcc[this.gyro.order]) } };
   }
 
   async persist() {
@@ -340,12 +460,15 @@ export class Recorder {
     if (this.lastFix) {
       const dt = (now - this.lastFix.t) / 1000;
       if (dt > 0.3 && dt < 3) {
+        let gyroRate = null;
         if (course != null && this.lastCourse != null && gpsSpeed > 5 && this._omegaN) {
           let dc = course - this.lastCourse; dc = ((dc + 540) % 360) - 180;
           const rate = dc / dt, om = this._omegaAvg / this._omegaN;
           // solo in curva vera: in rettilineo la rotta GPS oscilla e il giroscopio legge solo rumore
           if (Math.abs(rate) > 4 && Math.abs(rate) < 90 && Math.abs(om) > 4 * RAD) this.sYaw.add(rate, om);
+          if (Math.abs(rate) > 6 && Math.abs(rate) < 90) gyroRate = rate;
         }
+        this.gyro.fix(gyroRate);
         const dv = (gpsSpeed - this.lastGpsSpeed) / dt;
         if (Math.abs(dv) > 0.8 && gpsSpeed > 3 && this._alongN) this.sLong.add(dv, this._alongAvg / this._alongN);
         // allineamento dell'avanti: solo in rettilineo (moto dritta) e con un'accelerazione vera
@@ -367,6 +490,7 @@ export class Recorder {
       } else this.gpsAcc = 0;
     }
     this._omegaAvg = 0; this._omegaN = 0; this._alongAvg = 0; this._alongN = 0; this._linSum = [0, 0, 0]; this._linN = 0;
+    this.checkGyroOrder();
     // fusione velocità: il GPS corregge l'integrazione dell'accelerometro (che parte solo
     // quando se ne conosce il verso: prima conta il GPS e basta)
     const sensors = this.lastMotion && now - this.lastMotion < 1000;
@@ -419,10 +543,12 @@ export class Recorder {
     this._alongAvg += this.along; this._alongN++;
     // velocità angolari (gradi/s → rad/s) negli assi della moto
     if (rr && rr.alpha != null) {
-      const w0 = [rr.beta * RAD, rr.gamma * RAD, rr.alpha * RAD];
+      const halted = this.lastFix && now - this.lastFix.t < 3000 && this.lastGpsSpeed < 0.7 && this.v < 0.7;
+      // ordine degli assi: da fermi confronta gravità e giroscopio (vedi GyroOrder)
+      if (!this.gyro.decided) { this.gyro.motion(rr, a, cal.up, dt, now, halted); if (halted) this.checkGyroOrder(); }
+      const w0 = scale(this.gyro.map(rr), RAD);
       // deriva del giroscopio: a moto ferma e dritta, col telefono nel supporto, la rotazione vera
       // è zero e quel che si legge è errore. Basta qualche secondo a un semaforo.
-      const halted = this.lastFix && now - this.lastFix.t < 3000 && this.lastGpsSpeed < 0.7 && this.v < 0.7;
       // (fino a 20° dalla calibrazione: anche se è stata fatta con la moto un po' storta)
       if (halted && this.tiltDeg < 20 && Math.max(Math.abs(w0[0]), Math.abs(w0[1]), Math.abs(w0[2])) < 5 * RAD) {
         const k = lp(dt, 2);
@@ -442,6 +568,11 @@ export class Recorder {
       this.omega += (om - this.omega) * lp(dt, 0.05);
       this.roll = wf;
       this._omegaAvg += this.omega; this._omegaN++;
+      this.steerCheck(this.gyro.order, wu, wf, wl, dt, now, halted);
+      if (!this.gyro.decided) {
+        const k = this.gyro.order === 'xyz' ? 'zxy' : 'xyz', wo = sub(scale(ORDERS[k](rr), RAD), this.gyroBias);
+        this.steerCheck(k, dot(wo, cal.up), dot(wo, this.fwd), dot(wo, this.lat), dt, now, halted);
+      }
     }
     // velocità tra un fix e l'altro: integra l'accelerazione longitudinale (non con la moto a terra)
     if (this.sLong.known && this.v > 1 && this.sideTilt < 50) this.v = Math.max(0, this.v + this.sLong.value * this.along * dt);
@@ -450,24 +581,31 @@ export class Recorder {
     if (this._yawSign !== undefined && this._yawSign !== ys) {
       // verso appena appreso: la stima in corso si ricalcola subito, e il rollio va reimparato
       // perché era stato confrontato con una piega di segno sbagliato
-      this.leanK = -this.leanK; this.prevLeanK = -this.prevLeanK;
+      this.leanK = -this.leanK; this.gLat = -this.gLat; this.steerTilt = -this.steerTilt; this._rollHist = [];
       this.lean = this.leanK - (this.offRaw - this.mountOff);
       this.sRoll = new SignLearner(0); this.rollBias = 0;
     }
     this._yawSign = ys;
     const omega = ys * this.omega;  // + = curva a destra
     // piega "cinematica" φk: inclinazione della forza che si sente in curva (gravità + centripeta)
-    const leanK = v > 3 ? Math.atan(v * omega / G) / RAD : 0;
+    const leanK = v > 1.5 ? Math.atan(v * omega / G) / RAD : 0;
     this.leanK += (leanK - this.leanK) * lp(dt, 0.05);
-    // verso del rollio: variazione di φk confrontata col rollio medio dello stesso intervallo; i
-    // rollii piccoli non votano (col telefono girato sul supporto un po' d'imbardata finisce nel
-    // rollio e, quasi a zero, potrebbe dare il segno sbagliato)
-    this._rollSum += this.roll * dt; this._rollT += dt;
-    if (now - this.prevLeanKt > 200) {
-      const dLk = (this.leanK - this.prevLeanK) / ((now - this.prevLeanKt) / 1000);
-      const rAvg = this._rollT ? this._rollSum / this._rollT : 0;
-      if (this.sYaw.known && Math.abs(dLk) > 8 && v > 8 && Math.abs(rAvg) > 3 * RAD) this.sRoll.add(dLk, rAvg);
-      this.prevLeanK = this.leanK; this.prevLeanKt = now; this._rollSum = 0; this._rollT = 0;
+    // verso del rollio: in un secondo la variazione di φk confrontata col rollio integrato.
+    // φk porta il rumore delle vibrazioni (imbardata × velocità): su intervalli brevi il rumore
+    // vince, in un secondo un ingresso o un'uscita di curva (decine di gradi) si vede bene.
+    // Finestre di 1 s che scorrono di 0,1 s; votano solo i cambi di piega netti, a velocità vera
+    // per tutto l'intervallo.
+    this._rollInt += this.roll * dt;
+    if (now - this.prevLeanKt >= 100) {
+      const h = this._rollHist, cur = { t: now, k: this.leanK, r: this._rollInt, ok: v >= 8 };
+      h.push(cur);
+      while (h.length > 2 && now - h[1].t >= 1000) h.shift();
+      const old = h[0];
+      if (this.sYaw.known && now - old.t >= 1000 && now - old.t < 1500 && h.every(x => x.ok)) {
+        const dk = cur.k - old.k, ir = (cur.r - old.r) / RAD;
+        if (Math.abs(dk) > 6 && Math.abs(ir) > 3) this.sRoll.add(dk, ir);
+      }
+      this.prevLeanKt = now;
     }
     // forza specifica negli assi della moto (+ verso destra), filtrata dalle vibrazioni.
     // Il verso di lat non dipende dalla convenzione del telefono: se l'accelerometro ha il segno
@@ -485,6 +623,9 @@ export class Recorder {
       this.straightS += dt;
     }
     // piega vera della moto: φk meno lo scarto tra la forza e l'asse della moto
+    // inclinazione dovuta allo sterzo (se il telefono è sullo sterzo, vedi STEER): il telefono la
+    // sente tutta, quindi la stima segue il telefono e la si toglie solo da quel che si mostra
+    this.steerTilt += (steerTilt(v, omega, (this.lean - this.mountOff) * RAD) - this.steerTilt) * lp(dt, 0.3);
     const A = this.leanK - (this.offRaw - this.mountOff);
     this.leanAbs = A;
     if (this.sRoll.known) {
@@ -504,10 +645,12 @@ export class Recorder {
     }
     this.lean = clamp(this.lean, -75, 75);
     // per il ricalcolo a fine giro: medie nell'intervallo tra due campioni (segni "grezzi")
-    this.acc.kr += ys * this.leanK; this.acc.or += this.offRaw; this.acc.vb += this.jitter; this.acc.n++;
+    this.acc.kr += ys * this.leanK; this.acc.or += this.offRaw; this.acc.vb += this.jitter; this.acc.tr += ys * this.steerTilt; this.acc.n++;
     this.acc.dr += this.roll / RAD * dt;
     if (straight) this.acc.st++;
-    this.gLat = (v * omega) / G;
+    // G laterale: quella dell'insieme moto + pilota (v·ω/g), un po' filtrata come la si sente:
+    // le vibrazioni dello sterzo a velocità alta darebbero picchi finti
+    this.gLat += ((v * omega) / G - this.gLat) * lp(dt, 0.3);
     // finché il verso dell'accelerometro non è noto, l'accelerazione viene dal GPS (giusta di segno, più lenta)
     this.gLong = this.sLong.known ? (this.sLong.value * this.along) / G : this.gLong + (this.gpsAcc / G - this.gLong) * lp(dt, 0.5);
     // posizione tra un fix e l'altro: avanza lungo la rotta, che ruota con l'imbardata
@@ -523,6 +666,52 @@ export class Recorder {
     }
   }
 
+  // ordine degli assi del giroscopio deciso dai dati: si salva per i giri successivi; se era
+  // sbagliato, quel che dipende dal giroscopio si reimpara da capo
+  checkGyroOrder() {
+    const pick = this.gyro.decide();
+    if (!pick) return;
+    saveGyroOrder({ order: pick, at: Date.now() });
+    if (this.diag) this.diag.event('gyro', pick);
+    if (pick === this.gyro.order) return;
+    this.gyro.order = pick; this.gyroGen++;
+    this.sYaw = new SignLearner(0); this.sRoll = new SignLearner(0); this._yawSign = undefined;
+    this.gyroBias = [0, 0, 0]; this.omega = 0; this.roll = 0; this.rollBias = 0;
+    this.leanK = 0; this._rollHist = [];
+    // i campioni già presi hanno imbardata e rollio dell'ordine sbagliato: a fine giro restano
+    // quelli dal vivo, senza raddrizzare il verso (era di un altro ordine)
+    this.steerDecide();
+    for (const p of this.samples) { p.ys = 0; delete p.kr; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.tr; }
+  }
+
+  // piega mostrata: quella della moto (senza l'inclinazione dovuta allo sterzo), nulla da fermi
+  shownLean() {
+    return clamp(this.lean - (this.steerOn ? this.steerTilt : 0), -75, 75) * leanGate(this.v * 3.6);
+  }
+
+  // Telefono sullo sterzo? Da fermi la moto non imbarda: una rotazione di qualche grado attorno a
+  // un asse quasi verticale è il manubrio che gira. L'asse di sterzo è inclinato (all'indietro)
+  // nel piano su-avanti: se in media l'asse delle rotazioni lo è di oltre 8°, il telefono è sullo
+  // sterzo. Una moto girata a mano ruota invece attorno alla verticale; un piede a terra, attorno
+  // all'asse avanti (e non conta).
+  steerCheck(order, wu, wf, wl, dt, now, halted) {
+    if (!halted) { this._sw[order] = null; return; }
+    const w = this._sw[order] || (this._sw[order] = { t: now, u: 0, f: 0, l: 0 });
+    w.u += wu * dt; w.f += wf * dt; w.l += wl * dt;
+    if (now - w.t < 500) return;
+    this._sw[order] = null;
+    const n = Math.hypot(w.u, w.f, w.l);
+    if (n < 5 * RAD) return;
+    const sg = Math.sign(w.u) || 1, u = sg * w.u / n, f = sg * w.f / n, l = sg * w.l / n;
+    if (u < 0.7 || Math.abs(l) > 0.4) return;
+    const S = this.steerAcc[order]; S.n++; S.u += u * n; S.f += f * n;
+    if (order === this.gyro.order) this.steerDecide();
+  }
+  steerDecide() {
+    const S = this.steerAcc[this.gyro.order];
+    if (S.n >= 4) this.steerOn = Math.abs(Math.atan2(S.f, S.u)) > 8 * RAD;
+  }
+
   get sensorsActive() { return !!this.lastMotion && performance.now() - this.lastMotion < 1000; }
 
   emit(now = performance.now()) {
@@ -534,7 +723,7 @@ export class Recorder {
     const fresh = this.lastFix && now - this.lastFix.t < 4000;
     const s = {
       t: Date.now() - this.t0, la: this.pos[0], lo: this.pos[1],
-      s: this.v * 3.6, l: this.lean, gx: this.gLat, gy: this.gLong, al: this.alt,
+      s: this.v * 3.6, l: this.shownLean(), gx: this.gLat, gy: this.gLong, al: this.alt,
       // versi usati (0 = nessuno): a fine giro si raddrizza ciò che serve
       ys: this.sensorsActive ? this.sYaw.value : 0, ls: this.sensorsActive && this.sLong.known ? this.sLong.value : 0,
     };
@@ -542,9 +731,9 @@ export class Recorder {
     if (this.sensorsActive && a.n) {
       // dati grezzi per il ricalcolo a fine giro: φk col verso del giroscopio, angolo della
       // forza, rollio integrato dall'ultimo campione salvato, esse, rettilineo
-      Object.assign(s, { kr: a.kr / a.n, or: a.or / a.n, vb: a.vb / a.n, dr: a.dr, sw: a.sw, st: a.st > a.n / 2 ? 1 : 0 });
+      Object.assign(s, { kr: a.kr / a.n, or: a.or / a.n, vb: a.vb / a.n, dr: a.dr, sw: a.sw, st: a.st > a.n / 2 ? 1 : 0, tr: Math.round(a.tr / a.n * 100) / 100 });
     }
-    a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.sw = 0; a.st = 0;
+    a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.sw = 0; a.st = 0; a.tr = 0;
     if (fresh) { this.samples.push(s); this.buffer.push(s); a.dr = 0; }
     if (this.diag) this.diag.sample(s, now);
     this.onSample && this.onSample(s, this);

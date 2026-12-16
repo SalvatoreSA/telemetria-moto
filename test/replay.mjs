@@ -35,7 +35,8 @@ export function replay(data, { fresh = false } = {}) {
     let cal = meta.cal ? structuredClone(meta.cal) : null;
     if (cal && fresh) { cal.signs = null; delete cal.mountOff; delete cal.fwdAdj; }
     const crashes = [], trace = [], events = [];
-    const rec = new Recorder({ cal, crashDetection: meta.crash !== false, onCrash: () => crashes.push(T - p0) });
+    // ordine degli assi del giroscopio noto all'avvio (le registrazioni più vecchie non lo hanno)
+    const rec = new Recorder({ cal, crashDetection: meta.crash !== false, onCrash: () => crashes.push(T - p0), gyroOrder: fresh ? null : meta.gyro ?? null });
     rec.running = true; rec.t0 = Date.now();
     let emitted = null;
     rec.onSample = s => { emitted = s; };
@@ -47,6 +48,7 @@ export function replay(data, { fresh = false } = {}) {
       rec.emit();
       if (!emitted) return;
       for (const k of ['sYaw', 'sRoll', 'sLong']) if (learnedAt[k] == null && rec[k].known) learnedAt[k] = T - p0;
+      if (learnedAt.gyro == null && rec.gyro.decided) learnedAt.gyro = T - p0;
       trace.push({ t: T - p0, s: emitted.s, l: emitted.l, gx: emitted.gx, gy: emitted.gy, la: emitted.la, lo: emitted.lo,
         k: rec.leanK, A: rec.leanAbs, off: rec.offRaw, mo: rec.mountOff, jit: rec.jitter, tilt: rec.tiltDeg, acc: rec.accMag,
         liveRec: live ? live.l : null, ys: rec.sYaw.value });
@@ -106,6 +108,10 @@ export function report(res) {
   say('\nAPPRESO');
   const sg = (k, l) => `${l} ${rec[k].known ? (rec[k].value > 0 ? '+' : '−') : '?'}${learnedAt[k] != null ? ` (dal ${fmtT(learnedAt[k])})` : rec[k].known ? ' (già noto)' : ''}`;
   say(`  versi: ${sg('sYaw', 'imbardata')}, ${sg('sRoll', 'rollio')}, ${sg('sLong', 'accelerazione')}`);
+  const go = rec.gyro.summary();
+  say(`  ordine degli assi del giroscopio: ${go.order === 'xyz' ? 'alpha, beta, gamma attorno a x, y, z' : 'come la specifica (alpha attorno a z)'}${go.decided ? ` · verificato${learnedAt.gyro != null ? ` al ${fmtT(learnedAt.gyro)}` : ''}` : ' · non verificato'} (da fermi ${go.votes.xyz} a ${go.votes.zxy}; in curva ${go.fixes} confronti col GPS${go.err ? `, scarto ${go.err.xyz} contro ${go.err.zxy}` : ''})${rec.gyroGen ? ' · cambiato durante il giro' : ''}`);
+  const sa = rec.steerAcc[rec.gyro.order];
+  say(`  telefono sullo sterzo: ${rec.steerOn ? 'sì' : 'no'} (${sa.n} rotazioni del manubrio da fermi${sa.n ? `, asse inclinato di ${f1(Math.abs(Math.atan2(sa.f, sa.u)) / RAD)}°` : ''})`);
   say(`  errore di montaggio: ${f1(rec.mountOff)}° (rettilineo usato ${Math.round(rec.straightS)} s)`);
   if (cal) {
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -121,7 +127,9 @@ export function report(res) {
   say(`  piega max a fine giro: sx ${f1(st.max_lean_left)}°, dx ${f1(st.max_lean_right)}° · dal vivo: sx ${f1(Math.max(0, ...mov.map(p => -p.l * p.ys * rec.sYaw.value)))}°, dx ${f1(Math.max(0, ...mov.map(p => p.l * p.ys * rec.sYaw.value)))}°`);
   const bl = bodyLean(samples);
   if (bl != null) say(`  corpo rispetto alla moto in curva: ${bl > 0 ? '+' : ''}${f1(bl)}° (+ = dentro)`);
-  say(`  G laterale max ${st.max_g_lat}, frenata ${st.max_g_brake}, accelerazione ${st.max_g_accel}`);
+  // come il cruscotto: massimi su 3 campioni di fila (0,3 s), piega sopra i 10 km/h
+  const rob = f => { let b = 0; for (let i = 0; i + 3 <= trace.length; i++) b = Math.max(b, Math.min(f(trace[i]), f(trace[i + 1]), f(trace[i + 2]))); return b; };
+  say(`  G laterale max ${st.max_g_lat} (dal vivo ${rob(p => Math.abs(p.gx)).toFixed(2)}), frenata ${st.max_g_brake}, accelerazione ${st.max_g_accel}`);
   if (mov.length) say(`  vibrazioni in marcia: ${f1(median(mov.map(p => p.jit)))} m/s² (mediana), ${f1(pct(mov.map(p => p.jit), 0.95))} (95%)`);
   // urti
   const hits = [];

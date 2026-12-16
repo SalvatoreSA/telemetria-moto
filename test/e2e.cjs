@@ -17,12 +17,13 @@ async function hold(page, sel) {
   const box = await (await page.$(sel)).boundingBox();
   await page.mouse.move(box.x + 20, box.y + 20); await page.mouse.down(); await page.waitForTimeout(1800); await page.mouse.up();
 }
-// sensori finti: telefono verticale sul manubrio, imbardata impostabile
+// sensori finti: telefono verticale sul manubrio, imbardata impostabile (attorno all'asse y del
+// telefono; il giroscopio dà alpha, beta, gamma attorno a x, y, z come i telefoni veri)
 const SENSORS = () => {
   window.__sim = { yaw: 0 };
   setInterval(() => window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
     accelerationIncludingGravity: { x: 0, y: 9.81, z: 0 }, acceleration: { x: 0, y: 0, z: 0 },
-    rotationRate: { alpha: 0, beta: 0, gamma: window.__sim.yaw }, interval: 20 })), 20);
+    rotationRate: { alpha: 0, beta: window.__sim.yaw, gamma: 0 }, interval: 20 })), 20);
 };
 
 (async () => {

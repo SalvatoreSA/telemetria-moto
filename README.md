@@ -17,7 +17,15 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   Se il supporto è di lato e il telefono è girato verso il pilota, l'«avanti» della moto si ricava
   da solo confrontando accelerazioni e frenate in rettilineo con il GPS (e resta salvato).
   Destra/sinistra e accelera/frena vengono imparati da soli confrontando i sensori con il GPS
-  (Android e iPhone usano convenzioni opposte).
+  (Android e iPhone usano convenzioni opposte). Anche l'**ordine degli assi del giroscopio** si
+  verifica sui dati, perché non tutti i browser lo danno come dice la specifica (Safari dà alpha,
+  beta, gamma attorno a x, y, z): da fermi la gravità vista dal telefono deve ruotare come dice il
+  giroscopio, in marcia l'imbardata deve seguire la rotta del GPS. Trovato una volta, resta salvato.
+  Da fermi e a passo d'uomo (sotto i 6-12 km/h) la piega non si mostra né si salva: con il telefono
+  sul manubrio, girando lo sterzo il telefono si inclina e sembrerebbe piega. Se il telefono è sullo
+  sterzo (lo si capisce da fermi: ruota attorno a un asse inclinato come quello di sterzo), nei
+  tornanti lenti si toglie l'inclinazione dovuta allo sterzo girato (passo e inclinazione dell'asse
+  tipici). I massimi del cruscotto seguono le stesse regole del riepilogo di fine giro.
 - **Cruscotto**: velocità, piega con massimi destro/sinistro, cerchio G, distanza. Schermo sempre acceso
   (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
   e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; aperta

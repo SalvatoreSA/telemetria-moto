@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, staleText, STALE_S, I } from '../ui.js';
 import { nav, topbar } from '../app.js';
-import { Recorder, loadCalibration, calibrate, requestMotion, motionNeedsPermission, vibLevel } from '../recorder.js';
+import { Recorder, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel } from '../recorder.js';
 import { leanGaugeSVG, setLeanGauge } from '../charts.js';
 import { idb } from '../idb.js';
 import { cumulative, dist, bearing } from '../track.js';
@@ -236,7 +236,18 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   }
   document.addEventListener('visibilitychange', onVis);
 
-  let yawKnown = false, maxL = 0, maxR = 0, vmax = 0, gmax = 0, distM = 0, last = null, lastLive = 0, lastLivePos = null;
+  let yawKnown = false, maxL = 0, maxR = 0, vmax = 0, gmax = 0, distM = 0, last = null, lastLive = 0, lastLivePos = null, gyroGen = 0;
+  // massimi come a fine giro (stats in track.js): valore tenuto per 3 campioni di fila (0,3 s),
+  // piega solo sopra i 10 km/h. Un picco di un solo campione non è una piega
+  const recent = [];
+  const peaks = (s, ys) => {
+    const l = s.s > 10 ? s.l * ys : 0;
+    recent.push({ l, g: Math.abs(s.gx) }); if (recent.length > 3) recent.shift();
+    if (recent.length < 3) return;
+    maxL = Math.max(maxL, Math.min(...recent.map(p => Math.max(0, -p.l))));
+    maxR = Math.max(maxR, Math.min(...recent.map(p => Math.max(0, p.l))));
+    gmax = Math.max(gmax, Math.min(...recent.map(p => p.g)));
+  };
   // elementi del cruscotto trovati una volta; i testi si toccano solo quando cambiano (10 volte
   // al secondo, riscrivere un testo uguale costa comunque un nuovo calcolo della pagina)
   const els = new Map();
@@ -244,20 +255,22 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   const txt = (id, v) => { const e = el(id); if (e && e._v !== v) { e._v = v; e.textContent = v; } };
   // registrazione diagnostica: copia dei dati grezzi (calibrazione letta adesso, prima che il
   // registratore la aggiorni)
-  const diagLog = diag ? await startDiag({ crash, resumed: !!resume, group: !!session, cal: loadCalibration() }).catch(() => null) : null;
+  const diagLog = diag ? await startDiag({ crash, resumed: !!resume, group: !!session, cal: loadCalibration(), gyro: loadGyroOrder() }).catch(() => null) : null;
   const rec = new Recorder({
     diag: diagLog,
     crashDetection: crash,
     onSample: (s, r) => {
       if (!last) last = s; else if (s.t !== last.t) { const dt = (s.t - last.t) / 1000; distM += dt < 5 ? ((s.s + last.s) / 2 / 3.6) * dt : dist(last.la, last.lo, s.la, s.lo); last = s; }
       // appena il telefono capisce il proprio verso, i massimi già raccolti vanno scambiati
-      if (!yawKnown && r.sYaw.known) { yawKnown = true; if (r.sYaw.value === -1) [maxL, maxR] = [maxR, maxL]; }
+      if (!yawKnown && r.sYaw.known) { yawKnown = true; if (r.sYaw.value === -1) [maxL, maxR] = [maxR, maxL]; recent.length = 0; }
+      // ordine degli assi del giroscopio corretto durante il giro: piega e G di prima erano sbagliate
+      if (r.gyroGen !== gyroGen) { gyroGen = r.gyroGen; maxL = maxR = gmax = 0; recent.length = 0; yawKnown = r.sYaw.known; }
       txt('spd', String(Math.round(s.s)));
       setLeanGauge(dash, s.l);
-      if (s.s > 15) { if (s.l < -maxL) maxL = -s.l; if (s.l > maxR) maxR = s.l; }
+      peaks(s, 1);
       txt('mxL', Math.round(maxL) + '°'); txt('mxR', Math.round(maxR) + '°');
       vmax = Math.max(vmax, s.s); txt('vmax', String(Math.round(vmax)));
-      gmax = Math.max(gmax, Math.abs(s.gx)); txt('gmax', fmt1(gmax));
+      txt('gmax', fmt1(gmax));
       txt('gnow', fmt1(Math.hypot(s.gx, s.gy)));
       const gx = Math.max(-1.5, Math.min(1.5, s.gx)), gy = Math.max(-1.5, Math.min(1.5, s.gy));
       el('gdot').style.transform = `translate(${(gx / 1.5 * 50).toFixed(1)}px, ${(-gy / 1.5 * 50).toFixed(1)}px)`;
@@ -293,9 +306,8 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     last = sm[sm.length - 1];
     yawKnown = rec.sYaw.known;
     for (const p of sm) {
-      const l = p.ys && p.ys !== rec.sYaw.value ? -p.l : p.l;
-      if (p.s > 15) { if (l < -maxL) maxL = -l; if (l > maxR) maxR = l; }
-      vmax = Math.max(vmax, p.s); gmax = Math.max(gmax, Math.abs(p.gx));
+      peaks(p, p.ys && p.ys !== rec.sYaw.value ? -1 : 1);
+      vmax = Math.max(vmax, p.s);
     }
   }
   if (diagLog) { diagLog.meta.rideT0 = rec.t0; diagLog.flush(); }

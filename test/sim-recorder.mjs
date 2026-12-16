@@ -3,7 +3,10 @@
 // sul manubrio a 1 m da terra con lo schermo verso il pilota, inclinato all'indietro. Si
 // generano le letture di GPS (1 Hz, con rumore) e sensori di movimento (60 Hz, con rumore,
 // deriva e vibrazioni), con la convenzione di Android o quella di iPhone, e si controlla che
-// cosa stima Recorder. L'accelerazione del telefono è quella vera del punto in cui sta (anche
+// cosa stima Recorder. Il giroscopio dà alpha, beta, gamma attorno a x, y, z come i telefoni
+// veri (o nell'ordine della specifica, per provare che l'ordine si riconosce dai dati). Con
+// steer il telefono è sullo sterzo e gira con il manubrio attorno all'asse di sterzo, inclinato
+// all'indietro di 24° (in curva l'angolo di sterzo della geometria, da fermi quello voluto). L'accelerazione del telefono è quella vera del punto in cui sta (anche
 // l'oscillazione quando la moto cambia piega). La piega della moto può differire da quella
 // "teorica" atan(v·ω/g): pilota che si sporge dentro (moto meno piegata) o fuori, gomme larghe.
 import { Recorder, calibrationFrom, CRASH } from '../js/recorder.js';
@@ -28,8 +31,10 @@ const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647
 for (let i = 0; i < 20; i++) rnd();  // i primi valori di questo generatore sono piccoli: si scartano
 const gauss = s => s * Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
 
-// Assi del telefono nel mondo (x est, y nord, z su) per rotta psi, piega phi, montaggio.
-function deviceAxes(psi, phi, mount) {
+// Assi del telefono nel mondo (x est, y nord, z su) per rotta psi, piega phi, montaggio e
+// angolo di sterzo delta (+ = ruota anteriore verso destra, solo col telefono sullo sterzo).
+const RAKE = 24 * RAD, WHEELBASE = 1.4;
+function deviceAxes(psi, phi, mount, delta = 0) {
   const f = [Math.sin(psi), Math.cos(psi), 0];          // avanti
   const rh = [Math.cos(psi), -Math.sin(psi), 0];        // destra orizzontale
   const z = [0, 0, 1];
@@ -46,12 +51,20 @@ function deviceAxes(psi, phi, mount) {
     const c = Math.cos(mount.roll), s = Math.sin(mount.roll);
     [x, y] = [add(sc(x, c), sc(y, s)), add(sc(x, -s), sc(y, c))];
   }
-  return { x, y, z: zd, f, rh };
+  // sterzo: tutto il gruppo manubrio gira attorno all'asse di sterzo (verso destra = orario visto dall'alto)
+  const sAx = add(sc(u, Math.cos(RAKE)), sc(f, -Math.sin(RAKE)));
+  if (delta) {
+    const c = Math.cos(-delta), s = Math.sin(-delta);
+    const rot = v => add(sc(v, c), sc(cross(sAx, v), s), sc(sAx, dot(sAx, v) * (1 - c)));
+    [x, y, zd] = [rot(x), rot(y), rot(zd)];
+  }
+  return { x, y, z: zd, f, rh, sAx };
 }
 
 const H = 1.0;   // altezza del telefono da terra (m)
 // side: telefono spostato di lato rispetto al centro della moto (m, + a destra)
-function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0, diag = false, noSpeed = false } = {}) {
+function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0, diag = false, noSpeed = false,
+  order = 'xyz', gyroOrder = null, steer = false } = {}) {
   const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0, P: [] };
   const crashes = [];
   const sgn = ios ? -1 : 1;
@@ -64,14 +77,14 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
     const lin = [dot(aKin, axes.x), dot(aKin, axes.y), dot(aKin, axes.z)].map(v => sgn * (v + gauss(0.8 * vib * noise)));
     const w = [dot(omega, axes.x), dot(omega, axes.y), dot(omega, axes.z)].map((v, i) => v / RAD + gauss((vib > 0.1 ? 0.8 : 0.1) * noise) + bias[i]);
     return { accelerationIncludingGravity: { x: acc[0], y: acc[1], z: acc[2] }, acceleration: { x: lin[0], y: lin[1], z: lin[2] },
-      rotationRate: { beta: w[0], gamma: w[1], alpha: w[2] } };
+      rotationRate: order === 'xyz' ? { alpha: w[0], beta: w[1], gamma: w[2] } : { beta: w[0], gamma: w[1], alpha: w[2] } };
   };
   // calibrazione: moto ferma (dritta, o inclinata di calLean se fatta male), motore acceso
   {
     const axes = deviceAxes(0, calLean * RAD, mount);
     let m = [0, 0, 0];
     for (let i = 0; i < 180; i++) { const r = reading([0, 0, 0], [0, 0, 0], axes, 1.5, 0.3).accelerationIncludingGravity; m = add(m, [r.x, r.y, r.z]); }
-    rec = new Recorder({ cal: cal ? calibrationFrom(sc(m, 1 / 180), null) : null, onCrash: e => crashes.push(T) });
+    rec = new Recorder({ cal: cal ? calibrationFrom(sc(m, 1 / 180), null) : null, onCrash: e => crashes.push(T), gyroOrder });
   }
   rec.running = true; rec.t0 = Date.now();
   // registrazione diagnostica come nell'app: copia di sensori, GPS e campioni del cruscotto
@@ -86,7 +99,8 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
   // hang: piega della moto = piega teorica × (1 + hang) (−0,2 pilota dentro, +0,12 gomme larghe)
   // tilt: moto ferma inclinata (gradi, + destra), per esempio un piede a terra
   // pause: app in secondo piano (la moto va avanti, il telefono non registra nulla)
-  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0, pause = false }) {
+  // bars: manubrio girato (gradi, + a destra), in aggiunta allo sterzo della curva (con steer)
+  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0, pause = false, bars = 0 }) {
     const dt = 1 / 60;
     const steps = Math.round(seconds * 60);
     for (let k = 0; k < steps; k++) {
@@ -110,7 +124,12 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
       const phiDot = (phi - st.lastPhi) / dt; st.lastPhi = phi;
       st.phi = phi;
       st.x += st.v * Math.sin(st.psi) * dt; st.y += st.v * Math.cos(st.psi) * dt; st.dist += st.v * dt;
-      let axes = deviceAxes(st.psi, phi, mount);
+      // sterzo: in curva quello della geometria (passo / raggio), da fermi quello voluto
+      const dTarget = steer ? (st.v > 0.5 ? Math.atan(WHEELBASE * st.psiDot / st.v) : 0) + bars * RAD : 0;
+      const dPrev = st.delta || 0;
+      st.delta = dPrev + (dTarget - dPrev) * (1 - Math.exp(-dt / 0.25));
+      const deltaDot = (st.delta - dPrev) / dt;
+      let axes = deviceAxes(st.psi, phi, mount, st.delta);
       if (phoneOff || st.phoneOff) { st.phoneOff = true; axes = { ...deviceAxes(st.psi, 0, { tilt: 80 * RAD }), f: axes.f, rh: axes.rh }; }
       // accelerazione vera del telefono: derivata seconda della sua posizione (contatto + H·su)
       const up = add(sc([0, 0, 1], Math.cos(phi)), sc(axes.rh, Math.sin(phi)));
@@ -119,7 +138,7 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
       st.P.push(P); if (st.P.length > 3) st.P.shift();
       const aKin = st.P.length === 3 ? st.P[2].map((x, i) => (x - 2 * st.P[1][i] + st.P[0][i]) / (dt * dt))
         : add(sc(axes.f, aLong), sc(axes.rh, st.v * st.psiDot));
-      const omega = add([0, 0, -st.psiDot], sc(axes.f, phiDot));
+      const omega = add([0, 0, -st.psiDot], sc(axes.f, phiDot), sc(axes.sAx, -deltaDot));
       const vib = lie ? 0.03 : st.phoneOff ? 0.2 : st.v > 0.5 ? 0.5 : 0.3;
       let r = reading(lie || st.phoneOff ? [0, 0, 0] : aKin, lie || st.phoneOff ? [0, 0, 0] : omega, axes, bump, vib);
       if (impact && k === 2) { const g = impact * G * sgn; r.accelerationIncludingGravity.x += g; st.impactT = T; }
@@ -131,7 +150,8 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
         rec.fix({ coords: { latitude: st.lat0 + n / 111320, longitude: st.lon0 + e / (111320 * Math.cos(st.lat0 * RAD)),
           accuracy: 5, speed: noSpeed ? null : ios && st.v < 0.5 ? -1 : Math.max(0, st.v + gauss(0.15 * noise)), heading: ios ? -1 : null, altitude: 120 } });
       }
-      if (k % 6 === 0) { rec.emit(); const s = rec.samples[rec.samples.length - 1]; if (s) log.push({ ...s, live: rec.lean, trueLean: phi / RAD * (lie ? 0 : 1), trueK: phiK / RAD, trueV: st.v, trueGx: st.v * st.psiDot / G, trueGy: aLong / G }); }
+      // live: la piega mostrata sul cruscotto (quella del campione appena emesso)
+      if (k % 6 === 0) { rec.emit(); const s = rec.samples[rec.samples.length - 1]; if (s) log.push({ ...s, live: s.l, trueLean: phi / RAD * (lie ? 0 : 1), trueK: phiK / RAD, trueV: st.v, trueGx: st.v * st.psiDot / G, trueGy: aLong / G }); }
     }
   }
   return { rec, drive, log, crashes, st };
@@ -145,7 +165,8 @@ const window_ = (log, from, to) => log.filter(p => p.t >= from * 1000 && p.t < t
 for (const ios of [false, true]) {
   const tag = ios ? 'iPhone' : 'Android';
   T = 0;
-  const { rec, drive, log, crashes, st } = makeRun({ ios, mount: { tilt: 25 * RAD, roll: 4 * RAD } });
+  // Android con l'ordine degli assi della specifica, già trovato in un giro precedente
+  const { rec, drive, log, crashes, st } = makeRun({ ios, mount: { tilt: 25 * RAD, roll: 4 * RAD }, ...(ios ? {} : { order: 'zxy', gyroOrder: { order: 'zxy' } }) });
   // giro: si parte da fermi, curve a destra e sinistra (raggio 80 m a 60 km/h ≈ 19,5°), frenata
   drive(4, { v: 0 });                         // in sella, registrazione avviata (i tempi sotto contano da dopo)
   drive(10, { v: 60 / 3.6 });                 // 0-10 s
@@ -165,6 +186,10 @@ for (const ios of [false, true]) {
   const lean = w => mean(fin(w).map(p => p.l));
   check(`${tag}: verso imbardata appreso`, rec.sYaw.known, `segno ${rec.sYaw.value}`);
   check(`${tag}: verso accelerazione appreso`, rec.sLong.known, `segno ${rec.sLong.value}`);
+  check(`${tag}: verso rollio appreso`, rec.sRoll.known, `segno ${rec.sRoll.value}`);
+  check(`${tag}: ordine degli assi del giroscopio confermato`, rec.gyro.order === (ios ? 'xyz' : 'zxy') && !rec.gyroGen, `${rec.gyro.order}${rec.gyro.decided ? ', verificato in curva' : ''}`);
+  // telefono fissato alla moto (non sullo sterzo): niente correzione dello sterzo
+  check(`${tag}: telefono non sullo sterzo`, !rec.steerOn);
   check(`${tag}: piega curva destra 60 km/h`, Math.abs(lean([14, 21]) - exp1) < 2, `${lean([14, 21]).toFixed(1)}° (attesa ${exp1.toFixed(1)}°)`);
   check(`${tag}: piega curva sinistra 60 km/h`, Math.abs(lean([30, 37]) + exp1) < 2, `${lean([30, 37]).toFixed(1)}° (attesa ${(-exp1).toFixed(1)}°)`);
   check(`${tag}: piega curva destra 90 km/h`, Math.abs(lean([46, 51]) - exp2) < 2, `${lean([46, 51]).toFixed(1)}° (attesa ${exp2.toFixed(1)}°)`);
@@ -191,7 +216,7 @@ for (const ios of [false, true]) {
 // Si confronta la piega stimata (a fine giro e dal vivo) con quella vera della moto, che con il
 // pilota che si sporge o con gomme larghe è diversa da quella "teorica" atan(v·ω/g).
 const rms = a => Math.sqrt(mean(a.map(x => x * x)));
-function leanRun(name, opts, steps, windows, tol = 2) {
+function leanRun(name, opts, steps, windows, tol = 2, hidden = false) {
   for (const ios of [false, true]) {
     T = 0;
     const run = makeRun({ ios, mount: { tilt: 25 * RAD, roll: 4 * RAD }, ...opts });
@@ -202,7 +227,8 @@ function leanRun(name, opts, steps, windows, tol = 2) {
       const lg = run.log.filter(p => p.t >= (from + 4) * 1000 && p.t < (to + 4) * 1000);
       const idx = new Map(fin.map(p => [p.t, p]));
       const est = lg.map(p => useLive ? p.live : idx.get(p.t)?.l ?? NaN);
-      const err = lg.map((p, i) => est[i] - p.trueLean), m = mean(est), tr = mean(lg.map(p => p.trueLean)), th = mean(lg.map(p => p.trueK));
+      // hidden: la piega attesa è zero (moto ferma)
+      const err = lg.map((p, i) => est[i] - (hidden ? 0 : p.trueLean)), m = mean(est), tr = hidden ? 0 : mean(lg.map(p => p.trueLean)), th = mean(lg.map(p => p.trueK));
       check(`${ios ? 'iPhone' : 'Android'}: ${name}: ${label}`, Math.abs(m - tr) < tol && rms(err) < tol * 1.5,
         `${m.toFixed(1)}° (vera ${tr.toFixed(1)}°, teorica ${th.toFixed(1)}°, scarto medio ${rms(err).toFixed(1)}°)`);
     }
@@ -219,8 +245,9 @@ leanRun('esse veloci', {}, [...warm, ...Array.from({ length: 8 }, (_, i) => [2.5
   [['tutto il tratto, fine giro', 34, 53], ['tutto il tratto, dal vivo', 34, 53, true]], 3);
 leanRun('calibrazione fatta sul cavalletto (10° storta)', { calLean: -10 }, [...warm, [40, { v: 80 / 3.6 }], [12, { v: 60 / 3.6, R: 80 }], [3, { v: 60 / 3.6 }], [12, { v: 60 / 3.6, R: -80 }]],
   [['rettilineo, fine giro', 3, 9], ['curva destra, fine giro', 78, 84], ['curva sinistra, fine giro', 93, 99], ['curva sinistra, dal vivo', 93, 99, true]]);
-leanRun('moto ferma inclinata (piede a terra)', {}, [...warm, [6, { v: 0, accel: 4 }], [8, { v: 0, tilt: -15 }]],
-  [['inclinata a sinistra, dal vivo', 40, 45, true]]);
+// da fermi la piega non si mostra (col telefono sul manubrio sarebbe lo sterzo girato)
+leanRun('moto ferma inclinata (piede a terra): piega non mostrata', {}, [...warm, [6, { v: 0, accel: 4 }], [8, { v: 0, tilt: -15 }]],
+  [['dal vivo', 40, 45, true], ['fine giro', 40, 45]], 0.5, true);
 leanRun('strada sconnessa in curva', {}, [...warm, [14, { v: 60 / 3.6, R: 80, bump: 6, hang: -0.15 }]],
   [['fine giro', 37, 46]], 3);
 // supporto di lato (30 cm a destra) con il telefono girato di 20° verso il pilota: l'avanti del
@@ -232,6 +259,40 @@ const brakeWin = [['staccata in curva a destra, fine giro', 88, 94], ['staccata 
   ['staccata in curva a destra, dal vivo', 88, 94, true], ['staccata in curva a sinistra, dal vivo', 103, 109, true]];
 leanRun('telefono al centro, staccate in curva', {}, brakes, brakeWin, 2.5);
 leanRun('telefono di lato e girato di 20°, staccate in curva', { side: 0.3, mount: { tilt: 25 * RAD, roll: 4 * RAD, yaw: 20 * RAD } }, brakes, brakeWin, 2.5);
+
+// ---------------------------------------------------------------- telefono sullo sterzo, quasi piano
+// Come un supporto centrale sul manubrio (Quad Lock): il telefono gira con lo sterzo attorno
+// all'asse di sterzo inclinato all'indietro, ed è quasi sdraiato (29° dal piano). Da fermi si
+// gira il manubrio a destra e a sinistra: non deve sembrare piega. L'ordine degli assi del
+// giroscopio non è noto all'inizio: va riconosciuto dai dati (qui proprio girando il manubrio).
+for (const [label, order, prior] of [['ordine x, y, z', 'xyz', null], ['ordine della specifica', 'zxy', null], ['ordine salvato sbagliato', 'zxy', { order: 'xyz' }]]) {
+  T = 0;
+  const run = makeRun({ ios: true, mount: { tilt: 61 * RAD, roll: 0 }, steer: true, order, gyroOrder: prior });
+  const { rec, drive, log } = run;
+  drive(4, { v: 0 });
+  drive(3, { v: 0, bars: 30 }); drive(3, { v: 0, bars: -30 }); drive(3, { v: 0, bars: 25 }); drive(3, { v: 0 });      // 4-16 s
+  const standstill = log.filter(p => p.t >= 4000 && p.t < 16000);
+  const decidedAt = rec.gyro.decided ? 'da fermi' : 'non ancora';
+  for (const [sec, o] of warm) drive(sec, o);                                                                     // 16-49
+  drive(10, { v: 70 / 3.6, R: 90 }); drive(3, { v: 70 / 3.6 }); drive(10, { v: 70 / 3.6, R: -90 });              // 49-72
+  drive(4, { v: 20 / 3.6 }); drive(8, { v: 20 / 3.6, R: 12 }); drive(3, { v: 20 / 3.6 });                         // 72-87 tornante lento
+  drive(5, { v: 0, accel: 4 }); drive(3, { v: 0, bars: -30 }); drive(3, { v: 0, bars: 30 });                       // 87-98 fermi, manubrio
+  const stopAgain = log.filter(p => p.t >= 92000 && p.t < 98000);
+  const fin = rec.finalize();
+  const idx = new Map(fin.map(p => [p.t, p]));
+  const win = (a, b) => log.filter(p => p.t >= a * 1000 && p.t < b * 1000);
+  const tag = `sterzo, telefono quasi piano, ${label}`;
+  const maxAbs = a => Math.max(...a.map(p => Math.abs(p.live)));
+  check(`${tag}: manubrio girato da fermi, niente piega`, maxAbs(standstill) < 0.5 && maxAbs(stopAgain) < 0.5 && Math.max(...stopAgain.map(p => Math.abs(idx.get(p.t)?.l ?? 0))) < 0.5,
+    `massimo ${maxAbs(standstill).toFixed(1)}° alla partenza, ${maxAbs(stopAgain).toFixed(1)}° alla fine`);
+  check(`${tag}: ordine degli assi riconosciuto`, rec.gyro.decided && rec.gyro.order === order, `${rec.gyro.order}, ${decidedAt}${rec.gyroGen ? ', corretto durante il giro' : ''}`);
+  check(`${tag}: versi appresi`, rec.sYaw.known && rec.sRoll.known && rec.sLong.known);
+  for (const [l, a, b, tol] of [['curva destra 70 km/h', 53, 59, 2], ['curva sinistra 70 km/h', 66, 72, 2], ['tornante a 20 km/h', 78, 84, 3.5]]) {
+    const w = win(a, b), tr = mean(w.map(p => p.trueLean));
+    const f = mean(w.map(p => idx.get(p.t)?.l ?? NaN)), lv = mean(w.map(p => p.live));
+    check(`${tag}: ${l}`, Math.abs(f - tr) < tol && Math.abs(lv - tr) < tol, `fine giro ${f.toFixed(1)}°, dal vivo ${lv.toFixed(1)}° (vera ${tr.toFixed(1)}°)`);
+  }
+}
 
 // ---------------------------------------------------------------- registrazione diagnostica
 // Il giro registrato con i dati grezzi, salvato come file e ripassato nel registratore, deve dare

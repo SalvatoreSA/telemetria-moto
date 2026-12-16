@@ -7,7 +7,7 @@ import { idb } from '../idb.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { crashAlarm } from './record.js';
-import { loadCalibration, saveCalibration } from '../recorder.js';
+import { loadCalibration, saveCalibration, signsUsable, resetGyroOrder } from '../recorder.js';
 import { makeMap, dotIcon, BASEMAP } from '../map.js';
 
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -164,7 +164,7 @@ export async function viewSettings(app) {
     </div>
     <h3>Sensori</h3>
     <div class="card stack">
-      <p style="margin:0" class="small">${cal ? `Calibrato il ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. ${cal.signs && (cal.signs.yaw || cal.signs.roll) ? 'L\'orientamento dei sensori è già stato appreso.' : 'L\'orientamento dei sensori si impara da solo nei primi minuti di guida.'}` : 'Non ancora calibrato: lo fai prima di partire.'}</p>
+      <p style="margin:0" class="small">${cal ? `Calibrato il ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. ${signsUsable(cal) ? 'L\'orientamento dei sensori è già stato appreso.' : 'L\'orientamento dei sensori si impara da solo nei primi minuti di guida.'}` : 'Non ancora calibrato: lo fai prima di partire.'}</p>
       ${cal ? '<button class="btn" id="resetSigns">Azzera l\'orientamento appreso</button><p class="small muted" style="margin:0">Fallo se cambi telefono o supporto e destra/sinistra risultano invertite.</p>' : ''}
       <button class="btn" id="testAlarm">Prova l'allarme caduta</button>
     </div>
@@ -197,7 +197,7 @@ export async function viewSettings(app) {
     refresh();
   };
   const rs = $('#resetSigns');
-  if (rs) rs.onclick = () => { const c = loadCalibration(); c.signs = null; saveCalibration(c); toast('Orientamento azzerato'); refresh(); };
+  if (rs) rs.onclick = () => { const c = loadCalibration(); c.signs = null; c.steer = null; saveCalibration(c); resetGyroOrder(); toast('Orientamento azzerato'); refresh(); };
   $('#testAlarm').onclick = () => crashAlarm({ test: true });
   $$('[data-diag]').forEach(row => {
     const id = row.dataset.diag, d = diags.find(x => x.id === id);
