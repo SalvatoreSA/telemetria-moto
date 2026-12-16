@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, staleText, STALE_S, I } from '../ui.js';
 import { nav, topbar } from '../app.js';
-import { Recorder, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel } from '../recorder.js';
+import { Recorder, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
 import { leanGaugeSVG, setLeanGauge } from '../charts.js';
 import { idb } from '../idb.js';
 import { cumulative, dist, bearing } from '../track.js';
@@ -36,6 +36,11 @@ export async function viewRecord(app, { params: [sid] }) {
       <p class="small muted" id="calInfo" style="margin:0">${cal ? `Ultima calibrazione: ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. Rifalla se hai spostato il supporto.` : 'Non ancora calibrato.'}</p>
       <p class="small" id="vibInfo" style="margin:0" ${cal && cal.vib != null ? '' : 'hidden'}>${cal && cal.vib != null ? vibText(cal.vib) : ''}</p>
       <div class="progress" id="calBar" hidden><i></i></div>
+      <div class="probe stack" id="probe" hidden>
+        <p style="margin:0" id="probeText"></p>
+        <div class="progress" id="probeBar"><i></i></div>
+        <div class="row" style="gap:8px"><button class="btn" id="probeRetry" hidden>Riprova</button><button class="btn" id="probeSkip">Salta</button></div>
+      </div>
       <button class="btn" id="calBtn">${cal ? 'Ricalibra' : 'Calibra ora'}</button>
       <label class="check"><input type="checkbox" id="diag" ${p.diag ? 'checked' : ''}><span><b>Registrazione diagnostica</b><span class="small muted">Salva anche i dati grezzi di sensori e GPS (circa 6 MB all'ora, sul telefono). Dopo il giro li invii da Impostazioni → Dati diagnostici: servono a migliorare piega e rilevamento caduta sui giri veri.</span></span></label>
     </div>
@@ -55,6 +60,7 @@ export async function viewRecord(app, { params: [sid] }) {
   </div>${nav('home')}`;
 
   const calBtn = $('#calBtn'), bar = $('#calBar');
+  let stopProbe = null;   // "Via" durante i passi dopo la calibrazione: si saltano
   calBtn.onclick = async () => {
     const perm = await requestMotion();
     if (perm !== 'granted') { toast(perm === 'unsupported' ? 'Questo dispositivo non ha sensori di movimento.' : 'Permesso per i sensori di movimento negato.'); return; }
@@ -63,15 +69,51 @@ export async function viewRecord(app, { params: [sid] }) {
       const c = await calibrate(3000, f => { bar.firstElementChild.style.width = (f * 100) + '%'; });
       $('#calInfo').textContent = 'Calibrato adesso. Da fermo l\'indicatore di piega mostra l\'inclinazione vera della moto.';
       const vi = $('#vibInfo'); vi.hidden = c.vib == null; vi.innerHTML = c.vib != null ? vibText(c.vib) : '';
-      toast('Calibrazione fatta');
-      calBtn.textContent = 'Ricalibra';
+      calBtn.textContent = 'Ricalibra'; bar.hidden = true;
+      await probeSteps(c);
     } catch (e) { toast(e.message); calBtn.textContent = 'Riprova la calibrazione'; }
     calBtn.disabled = false; bar.hidden = true;
   };
+  // Due passi facoltativi dopo la calibrazione: così destra e sinistra sono giuste dal primo metro,
+  // invece di impararle nelle prime curve. Si possono saltare.
+  async function probeSteps(c) {
+    const box = $('#probe'), text = $('#probeText'), pbar = $('#probeBar').firstElementChild, retry = $('#probeRetry'), skip = $('#probeSkip');
+    const probe = new MountProbe(c);
+    let skipped = false;
+    skip.onclick = () => { skipped = true; probe.skip?.(); retry.onclick?.(); };
+    stopProbe = skip.onclick;
+    const prog = f => { pbar.style.width = (f * 100) + '%'; };
+    // un passo, ripetibile: ok(res) dice se è andato, why(res) cosa dire se no
+    const step = async (kind, say, ok, why, ms) => {
+      for (;;) {
+        retry.hidden = true; text.innerHTML = say; prog(0);
+        const res = await probeStep(probe, kind, ms, prog);
+        if (skipped || !res) return null;
+        if (ok(res)) return res;
+        text.innerHTML = why(res); retry.hidden = false;
+        await new Promise(r => { retry.onclick = () => { retry.onclick = null; r(); }; });
+        if (skipped) return null;
+      }
+    };
+    box.hidden = false;
+    let msg = 'Calibrazione fatta';
+    try {
+      const t = await step('tilt', '<b>Inclina la moto verso destra</b> di qualche grado (basta spostare il peso sul piede destro), <b>tienila un attimo</b>, poi torna dritto.',
+        r => r.ok, r => r.why === 'left' ? 'Sembra inclinata verso <b>sinistra</b>. Riprova verso destra.'
+          : r.why === 'none' ? 'Non ho sentito l\'inclinazione. Inclinala un po\' di più e tienila ferma un attimo.' : 'Misura poco chiara (forse si è mossa troppo). Riprova con calma.', 12000);
+      if (!t) return;
+      await step('bars', '<b>Gira il manubrio tutto a destra, poi tutto a sinistra, poi dritto.</b> Se il telefono non è sul manubrio non cambia niente: va bene lo stesso.',
+        () => true, () => '', 12000);
+      // anche se il manubrio è stato saltato, l'inclinazione basta per il verso della piega
+      const sg = applyProbe(c, probe);
+      if (sg) msg = sg.yaw ? 'Fatto: destra e sinistra già riconosciute' : 'Fatto: piega già orientata, il resto si impara nei primi metri';
+    } finally { box.hidden = true; stopProbe = null; toast(msg); }
+  }
   app.querySelectorAll('[data-friend]').forEach(c => c.onchange = () => {
     c.checked ? notifyIds.add(c.dataset.friend) : notifyIds.delete(c.dataset.friend);
   });
   $('#startBtn').onclick = async () => {
+    stopProbe?.();
     const shareLive = !session && $('#shareLive')?.checked;
     const crash = $('#crash').checked, diag = $('#diag').checked;
     // in un'uscita le scelte per i giri in solitaria non sono sullo schermo: restano com'erano

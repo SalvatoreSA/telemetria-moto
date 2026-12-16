@@ -26,6 +26,13 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   sterzo (lo si capisce da fermi: ruota attorno a un asse inclinato come quello di sterzo), nei
   tornanti lenti si toglie l'inclinazione dovuta allo sterzo girato (passo e inclinazione dell'asse
   tipici). I massimi del cruscotto seguono le stesse regole del riepilogo di fine giro.
+  Dopo la calibrazione l'app propone due passi facoltativi, a moto ferma: **"inclina la moto verso
+  destra"** (la gravità vista dal telefono si sposta di lato, il giroscopio vede il rollio: verso del
+  rollio e ordine degli assi) e **"gira il manubrio a destra e a sinistra"** (telefono sullo sterzo o
+  no, verso dell'imbardata). Con lo schermo rivolto al pilota si sa anche se l'accelerometro dà la
+  gravità verso l'alto o verso il basso; se gli indizi concordano, imbardata e accelera/frena sono
+  fissati subito. Così la piega è giusta dalla prima curva; in marcia i versi restano verificabili
+  e le curve vere possono sempre correggerli.
 - **Cruscotto**: velocità, piega con massimi destro/sinistro, cerchio G, distanza. Schermo sempre acceso
   (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
   e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; aperta

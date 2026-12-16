@@ -89,7 +89,7 @@ export function calibrationFrom(mean, previous) {
 export function calibrate(ms = 3000, onProgress) {
   return new Promise((resolve, reject) => {
     const sums = [[0, 0, 0], [0, 0, 0]], cnt = [0, 0];
-    let sq = 0, n = 0, prev = null;
+    let sq = 0, n = 0, prev = null, gs = [0, 0, 0], gn = 0;
     const start = performance.now();
     let done = false;
     const finish = (err, cal) => {
@@ -102,6 +102,9 @@ export function calibrate(ms = 3000, onProgress) {
       if (!a || a.x == null) return;
       const p = (performance.now() - start) / ms, k = p < 0.5 ? 0 : 1;
       sums[k] = add(sums[k], [a.x, a.y, a.z]); cnt[k]++;
+      // deriva del giroscopio a moto ferma (serve ai passi "inclina" e "gira il manubrio")
+      const r = e.rotationRate;
+      if (r && r.alpha != null) { gs = add(gs, [r.alpha, r.beta, r.gamma]); gn++; }
       // vibrazioni del supporto: differenza tra letture successive (la gravità si annulla)
       if (prev) { sq += norm(sub([a.x, a.y, a.z], prev)) ** 2 / 2; n++; }
       prev = [a.x, a.y, a.z];
@@ -116,6 +119,7 @@ export function calibrate(ms = 3000, onProgress) {
       if (drift > 3) return finish(new Error('La moto si è mossa durante la calibrazione: tienila ferma e riprova.'));
       const cal = calibrationFrom(mean, loadCalibration());
       cal.vib = n ? Math.round(Math.sqrt(sq / n) * 100) / 100 : null;
+      cal.gyro0 = gn ? scale(gs, 1 / gn) : null;
       saveCalibration(cal);
       finish(null, cal);
     };
@@ -168,6 +172,145 @@ export function resetGyroOrder() { try { localStorage.removeItem(ORDER_KEY); } c
 export function signsUsable(cal) {
   const s = cal?.signs;
   return !!s && (s.order || 'zxy') === (loadGyroOrder()?.order || 'xyz') && !!(s.yaw || s.roll);
+}
+
+// ---------------------------------------------------------------- dopo la calibrazione
+// Due passi facoltativi a moto ferma, per avere destra/sinistra giuste dal primo metro invece di
+// impararle in marcia (servono curve vere, qualche minuto):
+// 1. "inclina la moto verso destra e torna dritto": la gravità vista dal telefono si sposta verso
+//    l'asse laterale (verso destra comunque l'accelerometro sia orientato), il giroscopio vede il
+//    rollio. Si sa così il verso del rollio e l'ordine degli assi del giroscopio (la gravità deve
+//    ruotare come dice il giroscopio).
+// 2. "gira il manubrio a destra, poi a sinistra": col telefono sullo sterzo si vede una rotazione
+//    attorno all'asse di sterzo, quasi verticale e inclinato all'indietro. Da lì il verso
+//    dell'imbardata (girare a destra) e il fatto che il telefono è sullo sterzo.
+// Manca ancora un'informazione: se l'accelerometro dà la gravità verso l'alto o verso il basso
+// (Android e iPhone sono opposti). La danno, ciascuno da solo: lo schermo rivolto al pilota (il suo
+// asse ha una parte verso l'alto), il verso in cui l'asse di sterzo è inclinato, il primo giro del
+// manubrio (a destra). Se concordano si fissano imbardata e accelera/frena; se no restano da
+// imparare in marcia. In ogni caso i versi sono solo il punto di partenza: le curve vere possono
+// sempre smentirli (vedi SignLearner).
+export class MountProbe {
+  constructor(cal, order) {
+    this.cal = cal; this.order = order || loadGyroOrder()?.order || 'xyz';
+    this.fwd = cal.fwdAdj || cal.fwd; this.lat = unit(cross(cal.up, this.fwd));
+    this.bias = cal.gyro0 || [0, 0, 0];
+    this.tilt = null; this.bars = null;
+    this.reset();
+  }
+  reset() {
+    this.aF = null; this.g0 = null; this.t = 0; this.fin = false;
+    this.th = { xyz: [0, 0, 0], zxy: [0, 0, 0] }; this.peak = 0; this.pk = null; this.stillT = 0;
+    this.Y = 0; this.yMax = 0; this.yMin = 0; this.first = 0; this.win = null; this.ax = { u: 0, f: 0, n: 0, deg: 0 };
+  }
+  // una lettura dei sensori (a, rr come in devicemotion; dt in s)
+  feed(kind, a, rr, dt) {
+    this.t += dt;
+    // filtro lento: il motore vibra, e il telefono (in alto) sente uno strattone quando la moto
+    // comincia a inclinarsi; il gesto dura comunque più di un secondo
+    this.aF = this.aF ? add(this.aF, scale(sub(a, this.aF), lp(dt, 0.25))) : a;
+    if (!this.g0) { if (this.t >= 0.4) this.g0 = unit(this.aF); return; }
+    if (!rr || rr.alpha == null) return;
+    const raw = { alpha: rr.alpha - this.bias[0], beta: rr.beta - this.bias[1], gamma: rr.gamma - this.bias[2] };
+    for (const k of ['xyz', 'zxy']) this.th[k] = add(this.th[k], scale(ORDERS[k](raw), RAD * dt));
+    // si guarda la gravità solo a moto quasi immobile: mentre si inclina, il telefono (in alto)
+    // accelera di lato e sembrerebbe inclinato dall'altra parte
+    // (ferma da mezzo secondo, così anche il filtro della gravità si è assestato)
+    this.stillT = Math.hypot(raw.alpha, raw.beta, raw.gamma) < 5 ? this.stillT + dt : 0;
+    const still = this.stillT >= 0.5;
+    if (kind === 'tilt') {
+      const n = unit(this.aF);
+      const side = (Math.asin(clamp(dot(n, this.lat), -1, 1)) - Math.asin(clamp(dot(this.g0, this.lat), -1, 1))) / RAD;  // + = destra
+      if (!still) return;
+      if (Math.abs(side) > Math.abs(this.peak)) { this.peak = side; this.pk = { g: n, th: { xyz: [...this.th.xyz], zxy: [...this.th.zxy] } }; }
+      if (Math.abs(this.peak) >= 3 && Math.abs(side) < 0.4 * Math.abs(this.peak)) this.fin = true;
+    } else {
+      const w = scale(ORDERS[this.order](raw), RAD), up = this.cal.up;
+      this.Y += dot(w, up) * dt / RAD;
+      if (!this.first && Math.abs(this.Y) > 8) this.first = Math.sign(this.Y);
+      this.yMax = Math.max(this.yMax, this.Y); this.yMin = Math.min(this.yMin, this.Y);
+      // asse delle rotazioni, a finestre di 0,25 s (come in Recorder.steerCheck)
+      const W = this.win || (this.win = { t: 0, u: 0, f: 0, l: 0 });
+      W.t += dt; W.u += dot(w, up) * dt; W.f += dot(w, this.fwd) * dt; W.l += dot(w, this.lat) * dt;
+      if (W.t >= 0.25) {
+        this.win = null;
+        const m = Math.hypot(W.u, W.f, W.l), sg = Math.sign(W.u) || 1;
+        if (m > 2 * RAD && sg * W.u / m > 0.7 && Math.abs(W.l / m) < 0.4) { this.ax.u += sg * W.u; this.ax.f += sg * W.f; this.ax.n++; this.ax.deg += m / RAD; }
+      }
+      if (this.yMax > 8 && this.yMin < -8 && Math.abs(this.Y) < 5) this.fin = true;
+    }
+  }
+  // esito di "inclina a destra"
+  tiltResult() {
+    if (!this.pk || Math.abs(this.peak) < 3) return { ok: false, why: 'none' };
+    if (this.peak < 0) return { ok: false, why: 'left' };
+    const { g, th } = this.pk, d = sub(g, this.g0), gm = unit(add(g, this.g0));
+    const res = k => norm(add(d, cross(th[k], gm))) ** 2;
+    const rx = res('xyz'), rz = res('zxy');
+    let order = this.order, sure = false;
+    if (Math.min(rx, rz) < 0.5 * Math.max(rx, rz) && Math.min(rx, rz) < 0.5 * norm(d) ** 2) { order = rx < rz ? 'xyz' : 'zxy'; sure = true; }
+    const roll = dot(th[order], this.fwd) / RAD;
+    if (Math.abs(roll) < 0.5 * this.peak || Math.abs(roll) > 2 * this.peak) return { ok: false, why: 'unclear' };
+    this.order = order;
+    return (this.tilt = { ok: true, order, sure, roll: Math.sign(roll), deg: Math.round(this.peak * 10) / 10 });
+  }
+  // esito di "gira il manubrio"
+  barsResult() {
+    const A = this.ax, tilt = A.n >= 2 ? Math.atan2(A.f, A.u) / RAD : 0;
+    const moved = !!this.first && A.deg > 10;
+    return (this.bars = { moved, first: this.first, steer: moved && Math.abs(tilt) > 8, axis: Math.round(tilt * 10) / 10 });
+  }
+  // versi per la calibrazione (0 = da imparare in marcia)
+  signs() {
+    const t = this.tilt, b = this.bars, up = this.cal.up;
+    if (!t || !t.ok) return null;
+    const rs = t.roll;
+    // s: +1 se l'accelerometro dà la gravità verso l'alto. Candidati indipendenti:
+    const cand = [];
+    if (Math.abs(up[2]) >= 0.3) cand.push(Math.sign(up[2]));            // schermo verso il pilota
+    else if (Math.abs(up[1]) >= 0.8) cand.push(Math.sign(up[1]));       // telefono dritto, lato alto in su
+    if (b && b.steer) cand.push(-Math.sign(b.axis));                    // asse di sterzo inclinato all'indietro
+    if (b && b.moved) cand.push(-b.first * rs);                         // primo giro di manubrio: a destra
+    const s = cand.length && cand.every(x => x === cand[0]) ? cand[0] : 0;
+    return { yaw: s ? -rs * s : 0, roll: rs, long: s, order: t.order, from: 'cal' };
+  }
+}
+
+// Ascolta i sensori per un passo ('tilt' o 'bars') finché il gesto è finito o scade il tempo.
+// probe.skip() lo interrompe (risultato null).
+export function probeStep(probe, kind, ms = 10000, onProgress) {
+  probe.reset();
+  return new Promise(resolve => {
+    const start = performance.now();
+    let last = start, done = false, skipped = false;
+    const end = () => {
+      if (done) return; done = true; probe.skip = null;
+      window.removeEventListener('devicemotion', h); clearTimeout(to);
+      resolve(skipped ? null : kind === 'tilt' ? probe.tiltResult() : probe.barsResult());
+    };
+    probe.skip = () => { skipped = true; end(); };
+    const h = e => {
+      const a = e.accelerationIncludingGravity;
+      if (!a || a.x == null) return;
+      const now = performance.now(), dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000)); last = now;
+      probe.feed(kind, [a.x, a.y, a.z], e.rotationRate, dt);
+      onProgress && onProgress(Math.min(1, (now - start) / ms));
+      if (probe.fin) setTimeout(end, 300);
+    };
+    window.addEventListener('devicemotion', h);
+    const to = setTimeout(end, ms);
+  });
+}
+
+// Salva quel che i passi hanno trovato: versi, ordine degli assi, telefono sullo sterzo.
+export function applyProbe(cal, probe) {
+  const sg = probe.signs();
+  if (!sg) return null;
+  cal.signs = sg;
+  if (probe.bars) cal.steer = probe.bars.steer;
+  if (probe.tilt.sure) saveGyroOrder({ order: probe.tilt.order, at: Date.now(), from: 'cal' });
+  saveCalibration(cal);
+  return sg;
 }
 
 class GyroOrder {

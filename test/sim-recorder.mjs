@@ -9,7 +9,7 @@
 // all'indietro di 24° (in curva l'angolo di sterzo della geometria, da fermi quello voluto). L'accelerazione del telefono è quella vera del punto in cui sta (anche
 // l'oscillazione quando la moto cambia piega). La piega della moto può differire da quella
 // "teorica" atan(v·ω/g): pilota che si sporge dentro (moto meno piegata) o fuori, gomme larghe.
-import { Recorder, calibrationFrom, CRASH } from '../js/recorder.js';
+import { Recorder, calibrationFrom, CRASH, MountProbe } from '../js/recorder.js';
 import { stats } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
 import { replay } from './replay.mjs';
@@ -64,7 +64,7 @@ function deviceAxes(psi, phi, mount, delta = 0) {
 const H = 1.0;   // altezza del telefono da terra (m)
 // side: telefono spostato di lato rispetto al centro della moto (m, + a destra)
 function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0, diag = false, noSpeed = false,
-  order = 'xyz', gyroOrder = null, steer = false } = {}) {
+  order = 'xyz', gyroOrder = null, steer = false, probe = null } = {}) {
   const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0, P: [] };
   const crashes = [];
   const sgn = ios ? -1 : 1;
@@ -82,9 +82,14 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
   // calibrazione: moto ferma (dritta, o inclinata di calLean se fatta male), motore acceso
   {
     const axes = deviceAxes(0, calLean * RAD, mount);
-    let m = [0, 0, 0];
-    for (let i = 0; i < 180; i++) { const r = reading([0, 0, 0], [0, 0, 0], axes, 1.5, 0.3).accelerationIncludingGravity; m = add(m, [r.x, r.y, r.z]); }
-    rec = new Recorder({ cal: cal ? calibrationFrom(sc(m, 1 / 180), null) : null, onCrash: e => crashes.push(T), gyroOrder });
+    let m = [0, 0, 0], g = [0, 0, 0];
+    for (let i = 0; i < 180; i++) {
+      const rr = reading([0, 0, 0], [0, 0, 0], axes, 1.5, 0.3), r = rr.accelerationIncludingGravity, w = rr.rotationRate;
+      m = add(m, [r.x, r.y, r.z]); g = add(g, [w.alpha, w.beta, w.gamma]);
+    }
+    const c = cal ? calibrationFrom(sc(m, 1 / 180), null) : null;
+    if (c) c.gyro0 = sc(g, 1 / 180);
+    rec = new Recorder({ cal: c, onCrash: e => crashes.push(T), gyroOrder });
   }
   rec.running = true; rec.t0 = Date.now();
   // registrazione diagnostica come nell'app: copia di sensori, GPS e campioni del cruscotto
@@ -143,6 +148,7 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
       let r = reading(lie || st.phoneOff ? [0, 0, 0] : aKin, lie || st.phoneOff ? [0, 0, 0] : omega, axes, bump, vib);
       if (impact && k === 2) { const g = impact * G * sgn; r.accelerationIncludingGravity.x += g; st.impactT = T; }
       if (pause) continue;
+      if (st.tap) { st.tap(r, dt); continue; }
       if (sensors) rec.motion(r);
       // GPS a 1 Hz con rumore
       if (k % 60 === 0) {
@@ -154,7 +160,28 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
       if (k % 6 === 0) { rec.emit(); const s = rec.samples[rec.samples.length - 1]; if (s) log.push({ ...s, live: s.l, trueLean: phi / RAD * (lie ? 0 : 1), trueK: phiK / RAD, trueV: st.v, trueGx: st.v * st.psiDot / G, trueGy: aLong / G }); }
     }
   }
-  return { rec, drive, log, crashes, st };
+  // passi facoltativi dopo la calibrazione: "inclina a destra" e "gira il manubrio" (vedi MountProbe)
+  // probe = { tilt: gradi (+ destra), bars: gradi o 0 }; poi si riparte con quel che hanno trovato
+  let found = null;
+  if (probe) {
+    const P = new MountProbe(rec.cal, gyroOrder?.order);
+    const step = (kind, seq) => {
+      P.reset();
+      st.tap = (r, dt) => { const a = r.accelerationIncludingGravity; if (!P.fin) P.feed(kind, [a.x, a.y, a.z], r.rotationRate, dt); };
+      for (const [sec, o] of seq) drive(sec, { v: 0, ...o });
+      st.tap = null;
+      return kind === 'tilt' ? P.tiltResult() : P.barsResult();
+    };
+    const t = step('tilt', [[0.5, {}], [1.5, { tilt: probe.tilt }], [2, {}]]);
+    if (t.ok) step('bars', probe.bars ? [[0.5, {}], [2, { bars: probe.bars }], [2.5, { bars: -probe.bars }], [2, {}]] : [[0.5, {}], [3, {}]]);
+    found = { tilt: t, bars: P.bars, signs: P.signs() };
+    if (found.signs) {
+      const c = { ...rec.cal, signs: found.signs, steer: P.bars.steer };
+      rec = new Recorder({ cal: c, onCrash: e => crashes.push(T), gyroOrder: t.sure ? { order: t.order } : gyroOrder });
+      rec.running = true; rec.t0 = Date.now();
+    }
+  }
+  return { rec, drive, log, crashes, st, found };
 }
 
 const results = [];
@@ -292,6 +319,57 @@ for (const [label, order, prior] of [['ordine x, y, z', 'xyz', null], ['ordine d
     const f = mean(w.map(p => idx.get(p.t)?.l ?? NaN)), lv = mean(w.map(p => p.live));
     check(`${tag}: ${l}`, Math.abs(f - tr) < tol && Math.abs(lv - tr) < tol, `fine giro ${f.toFixed(1)}°, dal vivo ${lv.toFixed(1)}° (vera ${tr.toFixed(1)}°)`);
   }
+}
+
+// ---------------------------------------------------------------- passi dopo la calibrazione
+// "Inclina la moto a destra" e "gira il manubrio": i versi e l'ordine degli assi devono essere
+// quelli che il giro impara da solo, così la piega è giusta già dalla prima curva.
+{
+  const FRAME = { tilt: 25 * RAD, roll: 4 * RAD }, FLAT = { tilt: 61 * RAD, roll: 0 };
+  const cases = [
+    ['Android, telaio', { ios: false, order: 'zxy', mount: FRAME }],
+    ['iPhone, telaio', { ios: true, mount: FRAME }],
+    ['iPhone, sterzo quasi piano', { ios: true, mount: FLAT, steer: true }],
+    ['Android, sterzo quasi piano, ordine x y z', { ios: false, mount: FLAT, steer: true }],
+    ['iPhone, sterzo, ordine salvato sbagliato', { ios: true, order: 'zxy', gyroOrder: { order: 'xyz' }, mount: FLAT, steer: true }],
+    ['iPhone, telefono girato di 20°', { ios: true, mount: { ...FRAME, yaw: 20 * RAD } }],
+  ];
+  const first = [[6, { v: 60 / 3.6 }], [8, { v: 60 / 3.6, R: 80 }], [3, { v: 60 / 3.6 }], [8, { v: 60 / 3.6, R: -80 }], [3, { v: 60 / 3.6 }]];  // 0-28 s
+  for (const [label, opts] of cases) {
+    // riferimento: lo stesso telefono senza i passi, dopo un giro intero (versi imparati in marcia)
+    T = 0;
+    const ref = makeRun({ ...opts, gyroOrder: { order: opts.order || 'xyz' } });
+    ref.drive(2, { v: 0 }); for (const [sec, o] of [...warm, ...warm]) ref.drive(sec, o);
+    const want = { yaw: ref.rec.sYaw.sign, roll: ref.rec.sRoll.sign, long: ref.rec.sLong.sign, order: ref.rec.gyro.order };
+    T = 0;
+    const run = makeRun({ ...opts, probe: { tilt: 6, bars: 30 } });
+    const f = run.found, g = f.signs || {};
+    const tag = `passi di calibrazione, ${label}`;
+    check(`${tag}: inclinazione riconosciuta`, f.tilt.ok && f.tilt.order === (opts.order || 'xyz') && f.tilt.sure, `${f.tilt.ok ? `${f.tilt.deg}°, ordine ${f.tilt.order}${f.tilt.sure ? '' : ' (incerto)'}` : f.tilt.why}`);
+    check(`${tag}: versi come quelli appresi in marcia`, g.roll === want.roll && g.yaw === want.yaw && (g.long === want.long || !want.long) && g.long === (opts.ios ? -1 : 1) && g.order === want.order,
+      `passi ${g.yaw}/${g.roll}/${g.long} ${g.order}, in marcia ${want.yaw}/${want.roll}/${want.long} ${want.order}`);
+    check(`${tag}: sterzo ${opts.steer ? 'riconosciuto' : 'escluso'}`, f.bars.steer === !!opts.steer, `asse ${f.bars.axis}°`);
+    run.drive(2, { v: 0 });
+    for (const [sec, o] of first) run.drive(sec, o);
+    const fin = run.rec.finalize(), idx = new Map(fin.map(p => [p.t, p]));
+    for (const [l, a, b] of [['prima curva a destra', 10, 15], ['prima curva a sinistra', 21, 26]]) {
+      const w = run.log.filter(p => p.t >= a * 1000 && p.t < b * 1000), tr = mean(w.map(p => p.trueLean));
+      const lv = mean(w.map(p => p.live)), fl = mean(w.map(p => idx.get(p.t)?.l ?? NaN));
+      check(`${tag}: ${l} giusta subito`, Math.abs(lv - tr) < 2.5 && Math.abs(fl - tr) < 2.5, `dal vivo ${lv.toFixed(1)}°, fine giro ${fl.toFixed(1)}° (vera ${tr.toFixed(1)}°)`);
+    }
+    check(`${tag}: nessun verso cambiato in marcia`, run.rec.sRoll.sign === g.roll && (g.yaw === 0 || run.rec.sYaw.sign === g.yaw) && run.rec.gyro.order === g.order && !run.rec.gyroGen);
+  }
+  // gesti sbagliati: a sinistra, troppo poco, manubrio fermo su un supporto al telaio
+  T = 0;
+  let r = makeRun({ ios: true, mount: FRAME, probe: { tilt: -6, bars: 0 } });
+  check('passi di calibrazione: inclinata a sinistra, si chiede di rifare', !r.found.tilt.ok && r.found.tilt.why === 'left' && !r.found.signs);
+  T = 0;
+  r = makeRun({ ios: true, mount: FRAME, probe: { tilt: 1.5, bars: 0 } });
+  check('passi di calibrazione: inclinazione troppo piccola, si chiede di rifare', !r.found.tilt.ok && r.found.tilt.why === 'none');
+  T = 0;
+  r = makeRun({ ios: true, mount: FRAME, probe: { tilt: 6, bars: 0 } });
+  check('passi di calibrazione: manubrio fermo, rollio comunque appreso', r.found.signs && r.found.signs.roll === 1 && !r.found.bars.moved && !r.found.bars.steer,
+    JSON.stringify(r.found.signs));
 }
 
 // ---------------------------------------------------------------- registrazione diagnostica

@@ -128,6 +128,12 @@ const SENSORS = () => {
   await page.click('#calBtn');
   await page.waitForFunction(() => document.querySelector('#calInfo')?.textContent.includes('Calibrato'), null, { timeout: 10000 });
   ok('calibrazione', true);
+  // passi facoltativi dopo la calibrazione ("inclina a destra", "gira il manubrio"): qui si saltano
+  const probeText = await page.waitForSelector('#probe:not([hidden])', { timeout: 3000 }).then(() => page.textContent('#probeText')).catch(() => '');
+  ok('dopo la calibrazione chiede di inclinare la moto a destra', /Inclina la moto verso destra/.test(probeText));
+  await shot('05a-probe', true);
+  await page.click('#probeSkip');
+  ok('il passo si può saltare', await page.waitForSelector('#probe', { state: 'hidden', timeout: 3000 }).then(() => true).catch(() => false));
   await page.check('#diag');   // registrazione diagnostica: copia dei dati grezzi
   await shot('05-prepare', true);
   await page.click('#startBtn');
