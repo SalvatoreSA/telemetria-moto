@@ -11,13 +11,26 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   confrontata con quella che la curva richiede, `atan(v·ω/g)`). Così due moto sulla stessa curva
   danno angoli diversi se il pilota sposta il corpo o le gomme sono diverse. Si salva anche la piega
   «richiesta dalla curva» (moto + pilota): la differenza dice se il corpo stava dentro o fuori.
-  Il supporto storto si corregge da solo sui rettilinei; la deriva del giroscopio si stima da fermi e
-  si corregge anche in curva; su strade sconnesse il filtro si fida meno dell'accelerometro; a fine
-  giro la piega viene ricalcolata avanti e indietro nel tempo per togliere ritardi e deriva residua.
+  Il supporto storto si corregge da solo sui rettilinei; la deriva del giroscopio si stima da fermi.
+  Giroscopio e misura assoluta sono uniti da un **filtro di Kalman** (`LeanKF`) i cui pesi non sono
+  fissati a mano: vengono dal rumore misurato in quel momento (quello del giroscopio dalle letture
+  vicine, quello della misura assoluta dalla sua incoerenza col giroscopio su 0,1 e 0,3 s, che con
+  le vibrazioni vere cresce col quadrato della velocità). Se i due restano in disaccordo più di
+  quanto il rumore spieghi, il filtro si fida meno del giroscopio. Lo stesso filtro gira dal vivo e a
+  fine giro; a fine giro uno smoother (Rauch-Tung-Striebel) usa anche il «futuro» di ogni punto.
+  Con le vibrazioni misurate su un giro vero (giroscopio 7-18 °/s, accelerometro 1-3 m/s²) l'errore
+  medio è di 1,5-3° nel simulatore; il **massimo** di piega di una curva tende a uscire circa 2° più
+  alto (il massimo di una stima con rumore pesca i picchi del rumore), la media in curva no.
+  Il GPS non si usa per la piega: a un punto al secondo «spalma» le curve e la sottostima (in media
+  di 4-5° sul giro vero, confrontato col rollio del giroscopio).
   Se il supporto è di lato e il telefono è girato verso il pilota, l'«avanti» della moto si ricava
-  da solo confrontando accelerazioni e frenate in rettilineo con il GPS (e resta salvato).
+  dal passo «inclina a destra» (la moto ruota attorno al proprio asse avanti) o, senza, confrontando
+  accelerazioni e frenate in rettilineo con il GPS (e resta salvato).
   Destra/sinistra e accelera/frena vengono imparati da soli confrontando i sensori con il GPS
-  (Android e iPhone usano convenzioni opposte). Anche l'**ordine degli assi del giroscopio** si
+  (Android e iPhone usano convenzioni opposte), con un test statistico: con le vibrazioni vere molti
+  confronti sono rumore, e un verso già noto si cambia solo con prove molto forti (z ≥ 3,5).
+  L'imbardata si confronta con la rotta GPS su 2-3 s (da un secondo all'altro la rotta GPS è troppo
+  rumorosa), il rollio con i cambi di piega netti, con soglia che sale col rumore misurato. Anche l'**ordine degli assi del giroscopio** si
   verifica sui dati, perché non tutti i browser lo danno come dice la specifica (Safari dà alpha,
   beta, gamma attorno a x, y, z): da fermi la gravità vista dal telefono deve ruotare come dice il
   giroscopio, in marcia l'imbardata deve seguire la rotta del GPS. Trovato una volta, resta salvato.

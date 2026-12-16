@@ -258,7 +258,16 @@ export class MountProbe {
     const roll = dot(th[order], this.fwd) / RAD, fit = { xyz: Math.round(rx * 1e4) / 1e4, zxy: Math.round(rz * 1e4) / 1e4, d: Math.round(norm(d) ** 2 * 1e4) / 1e4 };
     if (Math.abs(roll) < 0.5 * this.peak || Math.abs(roll) > 2 * this.peak) return { ok: false, why: 'unclear', rollDeg: Math.round(roll * 10) / 10, fit };
     this.order = order;
-    return (this.tilt = { ok: true, order, sure, roll: Math.sign(roll), deg: Math.round(this.peak * 10) / 10, rollDeg: Math.round(roll * 10) / 10, fit });
+    // L'asse attorno a cui la moto si è inclinata è il suo "avanti": se il telefono è girato sul
+    // supporto (schermo non dritto verso il pilota) lo si sa subito, senza aspettare il GPS
+    const ax = sub(th[order], scale(this.cal.up, dot(th[order], this.cal.up)));
+    let fwd = null, fwdDeg = null;
+    if (norm(ax) > 0.8 * norm(th[order])) {
+      let f = unit(ax); if (dot(f, this.cal.fwd) < 0) f = scale(f, -1);
+      fwdDeg = Math.round(Math.acos(clamp(dot(f, this.cal.fwd), -1, 1)) / RAD * 10) / 10;
+      if (fwdDeg < 45) fwd = f.map(x => Math.round(x * 1e4) / 1e4);
+    }
+    return (this.tilt = { ok: true, order, sure, roll: Math.sign(roll), deg: Math.round(this.peak * 10) / 10, rollDeg: Math.round(roll * 10) / 10, fit, fwd, fwdDeg });
   }
   // esito di "gira il manubrio"
   barsResult() {
@@ -321,6 +330,9 @@ export function probeRecord(cal, probe, skipped = false) {
   if (!sg) return null;
   cal.signs = sg;
   if (probe.bars) cal.steer = probe.bars.steer;
+  // avanti della moto dall'asse dell'inclinazione (solo se diverso di qualche grado dal retro del
+  // telefono: sotto, il rumore conta più della correzione)
+  if (probe.tilt.fwd && probe.tilt.fwdDeg > 3) cal.fwdAdj = probe.tilt.fwd;
   return sg;
 }
 export function applyProbe(cal, probe, skipped = false) {
@@ -394,24 +406,98 @@ class GyroOrder {
   }
 }
 
-// Stimatore del segno: conta quante volte due grandezze hanno lo stesso verso.
+// Stimatore del segno: conta quante volte due grandezze hanno lo stesso verso, come un test
+// statistico. Con le vibrazioni vere molti confronti sono rumore (verso a caso): si decide solo
+// quando lo sbilanciamento è troppo grande per essere caso (z = somma / √n, come lanci di
+// moneta). Per imparare basta z ≥ 2,4; per cambiare un verso già noto (dalla calibrazione o
+// appreso) serve z ≥ 3,5 nel verso opposto: un errore lì capovolgerebbe la piega.
 class SignLearner {
   constructor(prior) { this.sum = 0; this.n = 0; this.sign = prior || 0; }
   add(a, b) {
     if (!isFinite(a) || !isFinite(b) || a === 0 || b === 0) return;
     this.sum += Math.sign(a * b); this.n++;
-    if (this.n >= 8 && Math.abs(this.sum) >= 0.6 * this.n) this.sign = Math.sign(this.sum);
+    const z = this.sum / Math.sqrt(this.n), sg = Math.sign(this.sum);
+    if (this.n >= 6 && sg !== this.sign && Math.abs(z) >= (this.sign ? 3.5 : 2.4)) this.sign = sg;
   }
   get value() { return this.sign || 1; }
   get known() { return this.sign !== 0; }
 }
 
+// Filtro di Kalman della piega (dal vivo e a fine giro). Due fonti:
+// - il rollio del giroscopio: preciso da un istante all'altro, ma integrandolo l'errore cresce;
+// - la misura assoluta A = φk − (angolo della forza − errore di montaggio): non deriva, ma è
+//   rumorosa (imbardata × velocità: con le vibrazioni vere a 100 km/h decine di gradi a lettura).
+// Quanto fidarsi di ciascuna non è fissato a mano: viene dal rumore misurato in quel momento.
+// - gq: rumore del giroscopio (differenza tra letture vicine, vedi motion), più un 3% della
+//   rotazione per errori di scala e di assi;
+// - R: incoerenza tra A e giroscopio su 0,1 e 0,3 s (il rumore di A è correlato nel tempo:
+//   dal rapporto tra le due si ricava quanto, e una misura correlata vale meno), mediata su 5 s.
+// A arriva con circa 0,12 s di ritardo (filtri): si confronta con la piega di allora.
+// Senza il verso del rollio il giroscopio non si usa: la piega segue A.
+// A fine giro lo smoother di Rauch-Tung-Striebel combina il passato e il futuro di ogni punto.
+const KF = { lag: 0.12, tauR: 5, scale: 0.03, qb: 1e-4, rMin: 0.5, R0: 9, tauN: 2, tauF: 1.2 };
+export class LeanKF {
+  constructor(roll = 0, x = 0, store = false) { this.store = store; this.reset(roll, x); }
+  reset(roll, x) {
+    this.roll = roll; this.x = x; this.b = 0; this.P = [25, 0, roll ? 0.04 : 0]; this.nis = 1;
+    this.c1 = KF.R0; this.c3 = KF.R0; this.R = KF.R0; this.h = [];
+    if (this.store) this.S = [];
+  }
+  // dt in s; u = rollio integrato nell'intervallo (°, già col suo verso); gq °²/s; A °
+  step(dt, u, gq, A) {
+    const roll = this.roll;
+    let [P00, P01, P11] = this.P, rate = 0;
+    if (dt > 0) {
+      rate = u / dt;
+      this.x += u - this.b * dt;
+      const q = roll ? (gq ?? 1) * dt + (KF.scale * u) ** 2 : 400 * dt;
+      [P00, P01, P11] = [P00 - 2 * dt * P01 + dt * dt * P11 + q, P01 - dt * P11, P11 + (roll ? KF.qb * dt : 0)];
+      // Se A e giroscopio restano in disaccordo più di quanto il rumore spieghi (per qualche
+      // secondo), c'è un errore che il modello non conosce (telefono storto, assi): il rumore di A
+      // è a media nulla, quindi a sbagliare è l'integrazione del giroscopio. Se ne riduce la
+      // fiducia ("memoria che svanisce"): l'incertezza cresce finché la misura non torna a pesare.
+      if (roll && this.nis > 1) P00 *= Math.pow(Math.min(this.nis, 20), dt / KF.tauF);
+      const h = this.h, kw = 1 - Math.exp(-dt / KF.tauR);
+      // (A è in ritardo di circa un campione: si confronta col rollio dell'intervallo prima)
+      if (h.length >= 2) {
+        const a1 = (A - h[h.length - 1].A) - h[h.length - 1].u;
+        this.c1 += (a1 * a1 / 2 - this.c1) * kw;
+        if (h.length >= 3) { const a3 = (A - h[0].A) - (h[0].u + h[1].u + h[2].u); this.c3 += (a3 * a3 / 2 - this.c3) * kw; }
+        const rho = clamp(1 - this.c1 / Math.max(this.c3, 1e-6), 0, 0.85);
+        this.R = Math.max(KF.rMin, this.c3) * (1 + rho) / (1 - rho);
+      }
+    }
+    this.h.push({ A, u }); if (this.h.length > 3) this.h.shift();
+    const xp = this.x, bp = this.b, Pp = [P00, P01, P11];
+    const nu = A - (this.x - (roll ? KF.lag * rate : 0)), Sv = P00 + this.R, K0 = P00 / Sv, K1 = P01 / Sv;
+    if (dt > 0) this.nis += (nu * nu / Sv - this.nis) * (1 - Math.exp(-dt / KF.tauN));
+    this.x += K0 * nu; this.b += K1 * nu;
+    this.P = [P00 - K0 * P00, P01 - K0 * P01, P11 - K1 * P01];
+    if (this.store) this.S.push({ dt, xp, bp, Pp, x: this.x, b: this.b, P: this.P });
+    return this.x;
+  }
+  // smoother all'indietro (solo con store): la piega stimata con tutto il giro
+  smooth() {
+    const S = this.S, n = S.length, out = new Array(n);
+    if (!n) return out;
+    let xs = S[n - 1].x, bs = S[n - 1].b; out[n - 1] = xs;
+    for (let k = n - 2; k >= 0; k--) {
+      const dt = S[k + 1].dt, [f00, f01, f11] = S[k].P, [p00, p01, p11] = S[k + 1].Pp;
+      const PF00 = f00 - dt * f01, PF01 = f01, PF10 = f01 - dt * f11, PF11 = f11;
+      const det = p00 * p11 - p01 * p01 || 1e-12, i00 = p11 / det, i01 = -p01 / det, i11 = p00 / det;
+      const C00 = PF00 * i00 + PF01 * i01, C01 = PF00 * i01 + PF01 * i11, C10 = PF10 * i00 + PF11 * i01, C11 = PF10 * i01 + PF11 * i11;
+      const d0 = xs - S[k + 1].xp, d1 = bs - S[k + 1].bp;
+      xs = S[k].x + C00 * d0 + C01 * d1; bs = S[k].b + C10 * d0 + C11 * d1;
+      out[k] = xs;
+    }
+    return out;
+  }
+}
+
 // Ricalcolo della piega su tutto il giro (campioni con i dati grezzi kr, or, dr, sw, st).
 // - errore di montaggio: mediana dell'angolo della forza sui rettilinei di tutto il giro;
 // - misura assoluta A = φk − (angolo della forza − errore di montaggio);
-// - deriva residua del giroscopio: in ogni tratto continuo il rollio integrato deve tornare con
-//   la variazione di A tra inizio e fine;
-// - filtro complementare in avanti e all'indietro, mediati: niente ritardo.
+// - in ogni tratto continuo, il filtro di Kalman della piega con lo smoother (vedi LeanKF).
 // Aggiunge k (φk, piega "teorica" dell'insieme moto + pilota) e toglie i dati grezzi.
 export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = false } = {}) {
   const raw = p => p.kr !== undefined;
@@ -432,30 +518,14 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = f
     // telefono sullo sterzo: si toglie l'inclinazione dovuta allo sterzo girato; e, come sul
     // cruscotto, niente piega da fermi e a passo d'uomo
     if (p.A !== undefined) p.l = clamp(p.l - (steer && p.tr ? yaw * p.tr : 0), -75, 75) * leanGate(p.s);
-    delete p.kr; delete p.tr; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.A;
+    delete p.kr; delete p.tr; delete p.gq; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.A;
   }
   return samples;
 }
 function smoothSegment(S, i0, i1, roll) {
-  const n = i1 - i0 + 1;
-  if (n < 2) { S[i0].l = clamp(S[i0].A, -75, 75); return; }
-  const dt = k => (S[k].t - S[k - 1].t) / 1000;
-  // deriva: confronto tra rollio integrato e variazione della misura assoluta (medie di 1 s ai capi)
-  let bias = 0;
-  const T = (S[i1].t - S[i0].t) / 1000;
-  if (roll && T > 30) {
-    const avg = (a, b) => { let s = 0, c = 0; for (let k = a; k <= b; k++) { s += S[k].A; c++; } return s / c; };
-    let g = 0; for (let k = i0 + 1; k <= i1; k++) g += roll * S[k].dr;
-    bias = clamp((g - (avg(i1 - Math.min(9, n - 1), i1) - avg(i0, i0 + Math.min(9, n - 1)))) / T, -3, 3);
-  }
-  const inc = k => roll ? roll * S[k].dr - bias * dt(k) : 0;
-  const kk = k => 1 - Math.exp(-dt(k) / ((roll ? (S[k].sw ? 3 : 0.8) : 0.25) * Math.max(1, (S[k].vb || 0) / 1.5)));
-  const f = new Float64Array(n), b = new Float64Array(n);
-  f[0] = S[i0].A;
-  for (let k = i0 + 1; k <= i1; k++) { const c = kk(k); f[k - i0] = (1 - c) * (f[k - i0 - 1] + inc(k)) + c * S[k].A; }
-  b[n - 1] = S[i1].A;
-  for (let k = i1 - 1; k >= i0; k--) { const c = kk(k + 1); b[k - i0] = (1 - c) * (b[k - i0 + 1] - inc(k + 1)) + c * S[k].A; }
-  for (let k = i0; k <= i1; k++) S[k].l = clamp((f[k - i0] + b[k - i0]) / 2, -75, 75);
+  const kf = new LeanKF(roll, S[i0].A, true);
+  for (let k = i0; k <= i1; k++) kf.step(k > i0 ? (S[k].t - S[k - 1].t) / 1000 : 0, k > i0 && roll ? roll * S[k].dr : 0, S[k].gq, S[k].A);
+  kf.smooth().forEach((x, k) => { S[i0 + k].l = clamp(x, -75, 75); });
 }
 
 export class Recorder {
@@ -480,7 +550,8 @@ export class Recorder {
     this.v = 0; this.heading = null; this.pos = null; this.alt = null; this.corr = null;
     this.lean = 0; this.leanK = 0; this.gLat = 0; this.gLong = 0; this.along = 0;
     this.omega = 0; this.roll = 0; this.lastMotion = 0;
-    this.prevLeanKt = 0; this._yawSign = undefined; this._rollInt = 0; this._rollHist = [];
+    this.prevLeanKt = 0; this._yawSign = undefined; this._rollInt = 0; this._rollHist = []; this._kA = 0; this._kVar = 0; this._kRaw = null; this._rollVoteT = -1e9;
+    this._yawInt = 0; this._yawHist = []; this._cPrev = null; this._cu = 0; this._yawVoteT = -1e9;
     this.lastCourse = null;
     this._omegaAvg = 0; this._omegaN = 0; this._alongAvg = 0; this._alongN = 0;
     this.accMag = 1; this.tiltDeg = 0; this.sideTilt = 0;
@@ -491,7 +562,7 @@ export class Recorder {
     // piega misurata: forza specifica negli assi della moto (filtrata), errore di montaggio
     // laterale imparato sui rettilinei, deriva residua del rollio
     this.fU = this.cal ? this.cal.g0 : G; this.fR = 0; this.offRaw = 0; this.leanAbs = 0;
-    this.mountOff = this.cal?.mountOff || 0; this.straightS = 0; this.rollBias = 0;
+    this.mountOff = this.cal?.mountOff || 0; this.straightS = 0;
     // "avanti" della moto negli assi del telefono. In calibrazione si prende il retro del telefono;
     // se il supporto è di lato e il telefono è girato verso il pilota, l'avanti vero è un altro e
     // frenate e accelerazioni finirebbero in parte nel laterale (piega sbagliata in staccata).
@@ -499,7 +570,8 @@ export class Recorder {
     this.fwd = this.cal ? this.cal.fwdAdj || this.cal.fwd : null;
     this.lat = this.cal ? unit(cross(this.cal.up, this.fwd)) : null;
     this.alS = [0, 0, 0]; this.alW = 0; this.alN = this.cal?.fwdAdj ? 8 : 0; this._linSum = [0, 0, 0]; this._linN = 0;
-    this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, sw: 0, st: 0, tr: 0 };
+    this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, sw: 0, st: 0, tr: 0, rn: 0, rc: 0, md: 0, kA: 0, kn: 0, ku: 0 };
+    this.kf = new LeanKF(0, 0); this._kfT = null;
     // telefono sullo sterzo: già noto per questo supporto, o da scoprire da fermi (vedi steerCheck)
     // (finché l'ordine degli assi non è deciso si tiene il conto per entrambi)
     this.steerOn = !!this.cal?.steer; this.steerAcc = { xyz: { n: 0, u: 0, f: 0 }, zxy: { n: 0, u: 0, f: 0 } }; this._sw = {}; this.steerTilt = 0;
@@ -612,12 +684,14 @@ export class Recorder {
     }
     this.fixHist.push(f); if (this.fixHist.length > 6) this.fixHist.shift();
     // rotta: dal GPS se affidabile, altrimenti tra due fix
-    let course = (valid(c.heading) && gpsSpeed > 2) ? c.heading : null;
+    let course = (valid(c.heading) && gpsSpeed > 2) ? c.heading : null, rawCourse = course;
     if (course == null && this.lastFix && now - this.lastFix.t < 5000 && dist(this.lastFix.la, this.lastFix.lo, f.la, f.lo) > 3) {
       // la direzione tra due fix vale a metà strada: si recupera mezzo intervallo di rotazione
       const half = (now - this.lastFix.t) / 2000;
-      course = (bearing(this.lastFix.la, this.lastFix.lo, f.la, f.lo) + (this.sYaw.known ? this.sYaw.value * this.omega / RAD * half : 0) + 360) % 360;
+      rawCourse = bearing(this.lastFix.la, this.lastFix.lo, f.la, f.lo);
+      course = (rawCourse + (this.sYaw.known ? this.sYaw.value * this.omega / RAD * half : 0) + 360) % 360;
     }
+    this.yawVote(now, rawCourse, gpsSpeed);
     // apprendimento segni: imbardata misurata vs variazione di rotta GPS; accelerazione vs dv/dt GPS
     if (this.lastFix) {
       const dt = (now - this.lastFix.t) / 1000;
@@ -626,8 +700,6 @@ export class Recorder {
         if (course != null && this.lastCourse != null && gpsSpeed > 5 && this._omegaN) {
           let dc = course - this.lastCourse; dc = ((dc + 540) % 360) - 180;
           const rate = dc / dt, om = this._omegaAvg / this._omegaN;
-          // solo in curva vera: in rettilineo la rotta GPS oscilla e il giroscopio legge solo rumore
-          if (Math.abs(rate) > 4 && Math.abs(rate) < 90 && Math.abs(om) > 4 * RAD) this.sYaw.add(rate, om);
           if (Math.abs(rate) > 6 && Math.abs(rate) < 90) gyroRate = rate;
         }
         this.gyro.fix(gyroRate);
@@ -728,8 +800,13 @@ export class Recorder {
         om = Math.sign(wu || 1) * Math.hypot(wu, wl);
       }
       this.omega += (om - this.omega) * lp(dt, 0.05);
+      // rumore del giroscopio sul rollio: la differenza tra due letture vicine è quasi tutta
+      // rumore (la piega vera cambia poco in 1/60 s); serve a pesare il giroscopio (vedi gq)
+      if (this._wfPrev != null && dt < 0.05) { const d = (wf - this._wfPrev) / RAD; this.acc.rn += d * d; this.acc.rc++; this.acc.md += dt; }
+      this._wfPrev = wf;
       this.roll = wf;
       this._omegaAvg += this.omega; this._omegaN++;
+      this._yawInt += this.omega * dt;
       this.steerCheck(this.gyro.order, wu, wf, wl, dt, now, halted);
       if (!this.gyro.decided) {
         const k = this.gyro.order === 'xyz' ? 'zxy' : 'xyz', wo = sub(scale(ORDERS[k](rr), RAD), this.gyroBias);
@@ -743,9 +820,9 @@ export class Recorder {
     if (this._yawSign !== undefined && this._yawSign !== ys) {
       // verso appena appreso: la stima in corso si ricalcola subito, e il rollio va reimparato
       // perché era stato confrontato con una piega di segno sbagliato
-      this.leanK = -this.leanK; this.gLat = -this.gLat; this.steerTilt = -this.steerTilt; this._rollHist = [];
+      this.leanK = -this.leanK; this.gLat = -this.gLat; this.steerTilt = -this.steerTilt; this._rollHist = []; this._kA = -this._kA; this._kRaw = null;
       this.lean = this.leanK - (this.offRaw - this.mountOff);
-      this.sRoll = new SignLearner(0); this.rollBias = 0;
+      this.sRoll = new SignLearner(0); this.kf.reset(0, this.lean);
     }
     this._yawSign = ys;
     const omega = ys * this.omega;  // + = curva a destra
@@ -757,15 +834,23 @@ export class Recorder {
     // vince, in un secondo un ingresso o un'uscita di curva (decine di gradi) si vede bene.
     // Finestre di 1 s che scorrono di 0,1 s; votano solo i cambi di piega netti, a velocità vera
     // per tutto l'intervallo.
+    // Con le vibrazioni vere φk è molto rumoroso (a 100 km/h decine di gradi a ogni lettura): si
+    // confrontano medie brevi, la soglia sale col rumore misurato, e dopo un voto si aspetta che la
+    // finestra sia per metà nuova (se no un solo sobbalzo varrebbe dieci voti).
     this._rollInt += this.roll * dt;
+    this._kA += (this.leanK - this._kA) * lp(dt, 0.15);
+    // rumore di φk: la differenza tra due letture vicine (1/60 s) è quasi tutta rumore; la media
+    // _kA (0,15 s) ne tiene circa dt / 0,3
+    if (this._kRaw != null && dt < 0.05) this._kVar += (((leanK - this._kRaw) ** 2 / 2) * dt / 0.3 - this._kVar) * lp(dt, 3);
+    this._kRaw = leanK;
     if (now - this.prevLeanKt >= 100) {
-      const h = this._rollHist, cur = { t: now, k: this.leanK, r: this._rollInt, ok: v >= 8 };
+      const h = this._rollHist, cur = { t: now, k: this._kA, r: this._rollInt, ok: v >= 8 };
       h.push(cur);
       while (h.length > 2 && now - h[1].t >= 1000) h.shift();
       const old = h[0];
-      if (this.sYaw.known && now - old.t >= 1000 && now - old.t < 1500 && h.every(x => x.ok)) {
+      if (this.sYaw.known && now - old.t >= 1000 && now - old.t < 1500 && h.every(x => x.ok) && now - this._rollVoteT >= 500) {
         const dk = cur.k - old.k, ir = (cur.r - old.r) / RAD;
-        if (Math.abs(dk) > 6 && Math.abs(ir) > 3) this.sRoll.add(dk, ir);
+        if (Math.abs(dk) > Math.max(6, 3 * Math.sqrt(2 * this._kVar)) && Math.abs(ir) > 3) { this.sRoll.add(dk, ir); this._rollVoteT = now; }
       }
       this.prevLeanKt = now;
     }
@@ -790,18 +875,13 @@ export class Recorder {
     this.steerTilt += (steerTilt(v, omega, (this.lean - this.mountOff) * RAD) - this.steerTilt) * lp(dt, 0.3);
     const A = this.leanK - (this.offRaw - this.mountOff);
     this.leanAbs = A;
+    // piega dal vivo: tra un campione e l'altro la segue il giroscopio; ogni 0,1 s il filtro di
+    // Kalman la corregge con la media di A (vedi LeanKF, in emit)
+    this.acc.kA += A; this.acc.kn++; this.acc.ku += this.roll / RAD * dt;
     if (this.sRoll.known) {
-      // il giroscopio segue i cambi istantanei; la misura assoluta corregge lentamente la deriva.
-      // Nelle esse (rollio veloce) il telefono, che sta in alto, oscilla e l'accelerometro sente
-      // anche quello: si dà più peso al giroscopio.
-      const rr = this.sRoll.value * this.roll / RAD - this.rollBias;
-      const swing = Math.abs(rr) > 15;
-      const pred = this.lean + rr * dt;
-      const e = A - pred;
-      // su strada sconnessa l'accelerometro è più rumoroso: ancora più peso al giroscopio
-      this.lean = pred + e * lp(dt, (swing ? 3 : 0.8) * Math.max(1, this.jitter / 1.5));
-      if (!swing) this.rollBias = clamp(this.rollBias - e * 0.02 * dt, -3, 3);
-      if (swing) this.acc.sw = 1;
+      const rr = this.sRoll.value * this.roll / RAD;
+      this.lean += (rr - this.kf.b) * dt;
+      if (Math.abs(rr) > 15) this.acc.sw = 1;
     } else {
       this.lean += (A - this.lean) * lp(dt, 0.25);
     }
@@ -828,6 +908,23 @@ export class Recorder {
     }
   }
 
+  // Verso dell'imbardata: la rotta GPS cambiata in 2-3 s confrontata con l'imbardata del
+  // giroscopio negli stessi istanti. Da un secondo all'altro la rotta GPS è troppo rumorosa (qualche
+  // metro di errore su 15-30 m di strada); in 2-3 s una curva vera la fa girare di decine di gradi.
+  // Un voto ogni 2 s circa (indipendenti), solo se entrambe le rotazioni superano 15°.
+  yawVote(now, rawCourse, gpsSpeed) {
+    const H = this._yawHist;
+    if (rawCourse == null || gpsSpeed < 5 || (H.length && now - H[H.length - 1].t > 3000)) { H.length = 0; this._cPrev = null; if (rawCourse == null || gpsSpeed < 5) return; }
+    if (this._cPrev != null) { let d = rawCourse - this._cPrev; d = ((d + 540) % 360) - 180; this._cu += d; } else this._cu = 0;
+    this._cPrev = rawCourse;
+    H.push({ t: now, c: this._cu, y: this._yawInt });
+    while (H.length && now - H[0].t > 4000) H.shift();
+    const old = H.find(e => now - e.t >= 1800);
+    if (!old || now - this._yawVoteT < 1800) return;
+    const dc = this._cu - old.c, dy = (this._yawInt - old.y) / RAD;
+    if (Math.abs(dc) > 15 && Math.abs(dy) > 15 && Math.abs(dc) < 270) { this.sYaw.add(dc, dy); this._yawVoteT = now; }
+  }
+
   // ordine degli assi del giroscopio deciso dai dati: si salva per i giri successivi; se era
   // sbagliato, quel che dipende dal giroscopio si reimpara da capo
   checkGyroOrder() {
@@ -838,12 +935,12 @@ export class Recorder {
     if (pick === this.gyro.order) return;
     this.gyro.order = pick; this.gyroGen++;
     this.sYaw = new SignLearner(0); this.sRoll = new SignLearner(0); this._yawSign = undefined;
-    this.gyroBias = [0, 0, 0]; this.omega = 0; this.roll = 0; this.rollBias = 0;
-    this.leanK = 0; this._rollHist = [];
+    this.gyroBias = [0, 0, 0]; this.omega = 0; this.roll = 0; this.kf.reset(0, 0);
+    this.leanK = 0; this._rollHist = []; this._kA = 0; this._kVar = 0; this._kRaw = null; this._yawHist = [];
     // i campioni già presi hanno imbardata e rollio dell'ordine sbagliato: a fine giro restano
     // quelli dal vivo, senza raddrizzare il verso (era di un altro ordine)
     this.steerDecide();
-    for (const p of this.samples) { p.ys = 0; delete p.kr; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.tr; }
+    for (const p of this.samples) { p.ys = 0; delete p.kr; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.tr; delete p.gq; }
   }
 
   // piega mostrata: quella della moto (senza l'inclinazione dovuta allo sterzo), nulla da fermi
@@ -883,19 +980,32 @@ export class Recorder {
       this.lean = 0; this.gLat = 0; this.gLong = this.gpsAcc / G;
     }
     const fresh = this.lastFix && now - this.lastFix.t < 4000;
+    const a = this.acc;
+    // filtro di Kalman della piega, ogni 0,1 s
+    if (this.sensorsActive && a.kn) {
+      const roll = this.sRoll.known ? this.sRoll.value : 0;
+      if (this.kf.roll !== roll) this.kf.reset(roll, this.lean);
+      const gq = a.rc >= 3 ? a.rn / a.rc / 2 * (a.md / a.rc) : undefined;
+      const dt = this._kfT != null ? Math.min(1, (now - this._kfT) / 1000) : 0;
+      this.lean = clamp(this.kf.step(dt, roll * a.ku, gq, a.kA / a.kn), -75, 75);
+      this._kfT = now;
+    } else if (!this.sensorsActive) this._kfT = null;
+    a.kA = 0; a.kn = 0; a.ku = 0;
     const s = {
       t: Date.now() - this.t0, la: this.pos[0], lo: this.pos[1],
       s: this.v * 3.6, l: this.shownLean(), gx: this.gLat, gy: this.gLong, al: this.alt,
       // versi usati (0 = nessuno): a fine giro si raddrizza ciò che serve
       ys: this.sensorsActive ? this.sYaw.value : 0, ls: this.sensorsActive && this.sLong.known ? this.sLong.value : 0,
     };
-    const a = this.acc;
     if (this.sensorsActive && a.n) {
       // dati grezzi per il ricalcolo a fine giro: φk col verso del giroscopio, angolo della
       // forza, rollio integrato dall'ultimo campione salvato, esse, rettilineo
       Object.assign(s, { kr: a.kr / a.n, or: a.or / a.n, vb: a.vb / a.n, dr: a.dr, sw: a.sw, st: a.st > a.n / 2 ? 1 : 0, tr: Math.round(a.tr / a.n * 100) / 100 });
+      // gq: quanto cresce al secondo l'incertezza del rollio integrato (°²/s) = varianza del
+      // rumore del giroscopio × intervallo tra le letture
+      if (a.rc >= 3) s.gq = a.rn / a.rc / 2 * (a.md / a.rc);
     }
-    a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.sw = 0; a.st = 0; a.tr = 0;
+    a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.sw = 0; a.st = 0; a.tr = 0; a.rn = 0; a.rc = 0; a.md = 0;
     if (fresh) { this.samples.push(s); this.buffer.push(s); a.dr = 0; }
     if (this.diag) this.diag.sample(s, now);
     const t1 = performance.now();
