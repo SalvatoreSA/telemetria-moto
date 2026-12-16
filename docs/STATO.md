@@ -7,7 +7,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Registrazione con fusione sensori (Kalman con pesi dal rumore misurato), cruscotto verticale e
   orizzontale, orientamento fermo, schermo sempre acceso, giri offline caricati dopo.
 - Calibrazione + passi facoltativi "inclina a destra" / "gira il manubrio"; esito salvato anche nella diagnostica.
-- Analisi del giro: mappa colorata, grafici sincronizzati (velocità, piega, frenata/accelerazione), cerchio G
+- Analisi del giro: mappa colorata, dettaglio curva per curva (`curveBrakes` e `reopenAfter` in `js/track.js`; i grafici
+  sull'intero giro sono stati tolti: illeggibili sul telefono, la mappa colorata fa lo stesso lavoro), cerchio G
   con densità e bordo della G usata (`ggProfile` in `js/track.js`), azioni secondarie nel menu ⋯, curve una per una, confronto
   sullo stesso tratto, GPX, interruzioni segnalate.
 - Gruppi, inviti, uscite live con vista gruppo durante il giro, replay, allarme caduta con notifiche push.

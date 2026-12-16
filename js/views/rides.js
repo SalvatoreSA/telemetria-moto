@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp, afterPaint } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
-import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, matchTracks } from '../track.js';
+import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, matchTracks, reopenAfter, curveBrakes } from '../track.js';
 import { makeMap, coloredTrack, METRICS, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { lineChart, ggChart } from '../charts.js';
 import { idb } from '../idb.js';
@@ -87,10 +87,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     <div class="legend" id="leg" style="margin-top:6px"><span><i class="round" style="background:#6fe0a0"></i>partenza</span><span><i class="round" style="background:#ff6b6b"></i>arrivo</span><span><i class="round" style="background:#fff"></i>punto scelto</span><span id="cmpMapLeg"></span></div>
     <div class="readout" id="ro"></div>
     </div><div class="rcol2">
-    <h3>Velocità</h3><div class="chart" id="cS"></div>
-    <h3>Piega <span class="small" style="text-transform:none;letter-spacing:0">(sopra destra, sotto sinistra)</span></h3><div class="chart" id="cL"></div>
-    ${hasK ? '<div class="legend"><span><i style="background:#4fb4ff"></i>moto (misurata)</span><span><i style="background:rgba(255,255,255,.5)"></i>richiesta dalla curva (moto + pilota)</span></div>' : ''}
-    <h3>Frenata e accelerazione <span class="small" style="text-transform:none;letter-spacing:0">(G, sotto: frenata)</span></h3><div class="chart" id="cG"></div>
+    <div id="cvD"><h3>Curva</h3><p class="small muted">Cerco le curve…</p></div>
     <div class="legend"><span id="cmpLeg"></span></div>
     <div id="cmpD" hidden><h3>Distacco <span class="small" style="text-transform:none;letter-spacing:0">(secondi, sopra: questo giro in vantaggio)</span></h3><div class="chart" id="cD"></div></div>
     <h3>Cerchio G</h3><div class="gg" id="gg"></div>
@@ -114,11 +111,11 @@ function renderRide(app, { ride, track, pending, shared }) {
     intro: 'Un istruttore virtuale legge i numeri di questo giro e delle sue curve e ti dice cosa è andato bene, cosa guardare per la sicurezza e cosa provare al prossimo giro.',
     body: () => ({ tipo: 'ride', ride_id: ride.id, curve: rideCurveSummary(samples, cv || (cv = curves(samples))) }),
   });
-  let map = null, gg = null;
+  let map = null, gg = null, detail = [], dOff = 0, dSel = -1;
   const charts = [];
   // mappa, grafici e curve subito dopo: la pagina compare senza aspettare i conti sulla traccia
   afterPaint(() => { if (!dead) build(); });
-  return () => { dead = true; charts.forEach(c => c.destroy()); if (gg) gg.destroy(); if (map) map.remove(); };
+  return () => { dead = true; charts.forEach(c => c.destroy()); detail.forEach(c => c.destroy()); if (gg) gg.destroy(); if (map) map.remove(); };
 
   function build() {
     const pts = thin(samples, 3000);
@@ -142,6 +139,52 @@ function renderRide(app, { ride, track, pending, shared }) {
     });
 
     const ro = $('#ro');
+    // dettaglio di una curva: velocità e piega/frenata da 3 s prima della frenata a 4 s dopo l'uscita
+    const fmtS = v => fmt1(v).replace(/,0$/, '');
+    const showCurve = (k, { fly = false } = {}) => {
+      const box = $('#cvD');
+      if (!cv.length) { box.innerHTML = '<h3>Curva</h3><p class="small muted">Nessuna curva con più di 12° di piega.</p>'; return; }
+      dSel = (k + cv.length) % cv.length;
+      const c = cv[dSel];
+      const b0 = c.brake ? Math.min(c.brake.b0, c.i0) : c.i0;
+      let i0 = b0, i1 = c.i1;
+      while (i0 > 0 && samples[i0].t > samples[b0].t - 3000) i0--;
+      while (i1 < samples.length - 1 && samples[i1].t < samples[c.i1].t + 4000) i1++;
+      const win = samples.slice(i0, i1 + 1), x = win.map(p => p.t - win[0].t);
+      const ro2 = reopenAfter(samples, c);
+      const parts = [];
+      const br = curveBrakes(samples, c);
+      if (br.entry) parts.push(`freni ${fmt2(br.entry.g)} G da ${fmtInt(br.entry.v)} km/h ${br.entry.inside ? 'e continui a frenare dentro la curva' : 'e rilasci prima di piegare'}`);
+      else parts.push('entri senza frenare');
+      parts.push(`${fmtInt(c.lean)}° alla corda a ${fmtInt(c.vMin)} km/h`);
+      if (br.mid) parts.push(`poi freni di nuovo a metà curva (${fmt2(br.mid.g)} G)`);
+      parts.push(ro2 == null ? 'non riapri il gas in uscita' : ro2 <= 0.3 ? 'riapri il gas già alla corda' : `riapri il gas ${fmtS(ro2)} s dopo la corda`);
+      parts.push(`esci a ${fmtInt(c.vOut)} km/h`);
+      box.innerHTML = `<div class="row" style="align-items:center;margin-top:8px"><button class="btn icon ghost" id="cvPrev" aria-label="Curva precedente">‹</button>
+        <h3 class="grow" style="margin:0;text-align:center">Curva ${dSel + 1} di ${cv.length} · ${c.dir > 0 ? 'destra' : 'sinistra'} · ${fmtInt(c.lean)}°</h3>
+        <button class="btn icon ghost" id="cvNext" aria-label="Curva successiva">›</button></div>
+        <p class="small" id="cvTxt" style="margin:4px 0 8px">${esc(parts.join(', ').replace(/^./, m => m.toUpperCase()))}.</p>
+        <div class="chart" id="cvS"></div>
+        <div class="chart" id="cvL" style="margin-top:6px"></div>
+        <div class="legend"><span><i style="background:#ff5a1f"></i>velocità</span><span><i style="background:#4fb4ff"></i>piega</span><span><i style="background:#ff9a6b"></i>G ×100 (sotto: frenata)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>`;
+      detail.forEach(d => d.destroy());
+      dOff = i0;
+      const band = [samples[c.i0].t - win[0].t, samples[c.i1].t - win[0].t];
+      const on = j => setCursor(i0 + j), xl = `${fmtS(x[x.length - 1] / 1000)} s`;
+      detail = [
+        lineChart($('#cvS'), { x, band, xLabel: xl, yLabel: 'km/h', onCursor: on, series: [{ y: win.map(p => p.s), color: '#ff5a1f' }] }),
+        lineChart($('#cvL'), { x, band, xLabel: xl, yLabel: '° / G×100', symmetric: true, onCursor: on, series: [
+          { y: win.map(p => p.gy * 100), color: '#ff9a6b', width: 1.3 }, { y: win.map(p => Math.abs(p.l)), color: '#4fb4ff' }] }),
+      ];
+      $('#cvPrev').onclick = () => showCurve(dSel - 1, { fly: true });
+      $('#cvNext').onclick = () => showCurve(dSel + 1, { fly: true });
+      $$('#curves [data-ci]').forEach(b => b.classList.toggle('on', +b.dataset.ci === dSel));
+      if (fly) {
+        // senza animazione: se si cambia pagina a metà zoom Leaflet va in errore
+        map.fitBounds(L.latLngBounds(samples.slice(b0, c.i1 + 1).map(p => [p.la, p.lo])), { padding: [40, 40], maxZoom: 17, animate: false });
+        setCursor(c.apex);
+      }
+    };
     gg = ggChart($('#gg'), samples);
     const il = gg.inLean;
     $('#ggNote').textContent = il ? `In piega oltre 12°: freni il ${Math.round(il.brake * 100)}% del tempo, acceleri il ${Math.round(il.accel * 100)}%.` : '';
@@ -150,21 +193,11 @@ function renderRide(app, { ride, track, pending, shared }) {
       cursorMk.setLatLng([p.la, p.lo]);
       ro.innerHTML = `<div><b>${fmtInt(p.s)}</b><span>km/h</span></div><div><b style="color:${p.l < 0 ? 'var(--left)' : 'var(--right)'}">${fmtInt(Math.abs(p.l))}° ${p.l < -1 ? 'sx' : p.l > 1 ? 'dx' : ''}</b><span>piega</span></div><div><b>${fmt2(Math.hypot(p.gx, p.gy))}</b><span>G</span></div><div><b>${fmtKm(cum[i])}</b><span>km · ${fmtDur(p.t / 1000)}</span></div>${cmp && isFinite(cmp.m.gainA[i]) ? `<div><b style="color:${cmp.m.gainA[i] >= 0 ? 'var(--ok)' : 'var(--bad)'}">${fmtGain(cmp.m.gainA[i])}</b><span>distacco</span></div>` : ''}`;
       charts.forEach(c => c.setCursor(i));
+      detail.forEach(c => c.setCursor(i - dOff));
       gg.set(p);
     }
     const mk = () => {
       charts.forEach(c => c.destroy()); charts.length = 0;
-      // il giro di confronto è messo sulle distanze di questo: solo nei tratti in comune
-      const sx = cmp ? { x: Array.from(cmp.m.bOnA) } : null;
-      charts.push(lineChart($('#cS'), { x: cum, yLabel: 'km/h', onCursor: setCursor, series: [
-        ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.s), color: 'rgba(255,214,74,.55)' }] : []),
-        { y: samples.map(p => p.s), color: '#ff5a1f' }] }));
-      charts.push(lineChart($('#cL'), { x: cum, yLabel: '°', symmetric: true, onCursor: setCursor, series: [
-        ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.l), color: 'rgba(255,214,74,.55)' }] : []),
-        ...(hasK && !cmp ? [{ y: samples.map(p => p.k ?? p.l), color: 'rgba(255,255,255,.4)', width: 1.2 }] : []),
-        { y: samples.map(p => p.l), color: '#4fb4ff' }] }));
-      charts.push(lineChart($('#cG'), { x: cum, yLabel: 'G', symmetric: true, onCursor: setCursor, series: [
-        { y: samples.map(p => p.gy), color: '#ff9a6b' }] }));
       if (cmp && cmp.m.stretches.length) charts.push(lineChart($('#cD'), { x: cum, yLabel: 's', symmetric: true, onCursor: setCursor, series: [
         { y: Array.from(cmp.m.gainA), color: '#ffd64a' }] }));
     };
@@ -185,13 +218,15 @@ function renderRide(app, { ride, track, pending, shared }) {
     const drawCurves = () => {
       if (dead) return;
       if (!cv) cv = curves(samples);
+      // all'inizio si mostra la curva più piegata
+      if (dSel < 0) { let best = 0; cv.forEach((c, k) => { if (c.lean > cv[best].lean) best = k; }); showCurve(best); }
       if (!cv.length) { curvesBox.innerHTML = '<p class="small muted">Nessuna curva con più di 12° di piega.</p>'; return; }
       const nR = cv.filter(c => c.dir > 0).length;
       const list = cv.map((c, k) => ({ c, k })).sort((a, b) => cvSort === 'lean' ? b.c.lean - a.c.lean : cvSort === 'brake' ? b.c.brakeG - a.c.brakeG : a.k - b.k);
       const shown = cvAll ? list : list.slice(0, 8);
       curvesBox.innerHTML = `<p class="small muted" style="margin-top:0">${cv.length} curve: ${nR} a destra, ${cv.length - nR} a sinistra. Tocca una curva per vederla sulla mappa.</p>
         <div class="seg" id="cvSort"><button data-s="order" class="${cvSort === 'order' ? 'on' : ''}">In ordine</button><button data-s="lean" class="${cvSort === 'lean' ? 'on' : ''}">Più piegate</button><button data-s="brake" class="${cvSort === 'brake' ? 'on' : ''}">Frenate</button></div>
-        <div class="list" style="margin-top:8px">${shown.map(({ c, k }) => `<button class="item curve" data-ci="${k}">
+        <div class="list" style="margin-top:8px">${shown.map(({ c, k }) => `<button class="item curve${k === dSel ? ' on' : ''}" data-ci="${k}">
           <span class="cnum ${c.dir > 0 ? 'r' : 'l'}">${k + 1}</span>
           <div class="grow"><div class="t">${c.dir > 0 ? 'Destra' : 'Sinistra'} · ${fmtInt(c.lean)}°</div>
           <div class="s">${fmtInt(c.vIn)} → ${fmtInt(c.vMin)} → ${fmtInt(c.vOut)} km/h${c.brake ? ` · frenata ${fmt2(c.brakeG)} G da ${fmtInt(c.brake.v)} km/h${c.brake.trail ? ', anche dentro la curva' : `, ${fmtInt(c.brake.from)} m prima`}` : ''}</div></div>
@@ -201,11 +236,8 @@ function renderRide(app, { ride, track, pending, shared }) {
       const more = curvesBox.querySelector('#cvMore');
       if (more) more.onclick = () => { cvAll = !cvAll; drawCurves(); };
       curvesBox.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => {
-        const c = cv[+b.dataset.ci];
-        setCursor(c.apex);
-        // senza animazione: se si cambia pagina a metà zoom Leaflet va in errore
-        map.fitBounds(L.latLngBounds(samples.slice(c.brake ? c.brake.b0 : c.i0, c.i1 + 1).map(p => [p.la, p.lo])), { padding: [40, 40], maxZoom: 17, animate: false });
-        $('#map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        showCurve(+b.dataset.ci, { fly: true });
+        $('#map').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     };
     curvesBox.innerHTML = '<p class="small muted">Cerco le curve…</p>';
