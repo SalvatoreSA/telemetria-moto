@@ -21,7 +21,7 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `recovery_codes` | hash del codice di recupero, tentativi, blocco | nessuno (solo funzioni) |
 | `diag_uploads`, `diag_parts` | diagnostica inviata (base64 di gzip a pezzi da ~1 MB), ultime 5 per persona | solo il proprio |
 | `ride_tracks_backup` | copie prima di ricalcolare un giro | nessuno (solo SQL di amministrazione) |
-| `ai_analyses` | analisi AI: `kind` ride (una per giro) o history (una per persona), `input` inviato, `text`, `model` | solo il proprietario (scrive solo la funzione `coach`) |
+| `ai_analyses` | analisi AI: `kind` ride (una per giro) o history (una per persona), `status` pending/done/error, `input` inviato, `text`, `model`, `error` | solo il proprietario (scrive solo la funzione `coach`) |
 | `admins` | chi è amministratore | nessuno (solo `is_admin()` e funzioni admin) |
 
 Login: l'email tecnica è `<username>@users.piega.app` (senza conferma); `handle_new_user` crea il profilo
@@ -51,8 +51,9 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   la funzione) e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).
   Le prove (meno di 1 km o 2 minuti in movimento) non contano, né qui né nell'app (`realRide` in `js/coach.js`).
   Salva in `ai_analyses` e non rifà un'analisi se i dati non sono cambiati; massimo 10 nuove al giorno per persona.
-  Tempi: 40 s al massimo per modello e nessun modello nuovo dopo 90 s (la funzione viene fermata a ~150 s);
-  l'app aspetta al massimo 130 s. Prima, un modello lento lasciava l'app ferma su «Analisi in corso».
+  Risponde subito (202) con la riga «in corso» e genera il testo in sottofondo (`EdgeRuntime.waitUntil`):
+  45 s al massimo per modello, nessun modello nuovo dopo 125 s. L'app rilegge la riga ogni 4 s e conta i
+  secondi; se si esce e si torna l'attesa riprende. Una riga «in corso» da più di 3 minuti si può rifare.
   Mai la posizione, solo numeri. Segreto `OPENROUTER_API_KEY`.
 - `_shared/push.ts`: invio web push (chiavi VAPID nei segreti di Supabase; la pubblica è in `js/config.js`).
 

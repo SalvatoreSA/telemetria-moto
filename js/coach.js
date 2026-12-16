@@ -60,29 +60,53 @@ export function analysisHtml(text) {
 
 const NOTE = '<p class="small muted ai-note">Consigli generati da un modello AI tramite OpenRouter, a partire dai soli numeri dei giri (mai la posizione). Possono sbagliare: non sostituiscono un corso di guida.</p>';
 
-// Scheda: mostra l'analisi salvata, oppure il pulsante per chiederla.
+// Scheda: mostra l'analisi salvata, oppure il pulsante per chiederla. Se l'analisi è "in corso"
+// (la genera la funzione in sottofondo) rilegge ogni 4 s e conta i secondi: la si ritrova anche
+// tornando sulla pagina più tardi.
 // opts: { kind, rideId, title, intro, stale(a) → true se va rifatta, body() → dati da inviare }
+const WAIT_MAX = 200; // secondi: oltre, la funzione è stata fermata senza scrivere il risultato
 export async function coachCard(box, opts) {
-  const draw = (a, busy = false) => {
-    const stale = a && opts.stale && opts.stale(a);
+  let a = null, open = false, timer = null, failed = '';
+  const since = x => Math.max(0, Math.round((Date.now() - new Date(x.updated_at).getTime()) / 1000));
+  const pending = () => a && a.status === 'pending' && since(a) < WAIT_MAX;
+  const draw = () => {
+    if (!box.isConnected) return stop();
+    const busy = pending();
+    const err = failed || (a && a.status === 'error' ? api.aiErrText(a.error) : a && a.status === 'pending' && !busy ? api.aiErrText('lento') : '');
+    const stale = a && a.text && opts.stale && opts.stale(a);
+    const showBtn = !busy && (!a || !a.text || stale || err);
     box.innerHTML = `<div class="card ai-card">
-      <div class="ai-head"><b>${esc(opts.title)}</b>${a ? `<span class="small muted">${fmtDate(a.created_at)}</span>` : ''}</div>
-      ${a ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost ai-more" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : `<p class="small muted" style="margin:6px 0 10px">${esc(opts.intro)}</p>`}
-      ${!a || stale ? `<button class="btn ${a ? '' : 'primary '}block" id="aiGo" ${busy ? 'disabled' : ''}>${busy ? 'Analisi in corso… <span id="aiSec">0</span> s' : a ? 'Aggiorna con i giri nuovi' : 'Analizza con l\'AI'}</button>` : ''}
+      <div class="ai-head"><b>${esc(opts.title)}</b>${a && a.text ? `<span class="small muted">${fmtDate(a.created_at)}</span>` : ''}</div>
+      ${a && a.text ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost ai-more" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : busy ? '' : `<p class="small muted" style="margin:6px 0 10px">${esc(opts.intro)}</p>`}
+      ${busy ? `<p class="small ai-wait"><span class="spin"></span><span>Analisi in corso… <b id="aiSec">${since(a)}</b> s. Con l'AI gratuita può volerci un paio di minuti: puoi anche uscire e tornare più tardi.</span></p>` : ''}
+      ${err ? `<p class="small ai-err">${esc(err)}</p>` : ''}
+      ${showBtn ? `<button class="btn ${a && a.text ? '' : 'primary '}block" id="aiGo">${err ? 'Riprova' : a && a.text ? 'Aggiorna con i giri nuovi' : 'Analizza con l\'AI'}</button>` : ''}
       ${NOTE}</div>`;
     const more = $('#aiMore', box);
-    if (more) more.onclick = () => { open = !open; draw(a, busy); };
+    if (more) more.onclick = () => { open = !open; draw(); };
     const b = $('#aiGo', box);
     if (b) b.onclick = async () => {
-      draw(a, true);
-      // contatore: l'AI gratuita può metterci un minuto, così si vede che sta lavorando
-      const t0 = Date.now(), tick = setInterval(() => { const el = $('#aiSec', box); if (el) el.textContent = Math.round((Date.now() - t0) / 1000); else clearInterval(tick); }, 1000);
-      try { open = true; draw(await api.requestAnalysis(await opts.body())); }
-      catch (e) { toast(e.message, 4500); open = false; draw(a); }
-      finally { clearInterval(tick); }
+      b.disabled = true; failed = '';
+      try { a = await api.requestAnalysis(await opts.body()); open = true; }
+      catch (e) { failed = e.message; }
+      draw(); watch();
     };
   };
-  let a = null, open = false;
+  const stop = () => { clearInterval(timer); timer = null; };
+  // finché è in corso: secondi a ogni secondo, riga dal database ogni 4 s
+  const watch = () => {
+    stop();
+    if (!pending()) return;
+    let n = 0;
+    timer = setInterval(async () => {
+      if (!box.isConnected) return stop();
+      const el = $('#aiSec', box);
+      if (el) el.textContent = since(a);
+      if (++n % 4) return;
+      try { const r = await api.aiAnalysisNow(opts.kind, opts.rideId || null); if (r) a = r; } catch {}
+      if (!pending()) { stop(); if (a.status === 'done') { open = true; api.changed(); } draw(); }
+    }, 1000);
+  };
   try { a = await api.aiAnalysis(opts.kind, opts.rideId || null); } catch {}
-  draw(a);
+  draw(); watch();
 }

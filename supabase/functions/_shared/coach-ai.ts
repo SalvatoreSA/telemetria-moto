@@ -84,9 +84,9 @@ export class ErroreCoach extends Error {
 type Client = { responses: { send: (r: unknown, o?: unknown) => Promise<any> } };
 
 // Restituisce il testo e il modello che ha risposto.
-// Tempi: la funzione edge viene fermata dopo circa 150 s, quindi ogni modello ha al massimo 40 s
-// e dopo 90 s non se ne prova un altro (prima di questo, un modello lento bloccava tutto).
-const PER_MODELLO_MS = 40_000, TOTALE_MS = 90_000;
+// Tempi: il lavoro in sottofondo della funzione edge viene fermato dopo circa 150 s, quindi ogni
+// modello ha al massimo 45 s e dopo 125 s non se ne prova un altro.
+const PER_MODELLO_MS = 45_000, TOTALE_MS = 125_000;
 export async function consigli(client: Client, tipo: "ride" | "history", dati: Record<string, unknown>) {
   let ultimo: ErroreCoach | null = null;
   const t0 = Date.now();

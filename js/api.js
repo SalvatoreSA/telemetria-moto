@@ -491,28 +491,33 @@ export async function adminDiagFile(d, onProgress) {
 }
 
 // ------------------------------------------------------------ analisi AI (funzione edge coach)
-export const aiAnalysis = cached('aiAnalysis', async (kind, rideId = null) => {
-  let q = sb.from('ai_analyses').select('id, kind, ride_id, rides_count, last_ride_at, model, text, created_at').eq('owner_id', me.id).eq('kind', kind);
+// La funzione risponde subito con la riga "in corso" (status pending) e la completa in sottofondo:
+// l'app rilegge la riga con aiAnalysisNow finché non è pronta.
+const AI_COLS = 'id, kind, ride_id, rides_count, last_ride_at, model, text, status, error, created_at, updated_at';
+async function aiRow(kind, rideId) {
+  let q = sb.from('ai_analyses').select(AI_COLS).eq('owner_id', me.id).eq('kind', kind);
   if (rideId) q = q.eq('ride_id', rideId);
   return chk(await q.maybeSingle());
-}, { max: 6 });
+}
+export const aiAnalysis = cached('aiAnalysis', (kind, rideId = null) => aiRow(kind, rideId), { max: 6 });
+export const aiAnalysisNow = (kind, rideId = null) => aiRow(kind, rideId);
 const AI_ERR = {
   limite: 'Il servizio AI gratuito ha raggiunto il limite di richieste: riprova più tardi.',
   limite_personale: 'Hai chiesto molte analisi oggi: riprova domani.',
-  pochi_giri: "Servono almeno 3 giri per l'analisi complessiva.",
+  pochi_giri: "Servono almeno 3 giri veri per l'analisi complessiva.",
   ai_non_configurata: 'Analisi AI non ancora attiva.',
   modello: 'Il modello AI non è disponibile in questo momento: riprova più tardi.',
   credito: 'Il servizio AI non è disponibile in questo momento.',
   lento: "L'AI gratuita è lenta o occupata in questo momento: riprova tra qualche minuto.",
 };
+export const aiErrText = code => AI_ERR[code] || "L'analisi non è riuscita: riprova più tardi.";
 export async function requestAnalysis(body) {
-  // la funzione risponde entro ~100 s; oltre i 130 s qualcosa si è bloccato per strada
-  const { data, error } = await sb.functions.invoke('coach', { body, timeout: 130000 });
+  const { data, error } = await sb.functions.invoke('coach', { body, timeout: 30000 });
   if (error) {
     let code = '';
     try { code = (await error.context.json()).error; } catch {}
-    if (!code && /abort|timeout/i.test(String(error.message) + String(error.context?.name))) code = 'lento';
-    throw new Error(AI_ERR[code] || (/Failed to fetch|NetworkError/i.test(error.message) ? 'Connessione assente: riprova quando hai rete.' : "L'analisi non è riuscita: riprova più tardi."));
+    if (!code && /Failed to fetch|NetworkError|Failed to send/i.test(error.message)) throw new Error('Connessione assente: riprova quando hai rete.');
+    throw new Error(aiErrText(code));
   }
   changed();
   return data;
