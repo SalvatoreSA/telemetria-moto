@@ -44,6 +44,9 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   chiama sia l'autore dell'evento. Usa la service role (segreto di Supabase).
 - `account-recovery`: crea/usa il codice di recupero. Pubblicata con `--no-verify-jwt` (la usa chi non è entrato). 5 errori → blocco 1 h.
 - `reset-password`: il creatore di un gruppo reimposta la password di un membro che l'ha permesso (`allow_reset`), con notifica.
+- `coach`: consigli di guida con l'AI tramite OpenRouter (`_shared/coach-ai.ts`, modello gratuito in `MODELLO`).
+  Riceve `{riassunto}` (solo numeri del giro, niente GPS), risponde `{modello, testo}`. Solo utenti entrati.
+  Senza il segreto `OPENROUTER_API_KEY` risponde 503 `ai_non_configurata`. Non ancora usata dall'app.
 - `_shared/push.ts`: invio web push (chiavi VAPID nei segreti di Supabase; la pubblica è in `js/config.js`).
 
 ## Regole per modificarlo

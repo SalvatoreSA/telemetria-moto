@@ -21,6 +21,7 @@
   },
   "homepage": "https://github.com/SalvatoreSA/telemetria-moto#readme",
   "devDependencies": {
+    "@openrouter/sdk": "^1.5.245",
     "supabase": "^3.6.0"
   },
   "dependencies": {

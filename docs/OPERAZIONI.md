@@ -55,6 +55,8 @@ Sul sito vero: `SAFE=1 BASE=https://salvatoresa.github.io/telemetria-moto/ node 
 - Funzioni edge (con il token finto descritto sopra in `SUPABASE_ACCESS_TOKEN`): `NODE_USE_ENV_PROXY=1 npx supabase functions deploy <nome> --project-ref cipomofjapihjneruiqg --use-api --yes`
   (`account-recovery` anche con `--no-verify-jwt`).
 - Segreti delle funzioni (service role, VAPID privata): solo nel pannello di Supabase, mai nel repository.
+- Prova di OpenRouter dal computer: `NODE_USE_ENV_PROXY=1 OPENROUTER_API_KEY=… node scripts/prova-coach.mjs`
+  (`NODE_USE_ENV_PROXY` serve solo nel contenitore cloud; la chiave si crea su https://openrouter.ai/keys).
 
 ## Diagnostica dei giri veri
 
