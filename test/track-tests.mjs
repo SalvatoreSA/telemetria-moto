@@ -1,0 +1,108 @@
+// Test delle analisi del giro su percorsi sintetici (node test/track-tests.mjs):
+// curve una per una, interruzioni, GPX, stesso tratto in due giri.
+import { curves, gaps, toGPX, matchTracks, cumulative } from '../js/track.js';
+
+const G = 9.81, RAD = Math.PI / 180;
+const results = [];
+const check = (name, ok, detail) => { results.push({ ok }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${detail ? '  ·  ' + detail : ''}`); };
+
+// Percorso: tratti dritti e archi (raggio con segno: + destra). Punti ogni metro.
+function route(parts, la0 = 45.5, lo0 = 9.2, h0 = 0) {
+  const pts = [{ x: 0, y: 0, h: h0, k: 0 }];
+  let { x, y } = pts[0], h = h0;
+  for (const [len, R] of parts) {
+    for (let s = 0; s < len; s++) {
+      const k = R ? 1 / R : 0;
+      h += k; x += Math.sin(h); y += Math.cos(h);
+      pts.push({ x, y, h, k });
+    }
+  }
+  const kx = 111320 * Math.cos(la0 * RAD);
+  return { pts, at: d => { const i = Math.max(0, Math.min(pts.length - 1, Math.round(d))); const p = pts[i]; return { ...p, la: la0 + p.y / 111320, lo: lo0 + p.x / kx }; }, len: pts.length - 1 };
+}
+// Un pilota percorre il percorso con una velocità che dipende dalla distanza (m/s); campioni a 10 Hz.
+// stopAt: [distanza, secondi] fermate (semaforo).
+function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
+  const S = [];
+  let d = from, t = t0, v = vOf(from), stopsLeft = [...stops];
+  while (d < to) {
+    const vt = vOf(d), dv = Math.max(-6 * 0.1, Math.min(4 * 0.1, vt - v));
+    v = Math.max(0.5, v + dv);
+    const p = rt.at(d), gLat = v * v * p.k / G;
+    S.push({ t: Math.round(t), la: p.la, lo: p.lo, s: v * 3.6, l: Math.atan(gLat) / RAD, gx: gLat, gy: dv / 0.1 / G, al: 100 });
+    if (stopsLeft.length && d >= stopsLeft[0][0]) { const [, sec] = stopsLeft.shift(); for (let k = 0; k < sec * 10; k++) { t += 100; S.push({ t: Math.round(t), la: p.la, lo: p.lo, s: 0, l: 0, gx: 0, gy: 0, al: 100 }); } }
+    d += v * 0.1; t += 100;
+  }
+  return S;
+}
+
+// ---------------------------------------------------------------- curve
+{
+  // 300 m dritto, curva a destra R 80 (90°), 400 m dritto, staccata e curva a sinistra R 50 (90°), 300 m
+  const rt = route([[300, 0], [126, 80], [400, 0], [79, -50], [300, 0]]);
+  const vOf = d => (d > 200 && d < 426) ? 60 / 3.6 : (d > 760 && d < 905) ? 45 / 3.6 : 90 / 3.6;
+  const S = ride(rt, vOf);
+  const cv = curves(S);
+  const exp1 = Math.atan((60 / 3.6) ** 2 / (80 * G)) / RAD, exp2 = Math.atan((45 / 3.6) ** 2 / (50 * G)) / RAD;
+  check('curve: trovate due curve', cv.length === 2, `${cv.length} (${cv.map(c => (c.dir > 0 ? 'dx ' : 'sx ') + c.lean.toFixed(1) + '°').join(', ')})`);
+  if (cv.length === 2) {
+    check('curve: prima a destra con la piega giusta', cv[0].dir === 1 && Math.abs(cv[0].lean - exp1) < 1.5, `${cv[0].lean.toFixed(1)}° (attesa ${exp1.toFixed(1)}°)`);
+    check('curve: seconda a sinistra con la piega giusta', cv[1].dir === -1 && Math.abs(cv[1].lean - exp2) < 1.5, `${cv[1].lean.toFixed(1)}° (attesa ${exp2.toFixed(1)}°)`);
+    check('curve: velocità d\'ingresso e minima', Math.abs(cv[1].vMin - 45) < 3 && cv[1].vIn < 60, `${Math.round(cv[1].vIn)}→${Math.round(cv[1].vMin)}→${Math.round(cv[1].vOut)} km/h`);
+    check('curve: frenata prima della seconda curva', cv[1].brake && cv[1].brakeG > 0.5 && cv[1].brake.v > 80, cv[1].brake ? `${cv[1].brakeG.toFixed(2)} G da ${Math.round(cv[1].brake.v)} km/h, iniziata ${Math.round(cv[1].brake.from)} m prima` : 'nessuna');
+  }
+  // senza sensori: piega zero, si usa il G laterale
+  const S2 = S.map(p => ({ ...p, l: 0 }));
+  const cv2 = curves(S2);
+  check('curve: anche col solo GPS (dal G laterale)', cv2.length === 2 && Math.abs(cv2[0].lean - exp1) < 1.5, `${cv2.length} curve, prima ${cv2[0]?.lean.toFixed(1)}°`);
+  // rettilineo con rumore: nessuna curva
+  const S3 = ride(route([[1500, 0]]), () => 25).map((p, i) => ({ ...p, l: Math.sin(i / 3) * 4 }));
+  check('curve: rettilineo con piccole oscillazioni, nessuna curva', curves(S3).length === 0, `${curves(S3).length}`);
+}
+
+// ---------------------------------------------------------------- interruzioni e GPX
+{
+  const rt = route([[2000, 0]]);
+  const S = ride(rt, () => 20);
+  const cut = S.slice(0, 300).concat(S.slice(600).map(p => ({ ...p, t: p.t + 60000 })));
+  const gp = gaps(cut);
+  check('interruzioni: trovato il buco di registrazione', gp.length === 1 && Math.abs(gp[0].ms - 90100) < 200, gp.map(g => `${Math.round(g.ms / 1000)} s`).join(', '));
+  const gpx = toGPX({ title: 'Prova <&>', started_at: '2026-12-15T09:00:00Z' }, cut);
+  const nPt = (gpx.match(/<trkpt /g) || []).length, nSeg = (gpx.match(/<trkseg>/g) || []).length;
+  check('GPX: un punto ogni mezzo secondo, due segmenti, titolo protetto', Math.abs(nPt - cut.length / 5) <= 3 && nSeg === 2 && gpx.includes('Prova &lt;&amp;&gt;') && gpx.trim().endsWith('</gpx>'), `${nPt} punti, ${nSeg} segmenti`);
+  check('GPX: tempo, velocità e piega', /<time>2026-12-15T09:00:00.000Z<\/time>/.test(gpx) && /<gpxtpx:speed>20\.00<\/gpxtpx:speed>/.test(gpx) && /<piega:lean>/.test(gpx));
+}
+
+// ---------------------------------------------------------------- stesso tratto
+{
+  // strada comune: 1,5 km con due curve, poi A prosegue dritto e B svolta su un'altra strada
+  const common1 = [[500, 0], [100, 60], [400, 0], [100, -60], [400, 0]];
+  const rtA = route([...common1, [800, 0], [1000, 0]]);
+  const rtB = route([...common1, [39, 25], [600, 0]]);
+  const vA = d => (d > 500 && d < 600) || (d > 1000 && d < 1100) ? 50 / 3.6 : 80 / 3.6;
+  const vB = d => (d > 500 && d < 600) || (d > 1000 && d < 1100) ? 40 / 3.6 : 80 / 3.6;  // B più lento nelle curve
+  const A = ride(rtA, vA, { stops: [[2000, 20]] }), B = ride(rtB, vB, { t0: 5000 });
+  const m = matchTracks(A, B);
+  const s1 = m.stretches[0];
+  check('stesso tratto: trovato il tratto comune iniziale', m.stretches.length >= 1 && s1 && s1.len > 1400 && s1.len < 1600, m.stretches.map(s => `${Math.round(s.len)} m`).join(', '));
+  if (s1) {
+    // tempo perso da B nelle due curve: 100 m a 40 invece che 50 km/h, due volte (più le frenate)
+    const expGain = 2 * (100 / (40 / 3.6) - 100 / (50 / 3.6));
+    check('stesso tratto: distacco a fine tratto', Math.abs(s1.gain - expGain) < 1.5, `${s1.gain.toFixed(1)} s (atteso circa ${expGain.toFixed(1)} s, A più veloce)`);
+    const mid = A.findIndex(p => cumulative(A.slice(0, A.indexOf(p) + 1)).pop() > 1450);
+    check('stesso tratto: distacco punto per punto sui campioni di A', isFinite(m.gainA[mid]) && m.gainA[mid] > expGain * 0.6, `${m.gainA[mid]?.toFixed(1)} s a 1,45 km`);
+    const nb = Array.from(m.bOnA).filter(isFinite).length;
+    check('stesso tratto: i campioni di B sono messi sulle distanze di A', nb > 100 && Array.from(m.bOnA).every(v => !isFinite(v) || v >= 0), `${nb} campioni`);
+    check('stesso tratto: colori sulla mappa per pezzi di 100 m', s1.pieces.length >= 13 && s1.pieces.some(p => p.gain > 0.5), `${s1.pieces.length} pezzi`);
+  }
+  // giri su strade diverse: nessun tratto
+  const C = ride(route([[2000, 0]], 45.6, 9.3), () => 20);
+  check('stesso tratto: giri lontani, nessun tratto', matchTracks(A, C).stretches.length === 0);
+  // stessa strada in verso opposto: nessun tratto
+  const rev = A.slice().reverse().map((p, i) => ({ ...p, t: i * 100 }));
+  check('stesso tratto: stessa strada in verso opposto, nessun tratto', matchTracks(A, rev).stretches.length === 0, `${matchTracks(A, rev).stretches.length}`);
+}
+
+const fails = results.filter(r => !r.ok).length;
+console.log(`\n${results.length - fails}/${results.length} controlli superati`);
+process.exit(fails ? 1 : 0);

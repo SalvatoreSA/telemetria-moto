@@ -1,7 +1,9 @@
 // Home, accesso, avvisi, impostazioni, allarme, segui un amico.
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDate, fmtInt, ago, I, LOGO, countUp } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmtDur, ago, staleText, I, LOGO, countUp } from '../ui.js';
+import { listDiag, deleteDiag, diagBlob, diagName, blobToBase64Parts } from '../diag.js';
+import { idb } from '../idb.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { crashAlarm } from './record.js';
@@ -134,8 +136,13 @@ export async function viewNotifications(app) {
   api.markRead().then(() => setUnread(0));
 }
 
+// registrazione in corso (per non inviare a metà quella del giro che si sta registrando)
+async function idbRecording() { try { return await idb.getMeta('rec'); } catch { return null; } }
+
 export async function viewSettings(app) {
   const cal = loadCalibration();
+  const diags = await listDiag();
+  const rec = await idbRecording();
   const [ps, hasCode] = await Promise.all([api.pushState().catch(() => 'unsupported'), api.hasRecoveryCode().catch(() => true)]);
   app.innerHTML = `<div class="page">${topbar('Impostazioni', '#/')}
     <h3>Profilo</h3>
@@ -161,6 +168,13 @@ export async function viewSettings(app) {
       ${cal ? '<button class="btn" id="resetSigns">Azzera l\'orientamento appreso</button><p class="small muted" style="margin:0">Fallo se cambi telefono o supporto e destra/sinistra risultano invertite.</p>' : ''}
       <button class="btn" id="testAlarm">Prova l'allarme caduta</button>
     </div>
+    <h3 id="diagH">Dati diagnostici</h3>
+    <div class="card stack">
+      <p style="margin:0" class="small">Con <b>Registrazione diagnostica</b> attiva (si sceglie prima di partire) il telefono salva i dati grezzi di sensori e GPS. Inviali per l'analisi: il giro viene ripassato nel simulatore per migliorare piega e rilevamento caduta. Meglio col Wi-Fi: circa 6 MB per ora di giro.</p>
+      ${diags.length ? `<div class="list">${diags.map(d => `<div class="item" data-diag="${esc(d.id)}"><div class="grow"><div class="t">${esc(d.title || 'Giro non salvato')}</div><div class="s">${new Date(d.startedAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} · ${fmtDur((d.durationMs || 0) / 1000)} · ${((d.bytes || 0) / 1048576 * 0.4).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MB circa${d.resumed ? ' · ripresa' : ''}${d.uploadedAt ? ' · <b style="color:var(--ok)">inviata</b>' : ''}</div></div>
+        ${rec && rec.active && d.rideT0 === rec.t0 && !d.ended ? '<span class="pill live">In corso</span>' : `<div class="row" style="flex-wrap:nowrap;gap:6px"><button class="btn sm ${d.uploadedAt ? '' : 'primary'}" data-dup>${d.uploadedAt ? 'Reinvia' : 'Invia'}</button><button class="btn sm icon" data-dfile aria-label="Salva il file">${I.share}</button><button class="btn sm icon danger" data-ddel aria-label="Elimina">${I.trash}</button></div>`}</div>`).join('')}</div>`
+        : '<p class="small muted" style="margin:0">Nessuna registrazione diagnostica sul telefono.</p>'}
+    </div>
     <h3>Account</h3>
     <div class="stack"><button class="btn danger" id="out">Esci</button></div>
     <p class="small muted" style="margin-top:24px">Piega · mappe © ${BASEMAP.credit.replace(', ', ', © ')}.</p>
@@ -185,6 +199,30 @@ export async function viewSettings(app) {
   const rs = $('#resetSigns');
   if (rs) rs.onclick = () => { const c = loadCalibration(); c.signs = null; saveCalibration(c); toast('Orientamento azzerato'); refresh(); };
   $('#testAlarm').onclick = () => crashAlarm({ test: true });
+  $$('[data-diag]').forEach(row => {
+    const id = row.dataset.diag, d = diags.find(x => x.id === id);
+    const up = row.querySelector('[data-dup]'), fl = row.querySelector('[data-dfile]'), del = row.querySelector('[data-ddel]');
+    if (up) up.onclick = async () => {
+      up.disabled = true; up.textContent = 'Preparo…';
+      try {
+        const { blob, gz } = await diagBlob(id);
+        const parts = await blobToBase64Parts(blob);
+        await api.uploadDiag(d, parts, { gz, bytes: blob.size }, f => { up.textContent = Math.round(f * 100) + '%'; });
+        await idb.putDiagMeta({ ...d, uploadedAt: Date.now() });
+        toast('Dati inviati: grazie!'); refresh();
+      } catch (e) { toast(api.errText(e)); up.disabled = false; up.textContent = 'Riprova'; }
+    };
+    if (fl) fl.onclick = async () => {
+      fl.disabled = true;
+      try { const { blob, gz, meta } = await diagBlob(id); await shareFile(blob, diagName(meta, gz)); }
+      catch (e) { toast(api.errText(e)); }
+      fl.disabled = false;
+    };
+    if (del) del.onclick = async () => {
+      if (!(await confirmBox('Eliminare questa registrazione diagnostica dal telefono?', 'Elimina', true))) return;
+      await deleteDiag(id); refresh();
+    };
+  });
   $('#out').onclick = async () => { if (await confirmBox('Uscire dall\'account su questo telefono?', 'Esci')) { await api.signOut(); go('#/accedi'); } };
 }
 
@@ -220,10 +258,11 @@ export async function viewFollow(app, { params: [token] }) {
     const p = await api.followPosition(token).catch(() => undefined);
     if (p === undefined) { $('#st').textContent = 'Connessione assente: riprovo tra poco.'; return; }
     if (!p) { $('#st').textContent = mk ? 'Condivisione finita: il giro è terminato. Il punto sulla mappa è l\'ultimo ricevuto.' : 'Link non valido o condivisione finita.'; return; }
-    const stale = (Date.now() - new Date(p.updated_at)) / 1000 > 120;
-    $('#st').innerHTML = `<b>${esc(p.display_name)}</b> · ${p.active ? `${fmtInt(p.speed || 0)} km/h · aggiornato ${ago(p.updated_at)}${stale ? ' (segnale perso?)' : ''}` : 'ha finito il giro'}`;
+    const stale = p.active && staleText(p.updated_at);
+    $('#st').innerHTML = `<b>${esc(p.display_name)}</b> · ${!p.active ? 'ha finito il giro' : stale ? `<span style="color:var(--warn)">${stale}</span>: app chiusa o in secondo piano, schermo spento o niente rete. Il punto è l'ultimo ricevuto.` : `${fmtInt(p.speed || 0)} km/h · aggiornato ${ago(p.updated_at)}`}`;
     const ll = [p.lat, p.lon];
     if (!mk) mk = L.marker(ll, { icon: dotIcon('#ff5a1f', esc(p.display_name)) }).addTo(map); else mk.setLatLng(ll);
+    mk.setOpacity(stale ? 0.45 : 1);
     if (first) { map.setView(ll, 14); first = false; }
     const n = $('#nav'); n.hidden = false; n.href = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
   };

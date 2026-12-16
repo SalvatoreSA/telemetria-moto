@@ -123,3 +123,203 @@ export function thin(samples, max) {
   const last = samples.length - 1; out.push({ ...samples[last], i: last });
   return out;
 }
+
+// ------------------------------------------------------------------ interruzioni
+// Buchi nella registrazione (app in secondo piano, schermo spento, GPS perso a lungo).
+export function gaps(samples, minMs = 10000) {
+  const out = [];
+  for (let i = 1; i < samples.length; i++) {
+    const d = samples[i].t - samples[i - 1].t;
+    if (d >= minMs) out.push({ i, from: samples[i - 1].t, to: samples[i].t, ms: d });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ curve
+// Curve una per una: dove la moto piega (o, senza sensori, dove c'è accelerazione laterale) oltre
+// qualche grado, con velocità d'ingresso, minima e d'uscita, e la frenata che la precede.
+const RAD = Math.PI / 180;
+const movingAvg = (a, h) => {
+  const out = new Array(a.length);
+  for (let i = 0; i < a.length; i++) {
+    let s = 0, n = 0;
+    for (let j = Math.max(0, i - h); j <= Math.min(a.length - 1, i + h); j++) { s += a[j]; n++; }
+    out[i] = s / n;
+  }
+  return out;
+};
+export function curves(samples, { minLean = 12, minSec = 1.5 } = {}) {
+  const n = samples.length;
+  if (n < 20) return [];
+  const hasLean = samples.some(p => Math.abs(p.l) > 0.5);
+  const raw = samples.map(p => (p.s < 15 ? 0 : hasLean ? p.l : Math.atan(p.gx) / RAD));
+  // media su mezzo secondo, ma non sopra i punti lenti né oltre un buco di registrazione
+  const x = movingAvg(raw, 2).map((v, i) => (samples[i].s < 15 || (i && samples[i].t - samples[i - 1].t >= 3000) ? 0 : v));
+  const gy = movingAvg(samples.map(p => p.gy), 2);
+  const cum = cumulative(samples);
+  let runs = [];
+  for (let i = 0; i < n;) {
+    if (Math.abs(x[i]) <= 6) { i++; continue; }
+    const sg = Math.sign(x[i]);
+    let j = i;
+    while (j + 1 < n && Math.sign(x[j + 1]) === sg && Math.abs(x[j + 1]) > 6 && samples[j + 1].t - samples[j].t < 3000) j++;
+    runs.push({ i0: i, i1: j, dir: sg });
+    i = j + 1;
+  }
+  // stessa curva con un attimo di raddrizzata in mezzo (curve a doppio raggio)
+  const merged = [];
+  for (const r of runs) {
+    const last = merged[merged.length - 1];
+    if (last && last.dir === r.dir && samples[r.i0].t - samples[last.i1].t < 1200) last.i1 = r.i1;
+    else merged.push({ ...r });
+  }
+  const out = [];
+  let prevEnd = 0;
+  for (const r of merged) {
+    const { i0, i1, dir } = r;
+    if ((samples[i1].t - samples[i0].t) / 1000 < minSec) continue;
+    let apex = i0, peak = 0, vMin = Infinity, gLat = 0;
+    for (let k = i0; k <= i1; k++) {
+      // massimo robusto: il minimo su tre campioni vicini (niente picchi isolati)
+      const v = Math.min(...[k - 1, k, k + 1].filter(q => q >= i0 && q <= i1).map(q => dir * raw[q]));
+      if (v > peak) { peak = v; apex = k; }
+      vMin = Math.min(vMin, samples[k].s);
+      gLat = Math.max(gLat, Math.abs(samples[k].gx));
+    }
+    if (peak < minLean) continue;
+    // frenata: l'ultimo tratto con decelerazione oltre 0,12 G che finisce poco prima dell'ingresso
+    // (o continua dentro la curva), cercato negli ultimi 10 s e non oltre la curva precedente
+    let b1 = -1;
+    for (let k = Math.min(apex, n - 1); k >= Math.max(prevEnd, i0 - 100); k--) {
+      if (gy[k] < -0.12) { b1 = k; break; }
+      if (k < i0 && samples[i0].t - samples[k].t > 2000) break;
+    }
+    let brake = null;
+    if (b1 >= 0) {
+      let b0 = b1;
+      while (b0 - 1 >= Math.max(prevEnd, i0 - 100) && gy[b0 - 1] < -0.12) b0--;
+      let g = 0; for (let k = b0; k <= b1; k++) g = Math.max(g, -samples[k].gy);
+      if (b1 - b0 >= 3 && g > 0.15) brake = { b0, b1, g, from: Math.max(0, cum[i0] - cum[b0]), v: samples[b0].s, trail: b1 > i0 + 4 };
+    }
+    out.push({
+      i0, i1, apex, dir, lean: peak, t: samples[i0].t, sec: (samples[i1].t - samples[i0].t) / 1000,
+      vIn: samples[i0].s, vMin, vOut: samples[i1].s, gLat, la: samples[apex].la, lo: samples[apex].lo, d: cum[i0],
+      len: cum[i1] - cum[i0], brakeG: brake ? brake.g : 0, brake,
+    });
+    prevEnd = i1;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ GPX
+const xmlEsc = s => String(s).replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
+// Traccia GPX 1.1 (un punto ogni mezzo secondo), con velocità e piega come estensioni.
+// Un buco nella registrazione apre un nuovo segmento.
+export function toGPX({ title, started_at }, samples) {
+  const t0 = new Date(started_at).getTime();
+  const iso = t => new Date(t0 + t).toISOString();
+  const head = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Piega" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" xmlns:piega="https://salvatoresa.github.io/telemetria-moto/gpx/1">
+<metadata><name>${xmlEsc(title || 'Giro')}</name><time>${iso(0)}</time></metadata>
+<trk><name>${xmlEsc(title || 'Giro')}</name><type>motorcycling</type>
+<trkseg>`;
+  const pts = [];
+  let last = -Infinity, prevT = null;
+  for (const p of samples) {
+    if (prevT != null && p.t - prevT >= 10000) pts.push('</trkseg>\n<trkseg>');
+    prevT = p.t;
+    if (p.t - last < 500) continue;
+    last = p.t;
+    pts.push(`<trkpt lat="${p.la.toFixed(7)}" lon="${p.lo.toFixed(7)}">${p.al != null ? `<ele>${Math.round(p.al)}</ele>` : ''}<time>${iso(p.t)}</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:speed>${(p.s / 3.6).toFixed(2)}</gpxtpx:speed></gpxtpx:TrackPointExtension><piega:lean>${p.l.toFixed(1)}</piega:lean><piega:glat>${p.gx.toFixed(2)}</piega:glat><piega:glong>${p.gy.toFixed(2)}</piega:glong></extensions></trkpt>`);
+  }
+  return `${head}\n${pts.join('\n')}\n</trkseg>\n</trk>\n</gpx>\n`;
+}
+
+// ------------------------------------------------------------------ stesso tratto in due giri
+// Trova i tratti di strada percorsi da entrambi i giri (stesso verso) e, punto per punto, il
+// distacco in secondi. Le tracce vengono ricampionate ogni 10 m; un punto di A è abbinato al punto
+// di B più vicino entro 20 m con una direzione simile, proseguendo in avanti lungo B.
+export function matchTracks(A, B, { step = 10, near = 20, minLen = 300 } = {}) {
+  const res = { stretches: [], gainA: new Float64Array(A.length).fill(NaN), bOnA: new Float64Array(B.length).fill(NaN) };
+  if (A.length < 2 || B.length < 2) return res;
+  const la0 = A[0].la, lo0 = A[0].lo, kx = 111320 * Math.cos(la0 * RAD), ky = 111320;
+  const cumA = cumulative(A), cumB = cumulative(B);
+  const rs = (S, cum) => {
+    const out = [], total = cum[cum.length - 1];
+    let k = 0;
+    for (let d = 0; d <= total; d += step) {
+      while (k < cum.length - 2 && cum[k + 1] < d) k++;
+      const a = S[k], b = S[k + 1], seg = cum[k + 1] - cum[k];
+      const f = seg > 0 ? Math.max(0, Math.min(1, (d - cum[k]) / seg)) : 0;
+      const la = a.la + (b.la - a.la) * f, lo = a.lo + (b.lo - a.lo) * f;
+      out.push({ x: (lo - lo0) * kx, y: (la - la0) * ky, la, lo, t: a.t + (b.t - a.t) * f, d, i: k, f, gap: b.t - a.t > 5000 });
+    }
+    for (let q = 0; q < out.length; q++) {
+      const p1 = out[Math.max(0, q - 2)], p2 = out[Math.min(out.length - 1, q + 2)];
+      out[q].h = Math.atan2(p2.x - p1.x, p2.y - p1.y);
+    }
+    return out;
+  };
+  const PA = rs(A, cumA), PB = rs(B, cumB);
+  const C = 25, key = (x, y) => `${Math.floor(x / C)},${Math.floor(y / C)}`, grid = new Map();
+  PB.forEach((p, j) => { if (p.gap) return; const k = key(p.x, p.y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(j); });
+  const cands = p => {
+    const cx = Math.floor(p.x / C), cy = Math.floor(p.y / C), out = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const j of grid.get(`${cx + dx},${cy + dy}`) || []) {
+        const q = PB[j], d = Math.hypot(q.x - p.x, q.y - p.y);
+        let dh = Math.abs(q.h - p.h) % (2 * Math.PI); if (dh > Math.PI) dh = 2 * Math.PI - dh;
+        if (d < near && dh < 45 * RAD) out.push({ j, d });
+      }
+    }
+    return out;
+  };
+  const runs = [];
+  let cur = null, miss = 0;
+  const close = () => { if (cur && PA[cur[cur.length - 1][0]].d - PA[cur[0][0]].d >= minLen) runs.push(cur); cur = null; miss = 0; };
+  for (let k = 0; k < PA.length; k++) {
+    if (PA[k].gap) { close(); continue; }
+    const cs = cands(PA[k]);
+    if (cur) {
+      const lastJ = cur[cur.length - 1][1];
+      const ok = cs.filter(c => c.j > lastJ && c.j <= lastJ + 6 + miss * 2).sort((a, b) => a.d - b.d)[0];
+      if (ok) { cur.push([k, ok.j]); miss = 0; continue; }
+      if (cs.some(c => c.j === lastJ)) continue;   // B più lento qui: stesso punto
+      if (++miss <= 3) continue;
+      close();
+    }
+    const best = cs.sort((a, b) => a.d - b.d)[0];
+    if (best) cur = [[k, best.j]];
+  }
+  close();
+  for (const run of runs) {
+    const [a0, b0] = run[0], [a1, b1] = run[run.length - 1];
+    const gain = run.map(([k, j]) => ((PB[j].t - PB[b0].t) - (PA[k].t - PA[a0].t)) / 1000);
+    // distacco sui campioni di A e posizione dei campioni di B sull'asse delle distanze di A
+    for (let q = 0; q + 1 < run.length; q++) {
+      const [k1, j1] = run[q], [k2, j2] = run[q + 1];
+      for (let i = PA[k1].i; i <= PA[k2].i + 1 && i < A.length; i++) {
+        const dd = PA[k2].d - PA[k1].d, f = dd > 0 ? Math.max(0, Math.min(1, (cumA[i] - PA[k1].d) / dd)) : 0;
+        if (cumA[i] >= PA[k1].d - 1 && cumA[i] <= PA[k2].d + 1) res.gainA[i] = gain[q] + (gain[q + 1] - gain[q]) * f;
+      }
+      for (let i = PB[j1].i; i <= PB[j2].i + 1 && i < B.length; i++) {
+        const dd = PB[j2].d - PB[j1].d, f = dd > 0 ? (cumB[i] - PB[j1].d) / dd : 0;
+        if (f >= -0.01 && f <= 1.01) res.bOnA[i] = PA[k1].d + (PA[k2].d - PA[k1].d) * Math.max(0, Math.min(1, f));
+      }
+    }
+    const iA0 = PA[a0].i, iA1 = Math.min(A.length - 1, PA[a1].i + 1), iB0 = PB[b0].i, iB1 = Math.min(B.length - 1, PB[b1].i + 1);
+    const maxLean = (S, i0, i1) => { let m = 0; for (let i = i0; i <= i1; i++) if (S[i].s > 10) m = Math.max(m, Math.abs(S[i].l)); return m; };
+    const tA = (PA[a1].t - PA[a0].t) / 1000, tB = (PB[b1].t - PB[b0].t) / 1000, len = PA[a1].d - PA[a0].d;
+    // pezzi di circa 100 m: chi ha guadagnato tempo in ognuno (per colorare la mappa)
+    const pieces = [];
+    for (let q = 0; q < run.length - 1; q += 10) {
+      const e = Math.min(run.length - 1, q + 10);
+      pieces.push({ pts: run.slice(q, e + 1).map(([k]) => [PA[k].la, PA[k].lo]), gain: gain[e] - gain[q] });
+    }
+    res.stretches.push({
+      iA0, iA1, iB0, iB1, len, tA, tB, gain: tB - tA, dA0: PA[a0].d, dA1: PA[a1].d,
+      vA: len / tA * 3.6, vB: len / tB * 3.6, leanA: maxLean(A, iA0, iA1), leanB: maxLean(B, iB0, iB1), pieces,
+    });
+  }
+  return res;
+}

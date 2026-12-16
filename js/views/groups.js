@@ -1,7 +1,7 @@
 // Gruppi, inviti, uscite di gruppo con posizione live e replay.
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, ago, I } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, ago, staleText, I } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { decode } from '../track.js';
@@ -165,7 +165,9 @@ export async function viewSession(app, { params: [sid] }) {
         markers[p.user_id]._upd = p.updated_at; markers[p.user_id]._spd = p.speed;
       }
       const list = Object.entries(markers);
-      $('#who').innerHTML = list.length ? list.map(([uid, m]) => `<button class="item" data-fly="${uid}" style="width:100%;text-align:left"><span class="marker-dot" style="background:${colorOf[uid]};flex:none"></span><div class="grow"><div class="t">${esc(nameOf(uid))}</div><div class="s">${fmtInt(m._spd || 0)} km/h · ${ago(m._upd)}</div></div></button>`).join('')
+      // chi non manda più la posizione resta sulla mappa sbiadito, con da quanto tace
+      for (const [, m] of list) m.setOpacity(staleText(m._upd) ? 0.45 : 1);
+      $('#who').innerHTML = list.length ? list.map(([uid, m]) => { const st = staleText(m._upd); return `<button class="item${st ? ' stale' : ''}" data-fly="${uid}" style="width:100%;text-align:left"><span class="marker-dot" style="background:${colorOf[uid]};flex:none"></span><div class="grow"><div class="t">${esc(nameOf(uid))}</div><div class="s">${st ? `<span style="color:var(--warn)">${st}</span>` : `${fmtInt(m._spd || 0)} km/h · ${ago(m._upd)}`}</div></div></button>`; }).join('')
         : '<p class="empty">Nessuno sta registrando in questo momento.</p>';
       $$('[data-fly]').forEach(b => b.onclick = () => map.flyTo(markers[b.dataset.fly].getLatLng(), 15));
       if (list.length && !draw.fitted) { map.fitBounds(L.latLngBounds(list.map(([, m]) => m.getLatLng())).pad(0.3), { maxZoom: 15 }); draw.fitted = true; }
@@ -182,7 +184,7 @@ export async function viewSession(app, { params: [sid] }) {
       if (!rows) return;
       const here = new Set(rows.map(r => r.user_id));
       draw(rows.concat(Object.keys(markers).filter(uid => !here.has(uid)).map(uid => ({ user_id: uid, active: false }))));
-    }, 20000);
+    }, 15000);
   }
 
   async function replay() {

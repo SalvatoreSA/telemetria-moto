@@ -14,7 +14,8 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric }) {
     const L = 34, Rr = 6, T = 8, B = 18, pw = W - L - Rr, ph = H - T - B;
     const xmax = x[x.length - 1] || 1;
     let ymin = Infinity, ymax = -Infinity;
-    for (const s of series) for (let i = 0; i < s.y.length; i++) { const v = s.y[i]; if (v < ymin) ymin = v; if (v > ymax) ymax = v; }
+    // valori mancanti (null o NaN): non contano per la scala e interrompono la linea
+    for (const s of series) for (let i = 0; i < s.y.length; i++) { const v = s.y[i]; if (v == null || !isFinite(v)) continue; if (v < ymin) ymin = v; if (v > ymax) ymax = v; }
     if (!isFinite(ymin)) { ymin = 0; ymax = 1; }
     if (symmetric) { const m = Math.max(Math.abs(ymin), Math.abs(ymax), 1); ymin = -m; ymax = m; }
     else { ymin = Math.min(0, ymin); }
@@ -34,7 +35,12 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric }) {
       const xs = s.x || x;
       c.strokeStyle = s.color; c.lineWidth = s.width || 1.6; c.beginPath();
       const step = Math.max(1, Math.floor(s.y.length / (pw * 2)));
-      for (let i = 0; i < s.y.length; i += step) { const px = X(xs[i]), py = Y(s.y[i]); i ? c.lineTo(px, py) : c.moveTo(px, py); }
+      let pen = false;
+      for (let i = 0; i < s.y.length; i += step) {
+        const v = s.y[i], xv = xs[i];
+        if (v == null || !isFinite(v) || xv == null || !isFinite(xv)) { pen = false; continue; }
+        const px = X(xv), py = Y(v); pen ? c.lineTo(px, py) : c.moveTo(px, py); pen = true;
+      }
       c.stroke();
     }
     if (cursor != null) {

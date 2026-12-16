@@ -1,5 +1,5 @@
 // Archivio locale: la registrazione in corso e i giri in attesa di essere caricati.
-const DB = 'piega', VER = 1;
+const DB = 'piega', VER = 2;
 let dbp = null;
 
 function open() {
@@ -11,8 +11,12 @@ function open() {
       if (!d.objectStoreNames.contains('chunks')) d.createObjectStore('chunks', { autoIncrement: true });
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
       if (!d.objectStoreNames.contains('pending')) d.createObjectStore('pending', { keyPath: 'id' });
+      // registrazioni diagnostiche: blocchi di dati grezzi e descrizione di ognuna
+      if (!d.objectStoreNames.contains('diag')) d.createObjectStore('diag', { keyPath: ['id', 'seq'] });
+      if (!d.objectStoreNames.contains('diagmeta')) d.createObjectStore('diagmeta', { keyPath: 'id' });
     };
-    r.onsuccess = () => res(r.result);
+    // un'altra scheda con una versione nuova dell'app deve poter aggiornare l'archivio
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); dbp = null; }; res(r.result); };
     r.onerror = () => rej(r.error);
   });
   return dbp;
@@ -42,4 +46,13 @@ export const idb = {
   putPending: ride => tx('pending', 'readwrite', s => { s.put(ride); }),
   allPending: () => tx('pending', 'readonly', s => req(s.getAll())),
   delPending: id => tx('pending', 'readwrite', s => { s.delete(id); }),
+  // registrazioni diagnostiche
+  putDiag: chunk => tx('diag', 'readwrite', s => { s.put(chunk); }),
+  diagChunks: id => tx('diag', 'readonly', s => req(s.getAll(IDBKeyRange.bound([id, 0], [id, Infinity])))),
+  putDiagMeta: m => tx('diagmeta', 'readwrite', s => { s.put(m); }),
+  allDiagMeta: () => tx('diagmeta', 'readonly', s => req(s.getAll())),
+  delDiag: async id => {
+    await tx('diag', 'readwrite', s => { s.delete(IDBKeyRange.bound([id, 0], [id, Infinity])); });
+    await tx('diagmeta', 'readwrite', s => { s.delete(id); });
+  },
 };

@@ -8,10 +8,14 @@
 // "teorica" atan(v·ω/g): pilota che si sporge dentro (moto meno piegata) o fuori, gomme larghe.
 import { Recorder, calibrationFrom, CRASH } from '../js/recorder.js';
 import { stats } from '../js/track.js';
+import { DiagLog } from '../js/diag.js';
+import { replay } from './replay.mjs';
 
 let T = 0;                       // tempo simulato in ms
+// nelle prove della diagnostica l'orologio ha la risoluzione di uno vero (0,01 ms o più grossa)
+let QUANT = false;
 const T0 = Date.UTC(2026, 11, 15, 9, 0, 0);
-Object.defineProperty(performance, 'now', { value: () => T, configurable: true });
+Object.defineProperty(performance, 'now', { value: () => (QUANT ? Math.round(T * 100) / 100 : T), configurable: true });
 Date.now = () => T0 + T;
 
 const G = 9.81, RAD = Math.PI / 180;
@@ -47,7 +51,7 @@ function deviceAxes(psi, phi, mount) {
 
 const H = 1.0;   // altezza del telefono da terra (m)
 // side: telefono spostato di lato rispetto al centro della moto (m, + a destra)
-function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0 } = {}) {
+function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0, diag = false, noSpeed = false } = {}) {
   const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0, P: [] };
   const crashes = [];
   const sgn = ios ? -1 : 1;
@@ -70,11 +74,19 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
     rec = new Recorder({ cal: cal ? calibrationFrom(sc(m, 1 / 180), null) : null, onCrash: e => crashes.push(T) });
   }
   rec.running = true; rec.t0 = Date.now();
+  // registrazione diagnostica come nell'app: copia di sensori, GPS e campioni del cruscotto
+  if (diag) {
+    rec.diag = new DiagLog({ cal: rec.cal, crash: true });
+    const m = rec.motion.bind(rec), f = rec.fix.bind(rec);
+    rec.motion = e => { rec.diag.motion(e); m(e); };
+    rec.fix = p => { rec.diag.fix(p); f(p); };
+  }
   const log = [];
   // segue un profilo: ogni passo dà velocità desiderata e raggio di curva (+ destra, - sinistra, 0 dritto)
   // hang: piega della moto = piega teorica × (1 + hang) (−0,2 pilota dentro, +0,12 gomme larghe)
   // tilt: moto ferma inclinata (gradi, + destra), per esempio un piede a terra
-  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0 }) {
+  // pause: app in secondo piano (la moto va avanti, il telefono non registra nulla)
+  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0, pause = false }) {
     const dt = 1 / 60;
     const steps = Math.round(seconds * 60);
     for (let k = 0; k < steps; k++) {
@@ -82,9 +94,12 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
       const dv = Math.max(-accel * dt, Math.min(accel * dt, vTarget - st.v));
       const aLong = dv / dt;
       st.v = Math.max(0, st.v + dv);
-      // curva con ingresso graduale: la velocità di imbardata cresce in circa 1 s
+      // curva con ingresso graduale: la velocità di imbardata cresce in circa 1 s. Due filtri in
+      // fila: così anche il rollio parte e finisce dolcemente (con uno solo la piega partirebbe di
+      // colpo a 60°/s e il telefono, che sta in alto, sentirebbe un finto urto a ogni curva)
       const psiDotTarget = R ? st.v / R : 0;
-      st.psiDot = (st.psiDot || 0) + (psiDotTarget - (st.psiDot || 0)) * (1 - Math.exp(-dt / 0.35));
+      st.psiDot1 = (st.psiDot1 || 0) + (psiDotTarget - (st.psiDot1 || 0)) * (1 - Math.exp(-dt / 0.2));
+      st.psiDot = (st.psiDot || 0) + (st.psiDot1 - (st.psiDot || 0)) * (1 - Math.exp(-dt / 0.2));
       st.psi += st.psiDot * dt;
       const phiK = st.v > 0.5 ? Math.atan(st.v * st.psiDot / G) : 0;
       // la piega della moto segue quella voluta con un minimo di inerzia
@@ -108,12 +123,13 @@ function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 
       const vib = lie ? 0.03 : st.phoneOff ? 0.2 : st.v > 0.5 ? 0.5 : 0.3;
       let r = reading(lie || st.phoneOff ? [0, 0, 0] : aKin, lie || st.phoneOff ? [0, 0, 0] : omega, axes, bump, vib);
       if (impact && k === 2) { const g = impact * G * sgn; r.accelerationIncludingGravity.x += g; st.impactT = T; }
+      if (pause) continue;
       if (sensors) rec.motion(r);
       // GPS a 1 Hz con rumore
       if (k % 60 === 0) {
         const n = st.y + gauss(1.5 * noise), e = st.x + gauss(1.5 * noise);
         rec.fix({ coords: { latitude: st.lat0 + n / 111320, longitude: st.lon0 + e / (111320 * Math.cos(st.lat0 * RAD)),
-          accuracy: 5, speed: ios && st.v < 0.5 ? -1 : Math.max(0, st.v + gauss(0.15 * noise)), heading: ios ? -1 : null, altitude: 120 } });
+          accuracy: 5, speed: noSpeed ? null : ios && st.v < 0.5 ? -1 : Math.max(0, st.v + gauss(0.15 * noise)), heading: ios ? -1 : null, altitude: 120 } });
       }
       if (k % 6 === 0) { rec.emit(); const s = rec.samples[rec.samples.length - 1]; if (s) log.push({ ...s, live: rec.lean, trueLean: phi / RAD * (lie ? 0 : 1), trueK: phiK / RAD, trueV: st.v, trueGx: st.v * st.psiDot / G, trueGy: aLong / G }); }
     }
@@ -216,6 +232,52 @@ const brakeWin = [['staccata in curva a destra, fine giro', 88, 94], ['staccata 
   ['staccata in curva a destra, dal vivo', 88, 94, true], ['staccata in curva a sinistra, dal vivo', 103, 109, true]];
 leanRun('telefono al centro, staccate in curva', {}, brakes, brakeWin, 2.5);
 leanRun('telefono di lato e girato di 20°, staccate in curva', { side: 0.3, mount: { tilt: 25 * RAD, roll: 4 * RAD, yaw: 20 * RAD } }, brakes, brakeWin, 2.5);
+
+// ---------------------------------------------------------------- registrazione diagnostica
+// Il giro registrato con i dati grezzi, salvato come file e ripassato nel registratore, deve dare
+// la stessa piega: è quello che servirà per analizzare i giri veri.
+for (const ios of [false, true]) {
+  T = 0; QUANT = true;
+  const run = makeRun({ ios, mount: { tilt: 25 * RAD, roll: 4 * RAD }, diag: true });
+  run.drive(4, { v: 0 });
+  for (const [sec, o] of [...warm, [12, { v: 70 / 3.6, R: 90, hang: -0.25 }], [3, { v: 70 / 3.6 }], [8, { v: 60 / 3.6, R: -60 }], [6, { v: 0, accel: 5 }]]) run.drive(sec, o);
+  const fin = run.rec.finalize().map(p => ({ ...p }));
+  const file = JSON.parse(JSON.stringify({ format: 'piega-diag', meta: run.rec.diag.meta, chunks: [run.rec.diag.take()] }));
+  const kb = JSON.stringify(file).length / 1024;
+  // DIAGOUT=cartella: salva il file, per provare test/replay.mjs a mano
+  if (process.env.DIAGOUT) (await import('node:fs')).writeFileSync(`${process.env.DIAGOUT}/sim-${ios ? 'iphone' : 'android'}.json.gz`, (await import('node:zlib')).gzipSync(JSON.stringify(file)));
+  const res = replay(file);
+  const liveDiff = res.trace.map((p, i) => Math.abs(p.l - (run.log[i]?.live ?? NaN)));
+  const n = Math.min(fin.length, res.samples.length);
+  const finDiff = Array.from({ length: n }, (_, i) => Math.abs(fin[i].l - res.samples[i].l));
+  const tag = ios ? 'iPhone' : 'Android';
+  check(`${tag}: diagnostica, ripasso della piega dal vivo`, res.trace.length === run.log.length && Math.max(...liveDiff) < 0.5, `${res.trace.length} campioni, scarto massimo ${Math.max(...liveDiff).toFixed(2)}°`);
+  check(`${tag}: diagnostica, ripasso della piega a fine giro`, n === fin.length && Math.max(...finDiff) < 0.5, `scarto massimo ${Math.max(...finDiff).toFixed(2)}°`);
+  check(`${tag}: diagnostica, versi appresi uguali`, res.rec.sYaw.value === run.rec.sYaw.value && res.rec.sRoll.value === run.rec.sRoll.value && res.rec.sLong.value === run.rec.sLong.value);
+  QUANT = false;
+  check(`${tag}: diagnostica, dimensione`, kb / (T / 3600000) < 25000, `${Math.round(kb)} kB per ${Math.round(T / 1000)} s (${(kb / (T / 3600000) / 1024).toFixed(1)} MB/ora prima della compressione)`);
+}
+
+// ---------------------------------------------------------------- interruzione (app in secondo piano)
+// la moto fa una curva mentre il telefono è fermo: tra l'ultimo punto e il primo dopo la ripresa
+// la corda è molto più corta della strada fatta, e non va usata per la velocità
+for (const noSpeed of [false, true]) {
+  T = 0;
+  const run = makeRun({ mount: { tilt: 25 * RAD, roll: 4 * RAD }, noSpeed });
+  run.drive(4, { v: 0 });
+  for (const [sec, o] of warm) run.drive(sec, o);
+  run.drive(12, { v: 60 / 3.6, R: 80, pause: true });
+  run.drive(8, { v: 60 / 3.6, pause: true });
+  run.drive(6, { v: 60 / 3.6 });
+  const err = (a, b) => Math.max(...run.log.filter(p => p.t > a * 1000 && p.t < b * 1000).map(p => Math.abs(p.s - p.trueV * 3.6)));
+  // il confronto è con il rumore normale della stessa velocità, prima dell'interruzione
+  const before = err(20, 37), after = err(57, 63);
+  const fin = run.rec.finalize();
+  const hole = Math.max(...fin.slice(1).map((p, i) => p.t - fin[i].t));
+  check(`interruzione di 20 s in curva${noSpeed ? ', GPS senza velocità' : ''}: velocità giusta alla ripresa, buco nel giro, nessun allarme`,
+    after < Math.max(3, before * 1.5) && hole > 19000 && run.crashes.length === 0,
+    `errore alla ripresa ${after.toFixed(1)} km/h (prima ${before.toFixed(1)}), buco ${(hole / 1000).toFixed(1)} s`);
+}
 
 // ---------------------------------------------------------------- cadute e falsi allarmi
 function scenario(name, steps, expectCrash, opts = {}) {

@@ -1,9 +1,9 @@
 // Giri: elenco, analisi, condivisione, confronto ed esplorazione dei giri pubblici.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
-import { decode, cumulative, thin, bodyLean } from '../track.js';
+import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, matchTracks } from '../track.js';
 import { makeMap, coloredTrack, METRICS, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { lineChart, ggChart } from '../charts.js';
 import { idb } from '../idb.js';
@@ -58,8 +58,11 @@ function renderRide(app, { ride, track, pending, shared }) {
   const samples = decode(track);
   const cum = cumulative(samples);
   const body = bodyLean(samples), hasK = samples.some(p => p.k != null);
+  const holes = gaps(samples), holeMs = holes.reduce((a, g) => a + g.ms, 0);
+  const cv = curves(samples);
   const own = me.id && ride.owner_id === me.id;
   let metric = 'speed', cmp = null;
+  const fmtGain = g => `${g >= 0 ? '+' : '−'}${fmt1(Math.abs(g))} s`;
   const back = shared ? (me.id ? '#/' : null) : '#/giri';
   app.innerHTML = `<div class="page">
     <div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1 id="ttl">${esc(ride.title)}</h1>${own && !pending ? `<button class="btn icon ghost" id="shareBtn" aria-label="Condividi">${I.share}</button>` : ''}</div>
@@ -76,6 +79,7 @@ function renderRide(app, { ride, track, pending, shared }) {
       <div class="stat g"><b class="cu">${fmt2(ride.max_g_accel)}</b><span>G accel. max</span></div>
     </div>
     ${body != null ? `<p class="small muted body-note"><b class="${Math.abs(body) < 1.5 ? 'mid' : body > 0 ? 'in' : 'out'}">${body >= 0 ? '+' : '−'}${fmt1(Math.abs(body))}°</b> ${Math.abs(body) < 1.5 ? 'Nelle curve la moto ha piegato quanto richiesto dalla curva: corpo in linea con la moto.' : body > 0 ? 'Nelle curve la moto ha piegato meno di quanto richiesto dalla curva: il corpo stava dentro.' : 'Nelle curve la moto ha piegato più di quanto richiesto dalla curva: corpo fuori, o gomme larghe.'}</p>` : ''}
+    ${holes.length ? `<p class="small muted gap-note"><b>Registrazione interrotta ${holes.length === 1 ? 'una volta' : holes.length + ' volte'}</b> (${holeMs < 90000 ? Math.round(holeMs / 1000) + ' s' : Math.round(holeMs / 60000) + ' min'} senza dati): app in secondo piano, schermo spento o GPS assente. Sulla mappa il tratto mancante è tratteggiato.</p>` : ''}
     ${samples.length < 2 ? '<p class="empty">Traccia non disponibile.</p>' : `
     <div class="seg" id="met">${Object.entries(METRICS).map(([k, m]) => `<button data-m="${k}" class="${k === metric ? 'on' : ''}">${m.label}</button>`).join('')}</div>
     <div class="map" id="map" style="margin-top:8px"></div>
@@ -86,8 +90,12 @@ function renderRide(app, { ride, track, pending, shared }) {
     ${hasK ? '<div class="legend"><span><i style="background:#4fb4ff"></i>moto (misurata)</span><span><i style="background:rgba(255,255,255,.5)"></i>richiesta dalla curva (moto + pilota)</span></div>' : ''}
     <h3>Forze G</h3><div class="chart" id="cG"></div>
     <div class="legend"><span><i style="background:var(--g)"></i>laterale</span><span><i style="background:#ff9a6b"></i>longitudinale</span><span id="cmpLeg"></span></div>
+    <div id="cmpD" hidden><h3>Distacco <span class="small" style="text-transform:none;letter-spacing:0">(secondi, sopra: questo giro in vantaggio)</span></h3><div class="chart" id="cD"></div></div>
     <h3>Cerchio G</h3><div class="gg" id="gg"></div>
-    <div class="row" style="margin-top:16px"><button class="btn grow" id="cmpBtn">Confronta con un altro giro</button></div>`}
+    <div class="row" style="margin-top:16px"><button class="btn grow" id="cmpBtn">Confronta con un altro giro</button><button class="btn" id="gpxBtn" title="Esporta la traccia GPX">${I.share} GPX</button></div>
+    <div id="cmpBox"></div>
+    <h3>Curve</h3>
+    <div id="curves"></div>`}
     ${own && !pending ? `<h3>Gestisci</h3><div class="stack">
       <button class="btn" id="ren">Rinomina</button>
       ${ride.group_id ? '<p class="small muted" style="margin:0">Giro di gruppo: lo vedono tutti i membri del gruppo.</p>' : ''}
@@ -126,13 +134,14 @@ function renderRide(app, { ride, track, pending, shared }) {
   function setCursor(i) {
     const p = samples[i];
     cursorMk.setLatLng([p.la, p.lo]);
-    ro.innerHTML = `<div><b>${fmtInt(p.s)}</b><span>km/h</span></div><div><b style="color:${p.l < 0 ? 'var(--left)' : 'var(--right)'}">${fmtInt(Math.abs(p.l))}° ${p.l < -1 ? 'sx' : p.l > 1 ? 'dx' : ''}</b><span>piega</span></div><div><b>${fmt2(Math.hypot(p.gx, p.gy))}</b><span>G</span></div><div><b>${fmtKm(cum[i])}</b><span>km · ${fmtDur(p.t / 1000)}</span></div>`;
+    ro.innerHTML = `<div><b>${fmtInt(p.s)}</b><span>km/h</span></div><div><b style="color:${p.l < 0 ? 'var(--left)' : 'var(--right)'}">${fmtInt(Math.abs(p.l))}° ${p.l < -1 ? 'sx' : p.l > 1 ? 'dx' : ''}</b><span>piega</span></div><div><b>${fmt2(Math.hypot(p.gx, p.gy))}</b><span>G</span></div><div><b>${fmtKm(cum[i])}</b><span>km · ${fmtDur(p.t / 1000)}</span></div>${cmp && isFinite(cmp.m.gainA[i]) ? `<div><b style="color:${cmp.m.gainA[i] >= 0 ? 'var(--ok)' : 'var(--bad)'}">${fmtGain(cmp.m.gainA[i])}</b><span>distacco</span></div>` : ''}`;
     charts.forEach(c => c.setCursor(i));
     gg.set(p);
   }
   const mk = () => {
     charts.forEach(c => c.destroy()); charts.length = 0;
-    const sx = cmp ? { x: cmp.cum } : null;
+    // il giro di confronto è messo sulle distanze di questo: solo nei tratti in comune
+    const sx = cmp ? { x: Array.from(cmp.m.bOnA) } : null;
     charts.push(lineChart($('#cS'), { x: cum, yLabel: 'km/h', onCursor: setCursor, series: [
       ...(cmp ? [{ ...sx, y: cmp.samples.map(p => p.s), color: 'rgba(255,214,74,.55)' }] : []),
       { y: samples.map(p => p.s), color: '#ff5a1f' }] }));
@@ -142,6 +151,8 @@ function renderRide(app, { ride, track, pending, shared }) {
       { y: samples.map(p => p.l), color: '#4fb4ff' }] }));
     charts.push(lineChart($('#cG'), { x: cum, yLabel: 'G', symmetric: true, onCursor: setCursor, series: [
       { y: samples.map(p => p.gy), color: '#ff9a6b', width: 1.2 }, { y: samples.map(p => p.gx), color: '#b7f34a' }] }));
+    if (cmp && cmp.m.stretches.length) charts.push(lineChart($('#cD'), { x: cum, yLabel: 's', symmetric: true, onCursor: setCursor, series: [
+      { y: Array.from(cmp.m.gainA), color: '#ffd64a' }] }));
   };
   mk();
   setCursor(0);
@@ -154,30 +165,91 @@ function renderRide(app, { ride, track, pending, shared }) {
     setCursor(best);
   });
 
+  // ------------------------------------------------ curve una per una
+  const curvesBox = $('#curves');
+  let cvSort = 'order', cvAll = false;
+  const drawCurves = () => {
+    if (!cv.length) { curvesBox.innerHTML = '<p class="small muted">Nessuna curva con più di 12° di piega.</p>'; return; }
+    const nR = cv.filter(c => c.dir > 0).length;
+    const list = cv.map((c, k) => ({ c, k })).sort((a, b) => cvSort === 'lean' ? b.c.lean - a.c.lean : cvSort === 'brake' ? b.c.brakeG - a.c.brakeG : a.k - b.k);
+    const shown = cvAll ? list : list.slice(0, 8);
+    curvesBox.innerHTML = `<p class="small muted" style="margin-top:0">${cv.length} curve: ${nR} a destra, ${cv.length - nR} a sinistra. Tocca una curva per vederla sulla mappa.</p>
+      <div class="seg" id="cvSort"><button data-s="order" class="${cvSort === 'order' ? 'on' : ''}">In ordine</button><button data-s="lean" class="${cvSort === 'lean' ? 'on' : ''}">Più piegate</button><button data-s="brake" class="${cvSort === 'brake' ? 'on' : ''}">Frenate</button></div>
+      <div class="list" style="margin-top:8px">${shown.map(({ c, k }) => `<button class="item curve" data-ci="${k}">
+        <span class="cnum ${c.dir > 0 ? 'r' : 'l'}">${k + 1}</span>
+        <div class="grow"><div class="t">${c.dir > 0 ? 'Destra' : 'Sinistra'} · ${fmtInt(c.lean)}°</div>
+        <div class="s">${fmtInt(c.vIn)} → ${fmtInt(c.vMin)} → ${fmtInt(c.vOut)} km/h${c.brake ? ` · frenata ${fmt2(c.brakeG)} G da ${fmtInt(c.brake.v)} km/h${c.brake.trail ? ', anche dentro la curva' : `, ${fmtInt(c.brake.from)} m prima`}` : ''}</div></div>
+        <div class="k"><b>${fmtKm(c.d)}</b><span>km</span></div></button>`).join('')}</div>
+      ${list.length > 8 ? `<button class="btn block" id="cvMore" style="margin-top:8px">${cvAll ? 'Mostra meno' : `Mostra tutte (${list.length})`}</button>` : ''}`;
+    curvesBox.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { cvSort = b.dataset.s; drawCurves(); });
+    const more = curvesBox.querySelector('#cvMore');
+    if (more) more.onclick = () => { cvAll = !cvAll; drawCurves(); };
+    curvesBox.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => {
+      const c = cv[+b.dataset.ci];
+      setCursor(c.apex);
+      // senza animazione: se si cambia pagina a metà zoom Leaflet va in errore
+      map.fitBounds(L.latLngBounds(samples.slice(c.brake ? c.brake.b0 : c.i0, c.i1 + 1).map(p => [p.la, p.lo])), { padding: [40, 40], maxZoom: 17, animate: false });
+      $('#map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  };
+  drawCurves();
+
+  // ------------------------------------------------ GPX
+  $('#gpxBtn').onclick = async () => {
+    const name = (ride.title || 'giro').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'giro';
+    await shareFile(new Blob([toGPX(ride, samples)], { type: 'application/gpx+xml' }), `${name}.gpx`);
+  };
+
+  // ------------------------------------------------ confronto sullo stesso tratto
   $('#cmpBtn').onclick = () => pickCompare(ride, async other => {
     const t = other.track ? other : await api.getRide(other.id);
-    const s2 = decode(t.track);
+    const s2 = decode(t?.track);
     if (s2.length < 2) return toast('Quel giro non ha una traccia.');
-    cmp = { samples: s2, cum: cumulative(s2), ride: t.ride };
+    const m = matchTracks(samples, s2);
+    cmp = { samples: s2, ride: t.ride, m };
     cmpLayer.clearLayers();
-    L.polyline(thin(s2, 2000).map(p => [p.la, p.lo]), { color: '#ffd64a', weight: 3, opacity: 0.6, dashArray: '6 6' }).addTo(cmpLayer);
-    $('#cmpLeg').innerHTML = `<i style="background:rgba(255,214,74,.8)"></i>confronto: ${esc(t.ride.title)} (${fmtDate(t.ride.started_at, false)})`;
-    $('#cmpMapLeg').innerHTML = `<i style="background:#ffd64a"></i>confronto (tratteggiato)`;
+    L.polyline(thin(s2, 2000).map(p => [p.la, p.lo]), { color: '#ffd64a', weight: 3, opacity: 0.6, dashArray: '6 6', interactive: false }).addTo(cmpLayer);
+    // tratti in comune: alone verde dove questo giro guadagna tempo, rosso dove ne perde
+    for (const st of m.stretches) for (const pc of st.pieces)
+      L.polyline(pc.pts, { color: pc.gain > 0.3 ? '#6fe0a0' : pc.gain < -0.3 ? '#ff6b6b' : '#8a8a92', weight: 12, opacity: 0.45, interactive: false }).addTo(cmpLayer).bringToBack();
+    const who = t.ride.owner_id !== ride.owner_id && t.ride.profiles?.display_name ? t.ride.profiles.display_name : fmtDate(t.ride.started_at, false);
+    $('#cmpLeg').innerHTML = `<i style="background:rgba(255,214,74,.8)"></i>confronto: ${esc(t.ride.title)} (${esc(who)})`;
+    $('#cmpMapLeg').innerHTML = `<i style="background:#ffd64a"></i>confronto (tratteggiato)${m.stretches.length ? ' · <i style="background:#6fe0a0"></i>qui guadagni · <i style="background:#ff6b6b"></i>qui perdi' : ''}`;
+    const tot = m.stretches.reduce((a, st) => a + st.len, 0);
+    $('#cmpBox').innerHTML = !m.stretches.length
+      ? '<p class="banner" style="margin-top:10px">Nessun tratto in comune: i due giri non passano dalle stesse strade nello stesso verso.</p>'
+      : `<p class="small muted" style="margin:10px 0 6px">${m.stretches.length === 1 ? 'Un tratto' : m.stretches.length + ' tratti'} in comune, ${fmtKm(tot)} km. Tempi da inizio a fine tratto; tocca un tratto per vederlo.</p>
+        <div class="list">${m.stretches.map((st, k) => `<button class="item" data-st="${k}"><div class="grow"><div class="t">Tratto ${k + 1} · ${fmtKm(st.len)} km</div>
+          <div class="s">questo giro ${fmtDur(st.tA)} (${fmtInt(st.vA)} km/h, piega ${fmtInt(st.leanA)}°) · confronto ${fmtDur(st.tB)} (${fmtInt(st.vB)} km/h, ${fmtInt(st.leanB)}°)</div></div>
+          <div class="k"><b style="color:${st.gain > 0.5 ? 'var(--ok)' : st.gain < -0.5 ? 'var(--bad)' : 'inherit'}">${fmtGain(st.gain)}</b><span>${st.gain >= 0 ? 'vantaggio' : 'ritardo'}</span></div></button>`).join('')}</div>`;
+    $$('#cmpBox [data-st]').forEach(b => b.onclick = () => {
+      const st = m.stretches[+b.dataset.st];
+      setCursor(st.iA0);
+      map.fitBounds(L.latLngBounds(samples.slice(st.iA0, st.iA1 + 1).map(p => [p.la, p.lo])), { padding: [30, 30], animate: false });
+      $('#map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    $('#cmpD').hidden = !m.stretches.length;
     mk(); setCursor(0);
     $('#cmpBtn').textContent = 'Cambia giro da confrontare';
+    if (!m.stretches.length) toast('Nessun tratto in comune con quel giro.');
   });
   return () => { charts.forEach(c => c.destroy()); gg.destroy(); map.remove(); };
 }
 
 async function pickCompare(ride, cb) {
-  const [mine, group] = await Promise.all([
+  const [mine, group, shared] = await Promise.all([
     me.id ? api.myRides() : [],
     ride.group_id && me.id ? api.groupRides(ride.group_id).catch(() => []) : [],
+    me.id ? api.sharedWithMe().catch(() => []) : [],
   ]);
   const seen = new Set([ride.id]);
-  const all = [...group, ...mine].filter(r => !seen.has(r.id) && seen.add(r.id));
+  // prima i giri che passano dalla stessa zona (i riquadri delle tracce si sovrappongono)
+  const near = r => ride.min_lat != null && r.min_lat != null && r.max_lat >= ride.min_lat - 0.002 && r.min_lat <= ride.max_lat + 0.002
+    && r.max_lon >= ride.min_lon - 0.003 && r.min_lon <= ride.max_lon + 0.003;
+  const all = [...group, ...mine, ...shared].filter(r => !seen.has(r.id) && seen.add(r.id))
+    .map(r => ({ ...r, near: near(r) })).sort((a, b) => (b.near - a.near) || (new Date(b.started_at) - new Date(a.started_at)));
   if (!all.length) return toast('Non ci sono altri giri da confrontare.');
-  sheet(`<h2>Confronta con</h2><p class="small muted">Il confronto allinea i giri per distanza percorsa: ha senso sullo stesso percorso.</p><div class="list">${all.map(r => `<button class="item" data-id="${r.id}" style="text-align:left;width:100%"><div class="grow"><div class="t">${esc(r.title)}</div><div class="s">${esc([fmtDate(r.started_at), r.profiles?.display_name].filter(Boolean).join(' · '))}</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></button>`).join('')}</div>`,
+  sheet(`<h2>Confronta con</h2><p class="small muted">Il confronto trova i tratti di strada percorsi da entrambi i giri, nello stesso verso, e misura chi ci ha messo meno.</p><div class="list">${all.map(r => `<button class="item" data-id="${r.id}" style="text-align:left;width:100%"><div class="grow"><div class="t">${esc(r.title)}${r.near ? ' <span class="pill">stessa zona</span>' : ''}</div><div class="s">${esc([fmtDate(r.started_at), r.profiles?.display_name].filter(Boolean).join(' · '))}</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></button>`).join('')}</div>`,
     (el, close) => el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { close(); cb(all.find(r => r.id === b.dataset.id)); }));
 }
 

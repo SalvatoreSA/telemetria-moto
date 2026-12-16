@@ -127,6 +127,7 @@ const SENSORS = () => {
   await page.click('#calBtn');
   await page.waitForFunction(() => document.querySelector('#calInfo')?.textContent.includes('Calibrato'), null, { timeout: 10000 });
   ok('calibrazione', true);
+  await page.check('#diag');   // registrazione diagnostica: copia dei dati grezzi
   await shot('05-prepare', true);
   await page.click('#startBtn');
   await page.waitForSelector('.dash');
@@ -137,6 +138,19 @@ const SENSORS = () => {
     const th = w * k, dn = R * Math.cos(th) - R, de = R * Math.sin(th);
     await ctx.setGeolocation({ latitude: lat0 + dn / 111320, longitude: lon0 + de / (111320 * Math.cos(lat0 * Math.PI / 180)), accuracy: 5 });
     await page.waitForTimeout(1000);
+    if (k === 20) {
+      // app in secondo piano per 15 s (schermo spento): al ritorno il pilota viene avvisato
+      const vis = st => page.evaluate(st => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => st }); document.dispatchEvent(new Event('visibilitychange')); }, st);
+      // come su iPhone: pagina nascosta e congelata (niente timer, GPS né sensori), poi si torna
+      const cdp = await ctx.newCDPSession(page);
+      await vis('hidden'); await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+      await page.waitForTimeout(15000);
+      await cdp.send('Page.setWebLifecycleState', { state: 'active' }); await vis('visible');
+      const note = await page.waitForSelector('#dnote:not([hidden])', { timeout: 3000 }).then(e => e.textContent()).catch(() => '');
+      ok('interruzione: al ritorno il pilota è avvisato', /Registrazione ferma per 1[5-7] s/.test(note), note.replace(/\s+/g, ' ').slice(0, 90));
+      if (SS) await page.screenshot({ path: `${SS}/06d-dash-gap.png` });
+      await page.click('#gapOk').catch(() => {});
+    }
     if (k === 30) await shot('06-dash');
     if (k === 33) { await shotLand('06b-dash-landscape'); k += 1; }
     if (k === 36) {
@@ -174,6 +188,55 @@ const SENSORS = () => {
   const stats = await page.$$eval('.stat', els => els.map(e => e.innerText.replace(/\n/g, ' ')));
   ok('statistiche del giro', stats.some(s => /Piega max dx/.test(s) && /(19|2[0-6])°/.test(s)), JSON.stringify(stats.slice(0, 6)));
   const rideUrl = page.url();
+  // interruzione, curve, GPX
+  ok('giro: l\'interruzione è segnalata', /Registrazione interrotta una volta/.test(await page.textContent('body')));
+  const curvesTxt = await page.$$eval('#curves .item.curve', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok('giro: curve una per una', curvesTxt.length >= 1 && curvesTxt.every(t => /Destra · (1[89]|2\d)°/.test(t)), curvesTxt.slice(0, 3).join(' | '));
+  await page.click('#curves .item.curve'); await page.waitForTimeout(800);
+  await shot('07b-ride-curve');
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#gpxBtn')]);
+  const gpx = require('fs').readFileSync(await dl.path(), 'utf8');
+  ok('giro: esportazione GPX', dl.suggestedFilename().endsWith('.gpx') && (gpx.match(/<trkpt /g) || []).length > 40 && (gpx.match(/<trkseg>/g) || []).length === 2, `${dl.suggestedFilename()}, ${(gpx.match(/<trkpt /g) || []).length} punti`);
+  // confronto con un altro giro sullo stesso cerchio, più lento
+  const otherId = await page.evaluate(async () => {
+    const api = await import('./js/api.js');
+    const R = 100, v = 18, w = v / R, S = [];
+    for (let i = 0; i < 300; i++) {
+      const th = w * i / 10, dn = R * Math.cos(th) - R, de = R * Math.sin(th);
+      S.push({ t: i * 100, la: 45 + dn / 111320, lo: 9 + de / (111320 * Math.cos(45 * Math.PI / 180)), s: v * 3.6, l: Math.atan(v * w / 9.81) * 180 / Math.PI, gx: v * w / 9.81, gy: 0, al: 100 });
+    }
+    const id = crypto.randomUUID();
+    await api.saveRide({ id, t0: Date.now() - 3600e3, samples: S, title: 'Confronto prova', visibility: 'private' });
+    // il caricamento parte in sottofondo: si aspetta che sia finito
+    for (let i = 0; i < 60 && (await api.myPending()).some(p => p.id === id); i++) await new Promise(r => setTimeout(r, 500));
+    return id;
+  });
+  await page.click('#cmpBtn'); await page.waitForSelector(`.sheet [data-id="${otherId}"]`, { timeout: 15000 });
+  ok('confronto: il giro nella stessa zona è segnato', /stessa zona/.test(await page.textContent(`.sheet [data-id="${otherId}"]`)));
+  await page.click(`.sheet [data-id="${otherId}"]`);
+  await page.waitForSelector('#cmpBox .list, #cmpBox .banner', { timeout: 15000 });
+  const cmpTxt = (await page.textContent('#cmpBox')).replace(/\s+/g, ' ').trim();
+  ok('confronto: tratti in comune con il distacco', /in comune/.test(cmpTxt) && /Tratto 1/.test(cmpTxt) && await page.isVisible('#cD canvas'), cmpTxt.slice(0, 140));
+  await page.click('#cmpBox [data-st]'); await page.waitForTimeout(800);
+  await shot('07c-ride-compare'); await shot('08b-ride-compare-full', true);
+  // dati diagnostici: elenco nelle impostazioni, file e invio
+  await page.goto(BASE + '#/impostazioni'); await page.waitForSelector('#diagH');
+  const drow = await page.$$eval('[data-diag]', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  ok('diagnostica: registrazione nell\'elenco, legata al giro', drow.length === 1 && /Giro del/.test(drow[0]), drow[0]);
+  const [dd] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.click('[data-diag] [data-dfile]')]);
+  const dpath = await dd.path();
+  const { readDiag, replay, report } = await import('./replay.mjs');
+  const rep = replay(readDiag(dpath));
+  const txt = report(rep);
+  const fid = (txt.match(/scarto medio ([\d.]+)°, massimo ([\d.]+)°/) || []).slice(1).map(Number);
+  ok('diagnostica: il file del browser si ripassa nel registratore, uguale', dd.suggestedFilename().endsWith('.json.gz') && fid.length === 2 && fid[1] < 1 && rep.samples.length > 300,
+    `${dd.suggestedFilename()} · ${(require('fs').statSync(dpath).size / 1024).toFixed(0)} kB · ${rep.samples.length} campioni · scarto massimo ${fid[1]}°`);
+  ok('diagnostica: l\'interruzione è nel file', rep.events.some(e => e.kind === 'gap') && rep.events.filter(e => e.kind === 'vis').length === 2);
+  await page.click('[data-diag] [data-dup]');
+  await page.waitForFunction(() => /inviata/.test(document.querySelector('[data-diag]')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
+  ok('diagnostica: invio per l\'analisi', /inviata/.test(await page.textContent('[data-diag]')));
+  await shot('13-diag');
+  await page.goto(rideUrl); await page.waitForSelector('#map', { timeout: 20000 });
   // condivisione con link: aperto dal proprietario porta alla pagina completa
   await page.click('#shareBtn'); await page.waitForSelector('#ls');
   await page.check('#ls'); await page.waitForTimeout(800);

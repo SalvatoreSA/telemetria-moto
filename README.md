@@ -27,9 +27,30 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   cruscotto viene ruotato al contrario dello schermo.
   Nelle uscite di gruppo c'è la scheda **Gruppo**: mappa e lista dei compagni con distanza, direzione
   rispetto alla tua, velocità e da quanto non si aggiornano; un allarme caduta compare in alto con
-  «Vedi sulla mappa» e «Portami lì».
+  «Vedi sulla mappa» e «Portami lì». Chi non manda la posizione da più di 45 s viene segnato
+  («non invia la posizione da 3 min») e il suo segnaposto si sbiadisce; se un compagno che stava
+  andando tace da più di un minuto compare un avviso.
+- **Registrazione interrotta**: se lo schermo si spegne o Piega va in secondo piano, il telefono
+  smette di registrare. Al ritorno compare «Registrazione ferma per X s» (con vibrazione), e durante
+  il giro c'è l'avviso «GPS perso da N s». Nel giro salvato le interruzioni sono segnalate e sulla
+  mappa il tratto mancante è tratteggiato in grigio; dopo un'interruzione la velocità non viene
+  ricavata dal punto vecchio.
 - **Analisi**: mappa colorata per velocità, piega o G con legenda (sfondo OpenStreetMap scurito, senza
-  chiavi; con una chiave CARTO in `js/config.js` si usa la mappa scura di CARTO); grafici sincronizzati; cerchio G; confronto tra giri.
+  chiavi; con una chiave CARTO in `js/config.js` si usa la mappa scura di CARTO); grafici sincronizzati; cerchio G.
+- **Curve una per una**: ogni curva del giro con verso, piega massima, velocità di entrata, minima e
+  di uscita, e la frenata prima (G, da che velocità, quanti metri prima o se continua dentro la curva).
+  Si ordinano per sequenza, piega o frenata; toccandone una la mappa ci va sopra.
+- **Confronto sullo stesso tratto**: si sceglie un altro giro (prima quelli passati dalla stessa zona,
+  anche di altri); Piega trova i tratti percorsi da entrambi nello stesso verso (anche se i giri
+  partono in punti diversi o fanno strade in parte diverse), li colora sulla mappa dove si guadagna o
+  si perde, e mostra tempi e grafico del distacco metro per metro.
+- **Esportazione GPX** (con velocità, piega e G per punto), per Strava, Komoot, Google Earth e simili.
+- **Registrazione diagnostica** (facoltativa, nella pagina di partenza): copia dei dati grezzi di
+  sensori e GPS, salvata sul telefono (circa 6 MB l'ora; si tengono le ultime 6). Da Impostazioni →
+  Dati diagnostici si scarica il file o lo si invia per l'analisi (tabelle `diag_uploads` e
+  `diag_parts`, ultime 5 per persona). Il file si ripassa nel registratore con
+  `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`, che rifà la fusione dei sensori e
+  stampa cosa ha imparato, piega, urti e curve; `scripts/diag.sh` elenca e scarica quelli inviati.
 - **Gruppi**: si creano liberamente, si invita con codice, link o nome utente (notifica).
 - **Uscite di gruppo**: posizione live dei compagni, giri condivisi col gruppo, replay di tutti insieme.
 - **Condivisione**: giri privati, condivisi con persone o con un link, oppure pubblici e cercabili in Esplora.
@@ -53,8 +74,11 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   `--no-verify-jwt` perché la usa anche chi non ha fatto l'accesso) e `reset-password` (il creatore di un
   gruppo reimposta la password di un membro che glielo ha permesso).
 - `scripts/sql.sh`: esegue SQL sul progetto tramite l'API di gestione di Supabase.
+- `scripts/diag.sh`: elenca le registrazioni diagnostiche inviate e ne scarica una (`./scripts/diag.sh <id>`).
 - `test/`: `sim-recorder.mjs` simula la fisica di una moto (curve, frenate, cadute, buche) con le
-  convenzioni di Android e iPhone e controlla la fusione dei sensori (`npm test`);
+  convenzioni di Android e iPhone e controlla la fusione dei sensori, anche ripassata da un file
+  diagnostico; `track-tests.mjs` controlla curve, interruzioni, GPX e confronto dei tratti (`npm test`
+  li esegue entrambi); `replay.mjs` ripassa un file diagnostico;
   `backend.mjs` controlla regole di accesso e funzioni sul backend vero; `e2e.cjs` prova l'app nel browser.
   Gli ultimi due creano utenti `zz_…` da cancellare dopo.
 

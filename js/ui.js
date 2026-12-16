@@ -79,6 +79,18 @@ export async function share({ title, text, url }) {
   return true;
 }
 
+// File da salvare o mandare (foglio di condivisione dove c'è, altrimenti scaricamento)
+export async function shareFile(blob, name) {
+  const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 20000);
+  return true;
+}
+
 // formati
 export const fmtKm = m => (m / 1000).toLocaleString('it-IT', { maximumFractionDigits: m < 10000 ? 1 : 0, minimumFractionDigits: m < 10000 ? 1 : 0 });
 export const fmtInt = v => Math.round(v || 0).toLocaleString('it-IT');
@@ -97,6 +109,15 @@ export function fmtDate(iso, withTime = true) {
     : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
   return withTime ? `${day}, ${d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` : day;
 }
+// Posizione live ferma: chi registra la manda ogni 10-15 s. Se tace da più di 45 s l'app è chiusa
+// o in secondo piano, lo schermo è spento o manca la rete.
+export const STALE_S = 45;
+export function staleText(iso) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < STALE_S) return null;
+  return `non invia la posizione da ${s < 90 ? Math.round(s / 10) * 10 + ' s' : Math.round(s / 60) + ' min'}`;
+}
+
 export function ago(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
   if (s < 60) return 'adesso';

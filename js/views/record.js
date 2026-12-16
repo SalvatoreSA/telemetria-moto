@@ -1,13 +1,14 @@
 // Registrazione: preparazione, cruscotto di guida, allarme caduta, salvataggio.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, I } from '../ui.js';
+import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmtInt, staleText, STALE_S, I } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { Recorder, loadCalibration, calibrate, requestMotion, motionNeedsPermission, vibLevel } from '../recorder.js';
 import { leanGaugeSVG, setLeanGauge } from '../charts.js';
 import { idb } from '../idb.js';
 import { cumulative, dist, bearing } from '../track.js';
 import { makeMap, dotIcon, RIDER_COLORS } from '../map.js';
+import { startDiag, linkDiag } from '../diag.js';
 
 const PREFS = 'piega_rec_prefs';
 const prefs = () => { try { return JSON.parse(localStorage.getItem(PREFS)) || {}; } catch { return {}; } };
@@ -36,6 +37,7 @@ export async function viewRecord(app, { params: [sid] }) {
       <p class="small" id="vibInfo" style="margin:0" ${cal && cal.vib != null ? '' : 'hidden'}>${cal && cal.vib != null ? vibText(cal.vib) : ''}</p>
       <div class="progress" id="calBar" hidden><i></i></div>
       <button class="btn" id="calBtn">${cal ? 'Ricalibra' : 'Calibra ora'}</button>
+      <label class="check"><input type="checkbox" id="diag" ${p.diag ? 'checked' : ''}><span><b>Registrazione diagnostica</b><span class="small muted">Salva anche i dati grezzi di sensori e GPS (circa 6 MB all'ora, sul telefono). Dopo il giro li invii da Impostazioni → Dati diagnostici: servono a migliorare piega e rilevamento caduta sui giri veri.</span></span></label>
     </div>
     ${session ? '' : `<h3>2. Posizione e sicurezza</h3>
     <label class="check"><input type="checkbox" id="shareLive" ${p.shareLive ? 'checked' : ''}><span><b>Condividi la posizione live</b><span class="small muted">Ottieni un link da mandare a chi vuoi: vedrà dove sei mentre registri.</span></span></label>`}
@@ -71,14 +73,14 @@ export async function viewRecord(app, { params: [sid] }) {
   });
   $('#startBtn').onclick = async () => {
     const shareLive = !session && $('#shareLive')?.checked;
-    const crash = $('#crash').checked;
+    const crash = $('#crash').checked, diag = $('#diag').checked;
     // in un'uscita le scelte per i giri in solitaria non sono sullo schermo: restano com'erano
-    savePrefs(session ? { crash } : { shareLive, crash, notify: [...notifyIds] });
+    savePrefs(session ? { crash, diag } : { shareLive, crash, diag, notify: [...notifyIds] });
     // su iPhone il permesso per i sensori va chiesto con un tocco
     if (motionNeedsPermission()) await requestMotion();
     if (!loadCalibration() && !(await confirmBox(`Senza calibrazione registri solo col GPS: velocità e percorso, niente piega e forze G${crash ? ', e il rilevamento caduta resta spento' : ''}. Vuoi partire lo stesso?`, 'Parti lo stesso'))) return;
     // in un'uscita avvisi e posizione vanno al gruppo, come dice la schermata
-    startRide(app, { session, shareLive, crash, notifyIds: session ? [] : [...notifyIds] });
+    startRide(app, { session, shareLive, crash, diag, notifyIds: session ? [] : [...notifyIds] });
   };
 }
 
@@ -187,7 +189,7 @@ export async function dashNotice(n) {
   return true;
 }
 
-export async function startRide(app, { session, shareLive, crash, notifyIds, resume, followToken: prevToken }) {
+export async function startRide(app, { session, shareLive, crash, diag, notifyIds, resume, followToken: prevToken }) {
   // ripresa dopo un'interruzione: stesso link, così chi ti segue non lo perde
   const followToken = shareLive ? prevToken || crypto.randomUUID() : null;
   const dash = document.createElement('div');
@@ -211,12 +213,36 @@ export async function startRide(app, { session, shareLive, crash, notifyIds, res
   document.body.appendChild(dash);
   const releaseOrient = holdOrientation(dash);
   if (!(await keepAwake())) toast(isIOS ? 'Lo schermo potrebbe spegnersi: imposta Blocco automatico su Mai.' : 'Lo schermo potrebbe spegnersi: allunga lo spegnimento automatico nelle impostazioni.', 6000);
-  const onVis = () => { if (document.visibilityState === 'visible' && rec.running) keepAwake(); };
+  // Interruzioni: con lo schermo spento o l'app in secondo piano il telefono ferma tutto (GPS,
+  // sensori, rilevamento caduta, posizione live). Al ritorno lo si dice al pilota.
+  let beat = Date.now(), hiddenAt = null;
+  const onVis = () => {
+    rec.diag && rec.diag.event('vis', document.visibilityState);
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 10000 && rec.running) interrupted(Date.now() - hiddenAt);
+    hiddenAt = null; beat = Date.now();
+    if (rec.running) keepAwake();
+  };
+  function interrupted(ms) {
+    rec.diag && rec.diag.event('gap', ms);
+    const len = ms < 90000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
+    const nb = dash.querySelector('#dnote');
+    // non si copre un avviso importante (allarme di un amico): basta un messaggio breve
+    if (!nb || (!nb.hidden && !nb.classList.contains('ok'))) { toast(`Registrazione ferma per ${len}`, 5000); return; }
+    nb.classList.add('ok'); nb.hidden = false;
+    nb.innerHTML = `<b>Registrazione ferma per ${len}</b><span>Lo schermo si è spento o Piega era in secondo piano: in quel tratto niente dati${crash ? ' e niente rilevamento caduta' : ''}${session || followToken ? ', e la tua posizione non è arrivata a chi ti segue' : ''}. Tieni Piega aperta sul supporto.</span><span class="row"><button class="btn sm" id="gapOk">Ok</button></span>`;
+    nb.querySelector('#gapOk').onclick = () => { nb.hidden = true; };
+    try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
+  }
   document.addEventListener('visibilitychange', onVis);
 
   let yawKnown = false, maxL = 0, maxR = 0, vmax = 0, gmax = 0, distM = 0, last = null, lastLive = 0, lastLivePos = null;
   const el = id => dash.querySelector('#' + id);
+  // registrazione diagnostica: copia dei dati grezzi (calibrazione letta adesso, prima che il
+  // registratore la aggiorni)
+  const diagLog = diag ? await startDiag({ crash, resumed: !!resume, group: !!session, cal: loadCalibration() }).catch(() => null) : null;
   const rec = new Recorder({
+    diag: diagLog,
     crashDetection: crash,
     onSample: (s, r) => {
       if (!last) last = s; else if (s.t !== last.t) { const dt = (s.t - last.t) / 1000; distM += dt < 5 ? ((s.s + last.s) / 2 / 3.6) * dt : dist(last.la, last.lo, s.la, s.lo); last = s; }
@@ -268,7 +294,17 @@ export async function startRide(app, { session, shareLive, crash, notifyIds, res
       vmax = Math.max(vmax, p.s); gmax = Math.max(gmax, Math.abs(p.gx));
     }
   }
-  await idb.setMeta('rec', { t0: rec.t0, active: true, session_id: session?.id || null, shareLive, crash, notifyIds, followToken });
+  if (diagLog) { diagLog.meta.rideT0 = rec.t0; diagLog.flush(); }
+  // battito ogni secondo: se la pagina è rimasta ferma senza che il sistema lo dicesse (succede su
+  // Android) lo si scopre qui; e se il GPS tace da qualche secondo, l'indicatore lo mostra
+  const heart = setInterval(() => {
+    const now = Date.now();
+    if (now - beat > 15000 && document.visibilityState === 'visible' && !hiddenAt) interrupted(now - beat);
+    beat = now;
+    const quiet = rec.lastFix ? performance.now() - rec.lastFix.t : 0;
+    if (quiet > 6000) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = `GPS perso da ${quiet < 90000 ? Math.round(quiet / 1000) + ' s' : Math.round(quiet / 60000) + ' min'}`; }
+  }, 1000);
+  await idb.setMeta('rec', { t0: rec.t0, active: true, session_id: session?.id || null, shareLive, crash, diag: !!diag, notifyIds, followToken });
 
   if (followToken) el('shareLink').onclick = () => share({ title: 'Dove sono', text: `Segui il mio giro in moto su Piega`, url: location.origin + location.pathname + '#/segui/' + followToken });
 
@@ -286,6 +322,7 @@ export async function startRide(app, { session, shareLive, crash, notifyIds, res
     if (finishing) return;
     finishing = true;
     up();
+    clearInterval(heart);
     const { t0, samples } = await rec.stop();
     grp && grp.stop();
     releaseAwake();
@@ -302,7 +339,7 @@ function groupTracker(dash, session) {
   const q = sel => dash.querySelector(sel);
   let members = [], rows = [], alerts = [], mine = null, heading = null, view = 'inst';
   let map = null, meMk = null, touched = 0, lastDraw = 0;
-  const mk = {}, colorOf = {}, warned = new Set();
+  const mk = {}, colorOf = {}, warned = new Set(), quiet = new Set();
   api.groupMembers(session.group_id).then(m => {
     members = m; m.forEach((x, i) => { colorOf[x.user_id] = RIDER_COLORS[i % RIDER_COLORS.length]; }); draw();
   }).catch(() => {});
@@ -353,10 +390,24 @@ function groupTracker(dash, session) {
         try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch {}
       }
     } else box.hidden = true;
+    // compagno che smette di mandare la posizione mentre andava (app chiusa, schermo spento, batteria,
+    // niente rete): lo si dice una volta, finché non torna a farsi sentire
+    for (const { p, d, age } of list) {
+      if (age < STALE_S) { quiet.delete(p.user_id); continue; }
+      if (age < 60 || (p.speed || 0) < 10 || quiet.has(p.user_id)) continue;
+      quiet.add(p.user_id);
+      const nb = q('#dnote');
+      if (!nb || !nb.hidden) continue;
+      nb.classList.add('ok'); nb.hidden = false;
+      nb.innerHTML = `<b>${esc(nameOf(p))} ${staleText(p.updated_at)}</b><span>Stava andando a ${fmtInt(p.speed)} km/h${d != null ? `, ultima posizione a ${kmTxt(d)} da te` : ''}. Può avere l'app chiusa o lo schermo spento, o essere senza rete.</span><span class="row"><button class="btn sm" id="qSee">Vedi sulla mappa</button><button class="btn sm" id="qOk">Ok</button></span>`;
+      nb.querySelector('#qOk').onclick = () => { nb.hidden = true; };
+      nb.querySelector('#qSee').onclick = () => { nb.hidden = true; setView('grp'); touched = Date.now(); map.setView([p.lat, p.lon], 15); };
+      try { navigator.vibrate && navigator.vibrate(200); } catch {}
+    }
     if (view !== 'grp') return;
-    q('#glist').innerHTML = list.length ? list.map(({ p, d, rel, age }) => `<div class="gitem${age > 90 ? ' stale' : ''}">
+    q('#glist').innerHTML = list.length ? list.map(({ p, d, rel, age }) => `<div class="gitem${age > STALE_S ? ' stale' : ''}">
         <span class="marker-dot" style="background:${colorOf[p.user_id] || '#fff'}"></span>
-        <div class="grow"><b>${esc(nameOf(p))}</b><span>${fmtInt(p.speed || 0)} km/h · ${age < 20 ? 'adesso' : age < 90 ? `${Math.round(age)} s fa` : `segnale perso da ${Math.round(age / 60)} min`}</span></div>
+        <div class="grow"><b>${esc(nameOf(p))}</b><span>${age > STALE_S ? staleText(p.updated_at) : `${fmtInt(p.speed || 0)} km/h · ${age < 20 ? 'adesso' : `${Math.round(age)} s fa`}`}</span></div>
         <div class="gd">${rel != null ? arrow(rel) : ''}<b>${d != null ? kmTxt(d) : '–'}</b></div></div>`).join('')
       : '<p class="small muted" style="margin:6px 2px">Nessun altro sta registrando in questa uscita.</p>';
     if (!map) return;
@@ -366,6 +417,7 @@ function groupTracker(dash, session) {
       const ll = [p.lat, p.lon];
       if (mk[p.user_id]) mk[p.user_id].setLatLng(ll);
       else mk[p.user_id] = L.marker(ll, { icon: dotIcon(colorOf[p.user_id] || '#fff', esc(nameOf(p))) }).addTo(map);
+      mk[p.user_id].setOpacity((now - new Date(p.updated_at)) / 1000 > STALE_S ? 0.45 : 1);
     }
     for (const uid of Object.keys(mk)) if (!seen.has(uid)) { mk[uid].remove(); delete mk[uid]; }
     if (mine) {
@@ -422,6 +474,7 @@ async function saveDialog({ t0, samples, session }) {
           visibility: session ? 'private' : el.querySelector('#vis').value, group_id: session?.group_id, session_id: session?.id };
         el.querySelector('button.primary').disabled = true;
         await api.saveRide(ride);
+        await linkDiag(t0, id, ride.title).catch(() => {});
         await idb.clearChunks(); await idb.delMeta('rec');
         close();
         toast(navigator.onLine ? 'Giro salvato' : 'Salvato sul telefono: verrà caricato appena c\'è rete.');
@@ -447,7 +500,7 @@ export async function checkInterrupted() {
       el.querySelector('#res').onclick = async () => {
         close();
         const session = meta.session_id ? await api.getSession(meta.session_id).catch(() => null) : null;
-        startRide(document.querySelector('#app'), { session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
+        startRide(document.querySelector('#app'), { session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, diag: !!meta.diag, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
       };
       el.querySelector('#sav').onclick = async () => {
         close(); stopLive();
@@ -483,10 +536,11 @@ export function crashAlarm({ rec, session, notifyIds, followToken, test }) {
     if (ctx) beep(ctx);
     if (left <= 0 && !done) { done = true; clearInterval(tick); send(); }
   }, 1000);
-  box.querySelector('#ok').onclick = () => { done = true; clearInterval(tick); box.remove(); ctx && ctx.close(); toast('Allarme annullato'); };
+  box.querySelector('#ok').onclick = () => { done = true; clearInterval(tick); rec?.diag && rec.diag.event('alarm', 'cancel'); box.remove(); ctx && ctx.close(); toast('Allarme annullato'); };
 
   async function send() {
     ctx && ctx.close();
+    rec?.diag && rec.diag.event('alarm', test ? 'test' : 'sent');
     if (test) { box.remove(); toast('Prova finita: nessun avviso inviato.'); return; }
     const p = rec?.pos || [null, null];
     // stesso id a ogni tentativo: dopo una caduta la rete può mancare, si riprova finché non parte

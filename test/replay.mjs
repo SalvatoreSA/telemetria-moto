@@ -1,0 +1,161 @@
+// Ripasso di una registrazione diagnostica (vedi js/diag.js) nel registratore vero.
+//   node test/replay.mjs piega-diag-….json.gz [--csv uscita.csv] [--da-zero]
+// Rigioca sensori e GPS con i tempi originali e stampa: qualità dei dati, cosa ha imparato il
+// registratore, piega dal vivo e a fine giro, urti, interruzioni, curve. --da-zero toglie quello
+// che il telefono aveva già imparato nei giri precedenti (versi, errore di montaggio, avanti).
+// Il ripasso è fedele: la piega dal vivo ricalcolata deve coincidere con quella registrata.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { Recorder, CRASH } from '../js/recorder.js';
+import { stats, bodyLean, curves } from '../js/track.js';
+
+const RAD = Math.PI / 180;
+const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : NaN; };
+const pct = (a, q) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.floor(q * b.length))] : NaN; };
+
+export function readDiag(file) {
+  let buf = readFileSync(file);
+  if (buf[0] === 0x1f && buf[1] === 0x8b) buf = gunzipSync(buf);
+  const d = JSON.parse(buf.toString('utf8'));
+  if (d.format !== 'piega-diag') throw new Error('Non è una registrazione diagnostica di Piega');
+  return d;
+}
+
+// Rigioca le righe nel registratore. Restituisce lo stato a ogni campione e il giro finale.
+export function replay(data, { fresh = false } = {}) {
+  const meta = data.meta;
+  const rows = data.chunks.flat();
+  const prevNow = Object.getOwnPropertyDescriptor(performance, 'now'), prevDate = Date.now;
+  // stesso orologio dell'originale: i tempi delle righe partono da p0
+  const p0 = meta.p0 || 0;
+  let T = p0;
+  Object.defineProperty(performance, 'now', { value: () => T, configurable: true });
+  Date.now = () => meta.startedAt + (T - p0);
+  try {
+    let cal = meta.cal ? structuredClone(meta.cal) : null;
+    if (cal && fresh) { cal.signs = null; delete cal.mountOff; delete cal.fwdAdj; }
+    const crashes = [], trace = [], events = [];
+    const rec = new Recorder({ cal, crashDetection: meta.crash !== false, onCrash: () => crashes.push(T - p0) });
+    rec.running = true; rec.t0 = Date.now();
+    let emitted = null;
+    rec.onSample = s => { emitted = s; };
+    const learnedAt = {};
+    const hasTicks = rows.some(r => r[0] === 2);
+    let nextTick = p0 + 100;
+    const tick = live => {
+      emitted = null;
+      rec.emit();
+      if (!emitted) return;
+      for (const k of ['sYaw', 'sRoll', 'sLong']) if (learnedAt[k] == null && rec[k].known) learnedAt[k] = T - p0;
+      trace.push({ t: T - p0, s: emitted.s, l: emitted.l, gx: emitted.gx, gy: emitted.gy, la: emitted.la, lo: emitted.lo,
+        k: rec.leanK, A: rec.leanAbs, off: rec.offRaw, mo: rec.mountOff, jit: rec.jitter, tilt: rec.tiltDeg, acc: rec.accMag,
+        liveRec: live ? live.l : null, ys: rec.sYaw.value });
+    };
+    for (const r of rows) {
+      if (!hasTicks) while (nextTick <= p0 + r[1]) { T = nextTick; tick(); nextTick += 100; }
+      T = p0 + r[1];
+      if (r[0] === 0) {
+        rec.motion({ accelerationIncludingGravity: { x: r[2], y: r[3], z: r[4] },
+          acceleration: r[5] == null ? null : { x: r[5], y: r[6], z: r[7] },
+          rotationRate: r[8] == null ? null : { beta: r[8], gamma: r[9], alpha: r[10] } });
+      } else if (r[0] === 1) {
+        rec.fix({ coords: { latitude: r[2], longitude: r[3], accuracy: r[4], speed: r[5], heading: r[6], altitude: r[7] } });
+      } else if (r[0] === 2) {
+        tick({ l: r[2], s: r[3] });
+      } else if (r[0] === 3) events.push({ t: r[1], kind: r[2], data: r[3] });
+    }
+    const samples = rec.finalize();
+    return { meta, rows, rec, trace, samples, crashes, events, learnedAt };
+  } finally {
+    if (prevNow) Object.defineProperty(performance, 'now', prevNow); else delete performance.now;
+    Date.now = prevDate;
+  }
+}
+
+const fmtT = ms => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const f1 = x => (x == null || !isFinite(x) ? '–' : x.toFixed(1));
+
+export function report(res) {
+  const { meta, rows, rec, trace, samples, crashes, events, learnedAt } = res;
+  const out = [];
+  const say = s => out.push(s);
+  const m = rows.filter(r => r[0] === 0), g = rows.filter(r => r[0] === 1);
+  const dur = rows.length ? rows[rows.length - 1][1] : 0;
+  say(`Registrazione ${meta.id} del ${new Date(meta.startedAt).toLocaleString('it-IT')}${meta.title ? ` · «${meta.title}»` : ''}${meta.resumed ? ' · ripresa dopo un\'interruzione' : ''}`);
+  say(`Durata ${fmtT(dur)} · ${rows.length} righe · calibrazione ${meta.cal ? new Date(meta.cal.at).toLocaleString('it-IT') : 'assente'} · rilevamento caduta ${meta.crash === false ? 'spento' : 'acceso'}`);
+  // qualità dei dati
+  const dtm = []; for (let i = 1; i < m.length; i++) { const d = m[i][1] - m[i - 1][1]; if (d < 1000) dtm.push(d); }
+  const dtg = []; for (let i = 1; i < g.length; i++) dtg.push(g[i][1] - g[i - 1][1]);
+  say('\nDATI');
+  say(`  sensori di movimento: ${m.length} letture, ${f1(1000 / median(dtm))} Hz (mediana), senza gravità ${m.filter(r => r[5] == null).length ? 'non sempre presente' : 'presente'}, giroscopio ${m.filter(r => r[8] == null).length ? `assente in ${m.filter(r => r[8] == null).length} letture` : 'presente'}`);
+  say(`  GPS: ${g.length} posizioni, ogni ${f1(median(dtg) / 1000)} s (mediana), precisione ${f1(median(g.map(r => r[4])))} m (mediana) / ${f1(pct(g.map(r => r[4]), 0.9))} m (90%), velocità dal GPS ${g.filter(r => r[5] == null || r[5] < 0).length ? `mancante in ${g.filter(r => r[5] == null || r[5] < 0).length}` : 'sempre presente'}`);
+  const holes = []; for (let i = 1; i < g.length; i++) if (g[i][1] - g[i - 1][1] > 10000) holes.push([g[i - 1][1], g[i][1]]);
+  if (holes.length) say(`  buchi nel GPS oltre 10 s: ${holes.map(([a, b]) => `${fmtT(a)} (${Math.round((b - a) / 1000)} s)`).join(', ')}`);
+  const vis = events.filter(e => e.kind === 'vis');
+  if (vis.length) say(`  app in secondo piano / schermo spento: ${vis.filter(e => e.data === 'hidden').length} volte`);
+  const gaps = events.filter(e => e.kind === 'gap');
+  if (gaps.length) say(`  interruzioni segnalate al pilota: ${gaps.map(e => `${fmtT(e.t)} (${Math.round(e.data / 1000)} s)`).join(', ')}`);
+  // fedeltà del ripasso
+  const pairs = trace.filter(p => p.liveRec != null);
+  if (pairs.length) {
+    const d = pairs.map(p => Math.abs(p.l - p.liveRec));
+    say(`  ripasso: piega dal vivo ricalcolata vs registrata, scarto medio ${f1(d.reduce((a, b) => a + b, 0) / d.length)}°, massimo ${f1(Math.max(...d))}°`);
+  }
+  // cosa ha imparato
+  const cal = meta.cal;
+  say('\nAPPRESO');
+  const sg = (k, l) => `${l} ${rec[k].known ? (rec[k].value > 0 ? '+' : '−') : '?'}${learnedAt[k] != null ? ` (dal ${fmtT(learnedAt[k])})` : rec[k].known ? ' (già noto)' : ''}`;
+  say(`  versi: ${sg('sYaw', 'imbardata')}, ${sg('sRoll', 'rollio')}, ${sg('sLong', 'accelerazione')}`);
+  say(`  errore di montaggio: ${f1(rec.mountOff)}° (rettilineo usato ${Math.round(rec.straightS)} s)`);
+  if (cal) {
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const ang = Math.acos(Math.max(-1, Math.min(1, dot(rec.fwd, cal.fwd)))) / RAD;
+    say(`  avanti della moto rispetto al retro del telefono: ${f1(ang)}° (${rec.alN} confronti col GPS)`);
+  }
+  say(`  deriva del giroscopio: ${rec.gyroBias.map(b => f1(b / RAD)).join(' / ')} °/s`);
+  // piega e forze
+  const mov = trace.filter(p => p.s > 20);
+  const st = stats(samples);
+  say('\nGUIDA');
+  say(`  ${f1(st.distance_m / 1000)} km, max ${Math.round(st.max_speed)} km/h, media ${Math.round(st.avg_speed)} km/h`);
+  say(`  piega max a fine giro: sx ${f1(st.max_lean_left)}°, dx ${f1(st.max_lean_right)}° · dal vivo: sx ${f1(Math.max(0, ...mov.map(p => -p.l * p.ys * rec.sYaw.value)))}°, dx ${f1(Math.max(0, ...mov.map(p => p.l * p.ys * rec.sYaw.value)))}°`);
+  const bl = bodyLean(samples);
+  if (bl != null) say(`  corpo rispetto alla moto in curva: ${bl > 0 ? '+' : ''}${f1(bl)}° (+ = dentro)`);
+  say(`  G laterale max ${st.max_g_lat}, frenata ${st.max_g_brake}, accelerazione ${st.max_g_accel}`);
+  if (mov.length) say(`  vibrazioni in marcia: ${f1(median(mov.map(p => p.jit)))} m/s² (mediana), ${f1(pct(mov.map(p => p.jit), 0.95))} (95%)`);
+  // urti
+  const hits = [];
+  for (const p of trace) if (p.acc > 2.5 && (!hits.length || p.t - hits[hits.length - 1].t > 2000)) hits.push(p);
+  say('\nURTI E CADUTE');
+  say(`  picchi oltre 2,5 G: ${hits.length}${hits.length ? ' → ' + hits.slice(0, 12).map(p => `${fmtT(p.t)} ${f1(p.acc)} G a ${Math.round(p.s)} km/h`).join(', ') : ''}`);
+  say(`  oltre la soglia d'urto (${CRASH.impactG} G): ${hits.filter(p => p.acc > CRASH.impactG).length}`);
+  say(`  allarmi caduta nel ripasso: ${crashes.length ? crashes.map(fmtT).join(', ') : 'nessuno'}${events.some(e => e.kind === 'crash') ? ' · durante il giro: ' + events.filter(e => e.kind === 'crash').map(e => fmtT(e.t)).join(', ') : ''}`);
+  // curve
+  const cv = curves(samples);
+  if (cv.length) {
+    say(`\nCURVE (${cv.length}: ${cv.filter(c => c.dir > 0).length} a destra, ${cv.filter(c => c.dir < 0).length} a sinistra) · le 10 più piegate`);
+    for (const c of [...cv].sort((a, b) => b.lean - a.lean).slice(0, 10))
+      say(`  ${fmtT(c.t)} ${c.dir > 0 ? 'dx' : 'sx'} ${f1(c.lean)}° · ${Math.round(c.vIn)}→${Math.round(c.vMin)}→${Math.round(c.vOut)} km/h${c.brakeG ? ` · frenata ${c.brakeG.toFixed(2)} G` : ''}`);
+  }
+  return out.join('\n');
+}
+
+export function csv(res) {
+  const head = 't_s,km_h,piega_live,piega_fine,piega_curva_k,misura_assoluta,angolo_forza,err_montaggio,g_lat,g_long,vibrazioni,inclinazione,acc_tot_g';
+  const fin = new Map(res.samples.map(p => [Math.round(p.t), p]));
+  const lines = res.trace.map(p => {
+    const f = fin.get(Math.round(p.t)) || null;
+    return [(p.t / 1000).toFixed(2), f1(p.s), f1(p.l), f ? f1(f.l) : '', f1(p.k), f1(p.A), f1(p.off), f1(p.mo), p.gx.toFixed(3), p.gy.toFixed(3), p.jit.toFixed(2), f1(p.tilt), p.acc.toFixed(2)].join(',');
+  });
+  return [head, ...lines].join('\n');
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const args = process.argv.slice(2);
+  const file = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--csv');
+  if (!file) { console.log('uso: node test/replay.mjs registrazione.json.gz [--csv uscita.csv] [--da-zero]'); process.exit(1); }
+  const res = replay(readDiag(file), { fresh: args.includes('--da-zero') });
+  console.log(report(res));
+  const ci = args.indexOf('--csv');
+  if (ci >= 0) { writeFileSync(args[ci + 1], csv(res)); console.log(`\nCSV: ${args[ci + 1]}`); }
+}

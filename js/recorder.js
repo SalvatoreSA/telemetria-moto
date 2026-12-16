@@ -191,8 +191,10 @@ function smoothSegment(S, i0, i1, roll) {
 }
 
 export class Recorder {
-  constructor({ onSample, onState, onCrash, crashDetection = true, cal } = {}) {
+  constructor({ onSample, onState, onCrash, crashDetection = true, cal, diag = null } = {}) {
     this.onSample = onSample; this.onState = onState; this.onCrash = onCrash;
+    // registrazione diagnostica (facoltativa): copia dei dati grezzi, vedi diag.js
+    this.diag = diag;
     this.cal = cal !== undefined ? cal : loadCalibration();
     // senza calibrazione mancano gli assi della moto: niente piega, G né rilevamento caduta
     this.crashDetection = crashDetection && !!this.cal;
@@ -239,9 +241,10 @@ export class Recorder {
       this.t0 = Date.now();
       this.samples = [];
     }
-    this._onMotion = e => this.motion(e);
+    // un solo istante per evento: registratore e copia diagnostica vedono lo stesso tempo
+    this._onMotion = e => { const now = performance.now(); if (this.diag) this.diag.motion(e, now); this.motion(e, now); };
     window.addEventListener('devicemotion', this._onMotion);
-    this.gps = navigator.geolocation.watchPosition(p => this.fix(p), e => this.gpsError(e),
+    this.gps = navigator.geolocation.watchPosition(p => { const now = performance.now(); if (this.diag) this.diag.fix(p, now); this.fix(p, now); }, e => this.gpsError(e),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     this.tick = setInterval(() => this.emit(), 100);
     this.flush = setInterval(() => this.persist(), 5000);
@@ -254,6 +257,7 @@ export class Recorder {
     if (this.gps != null) navigator.geolocation.clearWatch(this.gps);
     await this.persist();
     this.saveSigns();
+    if (this.diag) { this.diag.event('stop'); await this.diag.flush({ ended: true, ...this.diagSummary() }); }
     return { t0: this.t0, samples: this.finalize() };
   }
 
@@ -283,20 +287,29 @@ export class Recorder {
     try { saveCalibration(this.cal); } catch {}
   }
 
+  // stato appreso, per la registrazione diagnostica
+  diagSummary() {
+    return { learned: { yaw: this.sYaw.known ? this.sYaw.value : 0, roll: this.sRoll.known ? this.sRoll.value : 0, long: this.sLong.known ? this.sLong.value : 0,
+      mountOff: Math.round(this.mountOff * 10) / 10, straightS: Math.round(this.straightS), fwd: this.fwd, alN: this.alN,
+      gyroBias: this.gyroBias.map(b => Math.round(b / RAD * 100) / 100) } };
+  }
+
   async persist() {
     // i versi imparati si salvano subito: se la pagina viene chiusa non vanno persi
     if (this.running && (this.sYaw.known || this.sLong.known)) this.saveSigns();
+    if (this.diag && this.running) this.diag.flush(this.diagSummary());
     if (!this.buffer.length) return;
     const rows = this.buffer; this.buffer = [];
     try { await idb.addChunk(rows); } catch { this.buffer = rows.concat(this.buffer); }
   }
 
   gpsError(e) {
+    if (this.diag) this.diag.event('gpsErr', e.code);
     this.onState && this.onState({ gpsError: e.code === 1 ? 'Permesso GPS negato.' : 'Segnale GPS assente.' });
   }
 
-  fix(p) {
-    const c = p.coords, now = performance.now();
+  fix(p, now = performance.now()) {
+    const c = p.coords;
     this.accuracy = c.accuracy; this.gpsCount++;
     if (!(c.accuracy <= 50)) { this.onState && this.onState({ accuracy: c.accuracy }); return; }
     const f = { la: c.latitude, lo: c.longitude, t: now, al: c.altitude != null && isFinite(c.altitude) ? c.altitude : null };
@@ -304,9 +317,11 @@ export class Recorder {
     if (gpsSpeed == null) {
       // velocità dagli spostamenti. Da fermi il punto GPS "balla" di qualche metro: uno spostamento
       // dentro l'incertezza vale zero, e tra l'ultimo secondo e gli ultimi 4 si prende il minore
+      // (dopo un'interruzione il punto precedente è vecchio: dividere per tutto quel tempo darebbe
+      // una velocità bassissima, e si tiene l'ultima nota finché arriva il fix successivo)
       const est = h => {
         const dt = h ? (now - h.t) / 1000 : 0;
-        if (!(dt > 0.2)) return null;
+        if (!(dt > 0.2) || dt > 5) return null;
         const d = dist(h.la, h.lo, f.la, f.lo);
         return d < clamp(c.accuracy || 0, 3, 10) ? 0 : d / dt;
       };
@@ -316,7 +331,7 @@ export class Recorder {
     this.fixHist.push(f); if (this.fixHist.length > 6) this.fixHist.shift();
     // rotta: dal GPS se affidabile, altrimenti tra due fix
     let course = (valid(c.heading) && gpsSpeed > 2) ? c.heading : null;
-    if (course == null && this.lastFix && dist(this.lastFix.la, this.lastFix.lo, f.la, f.lo) > 3) {
+    if (course == null && this.lastFix && now - this.lastFix.t < 5000 && dist(this.lastFix.la, this.lastFix.lo, f.la, f.lo) > 3) {
       // la direzione tra due fix vale a metà strada: si recupera mezzo intervallo di rotazione
       const half = (now - this.lastFix.t) / 2000;
       course = (bearing(this.lastFix.la, this.lastFix.lo, f.la, f.lo) + (this.sYaw.known ? this.sYaw.value * this.omega / RAD * half : 0) + 360) % 360;
@@ -373,8 +388,7 @@ export class Recorder {
     this.onState && this.onState({ accuracy: c.accuracy, gpsOk: true });
   }
 
-  motion(e) {
-    const now = performance.now();
+  motion(e, now = performance.now()) {
     const ag = e.accelerationIncludingGravity, rr = e.rotationRate;
     if (!ag || ag.x == null) return;
     const a = [ag.x, ag.y, ag.z];
@@ -511,9 +525,8 @@ export class Recorder {
 
   get sensorsActive() { return !!this.lastMotion && performance.now() - this.lastMotion < 1000; }
 
-  emit() {
+  emit(now = performance.now()) {
     if (!this.running || !this.pos) return;
-    const now = performance.now();
     // senza sensori di movimento: solo GPS
     if (!this.sensorsActive) {
       this.lean = 0; this.gLat = 0; this.gLong = this.gpsAcc / G;
@@ -533,6 +546,7 @@ export class Recorder {
     }
     a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.sw = 0; a.st = 0;
     if (fresh) { this.samples.push(s); this.buffer.push(s); a.dr = 0; }
+    if (this.diag) this.diag.sample(s, now);
     this.onSample && this.onSample(s, this);
     if (this.crashDetection) this.checkCrash(now);
   }
@@ -551,6 +565,7 @@ export class Recorder {
     if (this.crashArmed && impact && this.tippedSince && now - this.tippedSince > CRASH.tipMs
         && this.stillSince && now - this.stillSince > CRASH.stillMs) {
       this.crashArmed = false;
+      if (this.diag) this.diag.event('crash');
       this.onCrash && this.onCrash({ at: now });
     }
     // si riarma quando si riparte con la moto in piedi

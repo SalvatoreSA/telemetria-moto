@@ -63,6 +63,13 @@ export function coloredTrack(map, pts, metric = 'speed', layer) {
   for (let i = 1; i < pts.length; i++) {
     const b = Math.round(((vals[i] - min) / ((max - min) || 1)) * (B - 1));
     const bb = Math.max(0, Math.min(B - 1, b));
+    // buco nella registrazione: tratteggio grigio al posto del tratto mancante
+    if (pts[i].t != null && pts[i].t - pts[i - 1].t >= 10000) {
+      flush(curB);
+      L.polyline([[pts[i - 1].la, pts[i - 1].lo], [pts[i].la, pts[i].lo]], { color: '#8a8a92', weight: 3, opacity: 0.9, dashArray: '4 8', interactive: false }).addTo(layer);
+      cur = [[pts[i].la, pts[i].lo]]; curB = bb;
+      continue;
+    }
     if (curB === null) curB = bb;
     cur.push([pts[i].la, pts[i].lo]);
     if (bb !== curB) { flush(curB); cur = [[pts[i].la, pts[i].lo]]; curB = bb; }

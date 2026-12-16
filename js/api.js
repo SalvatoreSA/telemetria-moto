@@ -94,7 +94,7 @@ export async function setAllowReset(gid, allow) {
 }
 
 // ------------------------------------------------------------ giri
-const RIDE_LIST = 'id, owner_id, group_id, session_id, title, place, visibility, link_shared, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel, start_lat, start_lon, profiles!rides_owner_id_fkey(display_name), groups(name)';
+const RIDE_LIST = 'id, owner_id, group_id, session_id, title, place, visibility, link_shared, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel, start_lat, start_lon, min_lat, max_lat, min_lon, max_lon, profiles!rides_owner_id_fkey(display_name), groups(name)';
 
 export async function myRides() {
   return chk(await sb.from('rides').select(RIDE_LIST).eq('owner_id', me.id).order('started_at', { ascending: false }).limit(200));
@@ -377,4 +377,21 @@ export async function unsubscribePush() {
   const reg = await swReady();
   const sub = reg && await reg.pushManager.getSubscription();
   if (sub) { await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+}
+
+// ------------------------------------------------------------ diagnostica
+// Invio di una registrazione diagnostica (già compressa e in base64 a pezzi). Se un invio
+// precedente si era interrotto, riprende dalle parti mancanti.
+export async function uploadDiag(meta, parts, { gz, bytes }, onProgress) {
+  const { error } = await sb.from('diag_uploads').insert({
+    id: meta.id, ride_id: meta.rideId || null, title: meta.title ? String(meta.title).slice(0, 100) : null,
+    started_at: new Date(meta.startedAt).toISOString(), duration_s: Math.round((meta.durationMs || 0) / 1000),
+    bytes, parts: parts.length, gz,
+  });
+  if (error && error.code !== '23505') throw error;
+  const have = new Set((chk(await sb.from('diag_parts').select('seq').eq('upload_id', meta.id)) || []).map(r => r.seq));
+  for (let i = 0; i < parts.length; i++) {
+    if (!have.has(i)) chk(await sb.from('diag_parts').insert({ upload_id: meta.id, seq: i, data: parts[i] }));
+    onProgress && onProgress((i + 1) / parts.length);
+  }
 }
