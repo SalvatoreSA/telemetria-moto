@@ -1,5 +1,5 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v9';
+const CACHE = 'piega-v10';
 // tile delle mappe e font: cache separate. 'piega-tiles' (vecchia) conteneva le tile CARTO con la
 // filigrana "API KEY REQUIRED" e viene buttata all'aggiornamento.
 const TILES = 'piega-tiles-2', FONTS = 'piega-fonts';
@@ -11,16 +11,21 @@ const SHELL = [
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 
+// I file dell'app arrivano tutti insieme con una versione nuova (CACHE): presi dalla rete senza la
+// cache HTTP, così non si mescolano file vecchi e nuovi.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
+const SHELL_URLS = new Set(SHELL.map(u => new URL(u, self.registration.scope).href));
 self.addEventListener('activate', e => {
   // le mappe già scaricate restano anche dopo un aggiornamento dell'app
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => ![CACHE, TILES, FONTS].includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
-// File dell'app: prima la rete (aggiornamenti subito), ma se dopo 3,5 s non risponde (campo
-// debole in montagna) si usa la copia salvata e l'aggiornamento arriva alla prossima apertura.
+// File dell'app: dalla copia salvata, subito (l'app si apre senza aspettare la rete). La versione
+// nuova la porta questo stesso file quando cambia CACHE: si installa in sottofondo e la pagina si
+// ricarica da sola appena può (mai durante un giro). Altri file del sito: prima la rete, ma se
+// dopo 3,5 s non risponde (campo debole in montagna) la copia salvata.
 // Tile delle mappe: la copia salvata se ha meno di 7 giorni (come chiede OpenStreetMap), altrimenti
 // la rete; senza rete va bene anche una copia più vecchia. Se ne tengono al massimo MAX_TILES.
 // Font: prima la copia salvata (non cambiano).
@@ -54,6 +59,17 @@ self.addEventListener('fetch', e => {
   if (u.origin === location.origin) {
     // video per tenere acceso lo schermo: richieste "a pezzi" che deve servire direttamente il sito
     if (e.request.headers.has('range') || u.pathname.endsWith('.mp4')) return;
+    if (e.request.mode === 'navigate' || SHELL_URLS.has(u.origin + u.pathname)) {
+      e.respondWith((async () => {
+        const c = await caches.open(CACHE);
+        const hit = await c.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true });
+        if (hit) return hit;
+        const r = await fetch(e.request);
+        if (r.ok && e.request.mode !== 'navigate') c.put(e.request, r.clone()).catch(() => {});
+        return r;
+      })().catch(async () => (await caches.match(e.request)) || Response.error()));
+      return;
+    }
     const net = fetch(e.request).then(r => {
       if (r.ok) { const c = r.clone(); return caches.open(CACHE).then(x => x.put(e.request, c)).then(() => r, () => r); }
       return r;

@@ -51,17 +51,24 @@ export function promptBox(label, { value = '', type = 'text', ok = 'Salva', plac
 
 export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Dopo che il browser ha mostrato la pagina: per il lavoro che può aspettare un attimo.
+export const afterPaint = fn => requestAnimationFrame(() => setTimeout(fn, 0));
+
+// Pagina ridisegnata con dati appena arrivati: niente animazioni d'entrata (la pagina c'era già).
+let quiet = false;
+export const setQuiet = v => { quiet = v; };
+
 // I numeri con classe "cu" salgono da zero al loro valore (formato italiano, stessi decimali).
 export function countUp(root = document) {
-  if (reducedMotion()) return;
+  if (quiet || reducedMotion()) return;
   for (const el of root.querySelectorAll('.cu')) {
     const tn = [...el.childNodes].find(n => n.nodeType === 3 && /\d/.test(n.nodeValue));
     const m = tn && tn.nodeValue.match(/^(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d+))?/);
     if (!m) continue;
     const dec = m[2] ? m[2].length : 0, target = parseFloat(m[1].replace(/\./g, '') + '.' + (m[2] || '0'));
     if (!(target > 0)) continue;
-    const rest = tn.nodeValue.slice(m[0].length), t0 = performance.now(), D = 700;
-    const fmt = v => v.toLocaleString('it-IT', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    const rest = tn.nodeValue.slice(m[0].length), t0 = performance.now(), D = 600;
+    const fmt = v => nf(dec, dec).format(v);
     const step = now => {
       const k = Math.min(1, (now - t0) / D), e = 1 - (1 - k) ** 3;
       tn.nodeValue = fmt(k < 1 ? target * e : target) + rest;
@@ -91,23 +98,36 @@ export async function shareFile(blob, name) {
   return true;
 }
 
-// formati
-export const fmtKm = m => (m / 1000).toLocaleString('it-IT', { maximumFractionDigits: m < 10000 ? 1 : 0, minimumFractionDigits: m < 10000 ? 1 : 0 });
-export const fmtInt = v => Math.round(v || 0).toLocaleString('it-IT');
-export const fmt1 = v => (v || 0).toLocaleString('it-IT', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-export const fmt2 = v => (v || 0).toLocaleString('it-IT', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+// formati (i formattatori si creano una volta: toLocaleString con opzioni ne crea uno a ogni
+// chiamata, e negli elenchi e nel cruscotto le chiamate sono tante)
+const NF = new Map();
+function nf(min, max) {
+  const k = min + ':' + max;
+  let f = NF.get(k);
+  if (!f) NF.set(k, f = new Intl.NumberFormat('it-IT', { minimumFractionDigits: min, maximumFractionDigits: max }));
+  return f;
+}
+export const fmtKm = m => nf(m < 10000 ? 1 : 0, m < 10000 ? 1 : 0).format(m / 1000);
+export const fmtInt = v => nf(0, 0).format(Math.round(v || 0));
+export const fmt1 = v => nf(1, 1).format(v || 0);
+export const fmt2 = v => nf(2, 2).format(v || 0);
 export function fmtDur(s) {
   s = Math.max(0, Math.round(s || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
 }
+const DF = {
+  day: new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' }),
+  dayY: new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }),
+  time: new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }),
+};
 export function fmtDate(iso, withTime = true) {
   const d = new Date(iso), today = new Date();
   const same = d.toDateString() === today.toDateString();
   const y = new Date(today); y.setDate(y.getDate() - 1);
   const day = same ? 'Oggi' : d.toDateString() === y.toDateString() ? 'Ieri'
-    : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
-  return withTime ? `${day}, ${d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` : day;
+    : (d.getFullYear() === today.getFullYear() ? DF.day : DF.dayY).format(d);
+  return withTime ? `${day}, ${DF.time.format(d)}` : day;
 }
 // Posizione live ferma: chi registra la manda ogni 10-15 s. Se tace da più di 45 s l'app è chiusa
 // o in secondo piano, lo schermo è spento o manca la rete.

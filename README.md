@@ -63,6 +63,13 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   In più, chi lo permette dalla pagina di un gruppo può farsi reimpostare la password da chi l'ha creato
   (e riceve una notifica quando succede).
 - **Senza rete**: i giri restano sul telefono e si caricano appena c'è connessione.
+- **Reattività**: l'app si apre dalla copia salvata sul telefono, senza aspettare la rete (una
+  versione nuova si scarica in sottofondo e la pagina si ricarica da sola, mai durante un giro: per
+  questo a ogni pubblicazione va cambiato `CACHE` in `sw.js`). Le schede si disegnano subito con gli
+  ultimi dati noti, salvati anche sul telefono, e si aggiornano quando arrivano quelli nuovi; ogni
+  modifica fatta dall'app svuota questa cache. La barra in basso è una sola e la scheda toccata si
+  accende subito. I grafici si disegnano una volta: il cursore che segue il dito è un elemento
+  sopra la tela. Mappa, grafici e curve del giro arrivano subito dopo la pagina, un pezzo alla volta.
 
 ## Struttura
 
@@ -78,7 +85,8 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 - `test/`: `sim-recorder.mjs` simula la fisica di una moto (curve, frenate, cadute, buche) con le
   convenzioni di Android e iPhone e controlla la fusione dei sensori, anche ripassata da un file
   diagnostico; `track-tests.mjs` controlla curve, interruzioni, GPX e confronto dei tratti (`npm test`
-  li esegue entrambi); `replay.mjs` ripassa un file diagnostico;
+  li esegue entrambi); `replay.mjs` ripassa un file diagnostico; `perf.cjs` misura la reattività su un
+  telefono simulato lento (avvio, schede, giro lungo, grafici, mappa, cruscotto);
   `backend.mjs` controlla regole di accesso e funzioni sul backend vero; `e2e.cjs` prova l'app nel browser.
   Gli ultimi due creano utenti `zz_…` da cancellare dopo.
 

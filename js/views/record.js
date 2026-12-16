@@ -237,7 +237,11 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   document.addEventListener('visibilitychange', onVis);
 
   let yawKnown = false, maxL = 0, maxR = 0, vmax = 0, gmax = 0, distM = 0, last = null, lastLive = 0, lastLivePos = null;
-  const el = id => dash.querySelector('#' + id);
+  // elementi del cruscotto trovati una volta; i testi si toccano solo quando cambiano (10 volte
+  // al secondo, riscrivere un testo uguale costa comunque un nuovo calcolo della pagina)
+  const els = new Map();
+  const el = id => { let e = els.get(id); if (!e || !e.isConnected) els.set(id, e = dash.querySelector('#' + id)); return e; };
+  const txt = (id, v) => { const e = el(id); if (e && e._v !== v) { e._v = v; e.textContent = v; } };
   // registrazione diagnostica: copia dei dati grezzi (calibrazione letta adesso, prima che il
   // registratore la aggiorni)
   const diagLog = diag ? await startDiag({ crash, resumed: !!resume, group: !!session, cal: loadCalibration() }).catch(() => null) : null;
@@ -248,18 +252,18 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       if (!last) last = s; else if (s.t !== last.t) { const dt = (s.t - last.t) / 1000; distM += dt < 5 ? ((s.s + last.s) / 2 / 3.6) * dt : dist(last.la, last.lo, s.la, s.lo); last = s; }
       // appena il telefono capisce il proprio verso, i massimi già raccolti vanno scambiati
       if (!yawKnown && r.sYaw.known) { yawKnown = true; if (r.sYaw.value === -1) [maxL, maxR] = [maxR, maxL]; }
-      el('spd').textContent = Math.round(s.s);
+      txt('spd', String(Math.round(s.s)));
       setLeanGauge(dash, s.l);
       if (s.s > 15) { if (s.l < -maxL) maxL = -s.l; if (s.l > maxR) maxR = s.l; }
-      el('mxL').textContent = Math.round(maxL) + '°'; el('mxR').textContent = Math.round(maxR) + '°';
-      vmax = Math.max(vmax, s.s); el('vmax').textContent = Math.round(vmax);
-      gmax = Math.max(gmax, Math.abs(s.gx)); el('gmax').textContent = fmt1(gmax);
-      el('gnow').textContent = fmt1(Math.hypot(s.gx, s.gy));
+      txt('mxL', Math.round(maxL) + '°'); txt('mxR', Math.round(maxR) + '°');
+      vmax = Math.max(vmax, s.s); txt('vmax', String(Math.round(vmax)));
+      gmax = Math.max(gmax, Math.abs(s.gx)); txt('gmax', fmt1(gmax));
+      txt('gnow', fmt1(Math.hypot(s.gx, s.gy)));
       const gx = Math.max(-1.5, Math.min(1.5, s.gx)), gy = Math.max(-1.5, Math.min(1.5, s.gy));
       el('gdot').style.transform = `translate(${(gx / 1.5 * 50).toFixed(1)}px, ${(-gy / 1.5 * 50).toFixed(1)}px)`;
       grp && grp.me(s, r);
-      el('dst').textContent = fmtKm(distM);
-      el('clock').textContent = fmtDur(s.t / 1000);
+      txt('dst', fmtKm(distM));
+      txt('clock', fmtDur(s.t / 1000));
       el('gpsOnly').hidden = r.sensorsActive && !!r.cal;
       // posizione live: ogni 10 s durante le uscite, ogni 15 s in solitaria
       const now = Date.now();

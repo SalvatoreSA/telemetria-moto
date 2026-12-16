@@ -1,7 +1,7 @@
 // Piega: avvio, navigazione e schermate comuni.
 import * as api from './api.js';
 import { sb, me } from './api.js';
-import { $, esc, go, toast, I, LOGO, ago } from './ui.js';
+import { $, esc, go, toast, I, LOGO, ago, setQuiet } from './ui.js';
 import { idb } from './idb.js';
 import { viewRecord, checkInterrupted, dashNotice } from './views/record.js';
 import { viewRides, viewRide, viewShared, viewExplore } from './views/rides.js';
@@ -20,6 +20,8 @@ let loadT = null;
 const loading = on => { clearTimeout(loadT); if (on) loadT = setTimeout(() => loadbar.classList.add('on'), 150); else loadbar.classList.remove('on'); };
 let cleanup = null;
 let unread = 0;
+// su iPhone lo stato :active (il pulsante che si abbassa al tocco) c'è solo con un ascoltatore touch
+document.addEventListener('touchstart', () => {}, { passive: true });
 
 const ROUTES = [
   [/^#\/?$/, viewHome, 'home'],
@@ -39,10 +41,28 @@ const ROUTES = [
   [/^#\/segui\/([\w-]+)$/, viewFollow, null, true],
 ];
 
-export function nav(active) {
-  const a = (h, k, icon, label) => `<a href="${h}" class="${active === k ? 'on' : ''}" ${active === k ? 'aria-current="page"' : ''}>${icon}<span>${label}</span>${k === 'bell' && unread ? `<i class="badge">${unread > 9 ? '9+' : unread}</i>` : ''}</a>`;
-  return `<nav class="nav">${a('#/', 'home', I.home, 'Home')}${a('#/giri', 'rides', I.rides, 'Giri')}${a('#/esplora', 'explore', I.explore, 'Esplora')}${a('#/gruppi', 'groups', I.group, 'Gruppi')}${a('#/notifiche', 'bell', I.bell, 'Avvisi')}</nav>`;
+// Barra in basso: una sola, fuori dalle pagine. Non si ricrea a ogni pagina e la scheda toccata si
+// accende subito, prima che arrivino i dati. Le pagine la chiedono con nav(scheda) nel loro HTML.
+const navEl = document.createElement('nav');
+navEl.className = 'nav'; navEl.hidden = true;
+document.body.appendChild(navEl);
+let navWant = null;
+function showNav(active) {
+  if (active == null) { navEl.hidden = true; return; }
+  if (!navEl.firstChild) {
+    const a = (h, k, icon, label) => `<a href="${h}" data-k="${k}">${icon}<span>${label}</span></a>`;
+    navEl.innerHTML = a('#/', 'home', I.home, 'Home') + a('#/giri', 'rides', I.rides, 'Giri') + a('#/esplora', 'explore', I.explore, 'Esplora') + a('#/gruppi', 'groups', I.group, 'Gruppi') + a('#/notifiche', 'bell', I.bell, 'Avvisi');
+    setUnread(unread);
+  }
+  navEl.hidden = false;
+  for (const el of navEl.children) {
+    const on = el.dataset.k === active;
+    if (el.classList.contains('on') === on) continue;
+    el.classList.toggle('on', on);
+    if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+  }
 }
+export function nav(active) { navWant = active; showNav(active); return ''; }
 export function topbar(title, back) {
   return `<div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1>${esc(title)}</h1></div>`;
 }
@@ -59,12 +79,31 @@ export function setUnread(n) {
 // Le schermate caricano dati prima di disegnarsi: se nel frattempo si cambia pagina, quella
 // vecchia non deve restare sopra la nuova né tenersi timer e mappe.
 let routeSeq = 0, drawnSeq = 0;
+// letture fatte dalla pagina mostrata: se arrivano dati diversi da quelli usati, la si ridisegna
+let shownReads = new Set(), softT = null;
+api.onFresh(k => {
+  if (!shownReads.has(k)) return;
+  clearTimeout(softT);
+  softT = setTimeout(() => {
+    // non mentre si scrive o con un pannello aperto: i dati nuovi si vedranno alla prossima apertura
+    if (document.querySelector('.sheet') || document.activeElement?.matches?.('input, textarea, select')) return;
+    route({ soft: true });
+  }, 60);
+});
+// animazioni d'entrata già finite (pagina ridisegnata al suo posto, non nuova)
+function settle() {
+  for (const a of app.getAnimations?.({ subtree: true }) || []) {
+    try { if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish(); } catch {}
+  }
+}
 // Ridisegna la pagina attuale passando dal router, così timer, canali e mappe della versione
 // precedente vengono chiusi.
 export function refresh() { return route(); }
-async function route() {
+async function route(opts) {
+  const soft = opts?.soft === true;
   const seq = ++routeSeq;
   const h = location.hash || '#/';
+  const keepY = app.scrollTop;
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
   for (const [rx, view, tab, open] of ROUTES) {
     const m = h.match(rx);
@@ -73,11 +112,16 @@ async function route() {
       sessionStorage.setItem('piega_after', h);
       return go('#/accedi');
     }
-    app.scrollTop = 0;
-    loading(true);
+    // la scheda toccata si accende subito
+    if (!navEl.hidden && tab) showNav(tab);
+    navWant = null;
+    if (!soft) { app.scrollTop = 0; loading(true); }
+    setQuiet(soft);
+    const reads = new Set();
+    api.trackReads(reads);
     try {
       const c = await view(app, { params: m.slice(1), tab });
-      if (seq === routeSeq) loading(false);
+      if (seq === routeSeq) { loading(false); api.trackReads(null); setQuiet(false); }
       if (seq !== routeSeq) {
         if (typeof c === 'function') { try { c(); } catch {} }
         // la pagina attuale era già pronta e questa l'ha coperta: va ridisegnata
@@ -85,10 +129,15 @@ async function route() {
         return;
       }
       drawnSeq = seq;
+      shownReads = reads;
+      if (navWant == null) showNav(null);
+      if (soft) { settle(); app.scrollTop = keepY; }
       if (typeof c === 'function') cleanup = c;
     } catch (e) {
       if (seq !== routeSeq) return;  // errore di una pagina già lasciata: non va mostrato
-      loading(false);
+      loading(false); api.trackReads(null); setQuiet(false);
+      // dati nuovi non arrivati (rete assente): resta la pagina che c'era
+      if (soft) return;
       drawnSeq = seq;
       console.error(e);
       app.innerHTML = `<div class="page">${topbar('Ops', '#/')}<p class="err">${esc(api.errText(e))}</p><button class="btn" onclick="location.reload()">Riprova</button></div>${me.id ? nav(tab) : ''}`;
@@ -124,6 +173,15 @@ export function afterLogin() {
 
 async function boot() {
   if ('serviceWorker' in navigator) {
+    // versione nuova dell'app installata in sottofondo: si ricarica appena non disturba (mai durante
+    // un giro, con un pannello aperto o mentre si scrive). Al primo avvio non c'è niente da ricaricare.
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had) return;
+      const safe = () => !document.querySelector('.dash, .sheet, .alarm') && !document.activeElement?.matches?.('input, textarea, select');
+      if (safe()) location.reload();
+      else { const t = setInterval(() => { if (safe()) { clearInterval(t); location.reload(); } }, 2000); }
+    });
     navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));
     navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.url) go(e.data.url); });
   }
@@ -133,7 +191,7 @@ async function boot() {
     if (ev !== 'SIGNED_OUT' || !me.id) return;
     // accesso revocato (password cambiata altrove) o uscita: si torna al login, ma non durante una
     // registrazione: il giro resta sul telefono e si carica dopo il nuovo accesso
-    me.id = null; me.profile = null; me.hasCode = null; listen();
+    me.id = null; me.profile = null; me.hasCode = null; api.forget(); listen();
     if (!document.querySelector('.dash') && location.hash !== '#/accedi') { toast('Accedi di nuovo.'); go('#/accedi'); }
   });
   if (me.id) listen();
@@ -143,6 +201,8 @@ async function boot() {
   if (q) { history.replaceState(null, '', location.pathname + q); }
   await route();
   if (me.id) {
+    // dati delle altre schede in anticipo: al primo tocco si aprono subito
+    setTimeout(() => { if (me.id) for (const f of [api.myRides, api.sharedWithMe, api.myGroups, api.notifications, api.myInvites]) f().catch(() => {}); }, 1500);
     api.uploadPending().then(n => { if (n) toast(n === 1 ? 'Giro caricato' : `${n} giri caricati`); });
     api.syncPush().catch(() => {});
     // posizione live rimasta accesa da una registrazione chiusa male: se non c'è niente da

@@ -27,11 +27,66 @@ export function errText(e) {
 }
 const chk = ({ data, error }) => { if (error) throw error; return data; };
 
+// ------------------------------------------------------------ letture in cache
+// Le schermate si disegnano subito con gli ultimi dati noti (anche dopo aver riaperto l'app) e
+// intanto si chiedono quelli nuovi: se sono diversi, chi ha disegnato la pagina viene avvisato
+// (onFresh) e la ridisegna. Ogni modifica fatta dall'app svuota la cache, così dopo un cambiamento
+// si aspettano i dati veri invece di mostrare per un attimo quelli vecchi.
+const memo = new Map();          // chiave → { d: dati, s: firma, at: quando sono arrivati }
+const FRESH_MS = 5000;           // appena arrivati: non si richiedono di nuovo
+const STORE = 'piega_cache', ME = 'piega_me';
+let gen = 0, reads = null, freshCb = null, saveT = null;
+export function trackReads(set) { reads = set; }
+export function onFresh(fn) { freshCb = fn; }
+function saveSoon() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    const out = {};
+    for (const [k, c] of memo) if (c.keep) out[k] = c.d;
+    try { localStorage.setItem(STORE, JSON.stringify(out)); } catch {}
+  }, 800);
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+  for (const k in saved) memo.set(k, { d: saved[k], s: JSON.stringify(saved[k]), at: 0, keep: true });
+} catch {}
+// Qualcosa è cambiato: si ricomincia dai dati del server.
+export function changed() { gen++; memo.clear(); saveSoon(); }
+// Uscita o cambio di account: via anche quanto salvato sul telefono.
+export function forget() {
+  gen++; memo.clear(); clearTimeout(saveT);
+  try { localStorage.removeItem(STORE); localStorage.removeItem(ME); } catch {}
+}
+function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify } = {}) {
+  return (...args) => {
+    if (!me.id) return fn(...args);
+    const k = `${me.id}|${name}|${JSON.stringify(args)}`;
+    if (reads) reads.add(k);
+    const c = memo.get(k);
+    if (c && Date.now() - c.at < FRESH_MS) return Promise.resolve(c.d);
+    const g = gen;
+    const p = fn(...args).then(d => {
+      // nel frattempo l'app ha cambiato qualcosa: questa risposta può essere già vecchia
+      if (g !== gen) return d;
+      const s = sig(d);
+      memo.delete(k); memo.set(k, { d, s, at: Date.now(), keep, name });
+      if (max) { const mine = [...memo].filter(([, e]) => e.name === name); for (const [kk] of mine.slice(0, -max)) memo.delete(kk); }
+      if (keep) saveSoon();
+      if (c && c.s !== s && freshCb) freshCb(k);
+      return d;
+    });
+    if (!c) return p;
+    p.catch(() => {});
+    return Promise.resolve(c.d);
+  };
+}
+
 const emailOf = u => `${u.trim().toLowerCase()}@${LOGIN_DOMAIN}`;
 export const USERNAME_RX = /^[A-Za-z0-9_.-]{3,24}$/;
 
 export async function signUp(username, password, displayName) {
   if (!USERNAME_RX.test(username)) throw new Error('Nome utente: da 3 a 24 caratteri tra lettere, numeri, punto, trattino e trattino basso.');
+  forget();
   const { data: taken } = await sb.rpc('username_taken', { u: username }).then(r => r, () => ({ data: false }));
   if (taken) throw new Error('Questo nome utente è già preso.');
   chk(await sb.auth.signUp({ email: emailOf(username), password,
@@ -39,6 +94,7 @@ export async function signUp(username, password, displayName) {
   await loadMe();
 }
 export async function signIn(username, password) {
+  forget();
   chk(await sb.auth.signInWithPassword({ email: emailOf(username), password }));
   await loadMe();
 }
@@ -46,6 +102,7 @@ export async function signOut() {
   // le notifiche di questo account non devono più arrivare su questo telefono
   await unsubscribePush().catch(() => {});
   me.id = null; me.profile = null; me.hasCode = null;
+  forget();
   await sb.auth.signOut().catch(() => {});
 }
 export async function loadMe() {
@@ -53,12 +110,23 @@ export async function loadMe() {
   const u = data.session?.user;
   if ((u ? u.id : null) !== me.id) me.hasCode = null;
   me.id = u ? u.id : null;
-  me.profile = u ? (await sb.from('profiles').select('*').eq('id', u.id).maybeSingle()).data : null;
+  if (!u) { me.profile = null; return me; }
+  // il profilo salvato sul telefono basta per disegnare subito; quello del server arriva dopo
+  let saved = null;
+  try { const j = JSON.parse(localStorage.getItem(ME) || 'null'); if (j && j.id === u.id) saved = j.profile; } catch {}
+  const q = sb.from('profiles').select('*').eq('id', u.id).maybeSingle().then(r => {
+    if (r.data && me.id === u.id) { me.profile = r.data; saveProfile(); }
+    return r.data;
+  });
+  if (saved) { me.profile = saved; q.catch(() => {}); }
+  else me.profile = await q.catch(() => null);
   return me;
 }
+function saveProfile() { try { localStorage.setItem(ME, JSON.stringify({ id: me.id, profile: me.profile })); } catch {} }
 export async function updateProfile(display_name) {
   chk(await sb.from('profiles').update({ display_name }).eq('id', me.id));
   me.profile.display_name = display_name;
+  saveProfile(); changed();
 }
 export async function changePassword(password) { chk(await sb.auth.updateUser({ password })); }
 
@@ -71,13 +139,13 @@ export async function createRecoveryCode() {
   const { data, error } = await sb.functions.invoke('account-recovery', { body: { action: 'create' } });
   if (error || !data?.code) throw new Error('Non è stato possibile creare il codice: riprova quando hai rete.');
   me.hasCode = true;
+  changed();
   return data.code;
 }
+const hasCodeQ = cached('hasCode', async () => { const { data, error } = await sb.rpc('has_recovery_code'); if (error) throw error; return !!data; });
 export async function hasRecoveryCode() {
   if (me.hasCode != null) return me.hasCode;
-  const { data, error } = await sb.rpc('has_recovery_code');
-  if (error) return true;  // nel dubbio (rete assente) non si mostra l'avviso
-  return (me.hasCode = !!data);
+  try { return await hasCodeQ(); } catch { return true; }  // nel dubbio (rete assente) non si mostra l'avviso
 }
 export async function recoverAccount(username, code, password) {
   const { error } = await sb.functions.invoke('account-recovery', { body: { action: 'reset', username: username.trim(), code, password } });
@@ -90,39 +158,42 @@ export async function recoverAccount(username, code, password) {
 }
 export async function setAllowReset(gid, allow) {
   const rows = chk(await sb.from('group_members').update({ allow_reset: allow }).eq('group_id', gid).eq('user_id', me.id).select('allow_reset'));
+  changed();
   if (!rows.length) throw new Error('Non fai più parte di questo gruppo.');
 }
 
 // ------------------------------------------------------------ giri
 const RIDE_LIST = 'id, owner_id, group_id, session_id, title, place, visibility, link_shared, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel, start_lat, start_lon, min_lat, max_lat, min_lon, max_lon, profiles!rides_owner_id_fkey(display_name), groups(name)';
 
-export async function myRides() {
-  return chk(await sb.from('rides').select(RIDE_LIST).eq('owner_id', me.id).order('started_at', { ascending: false }).limit(200));
-}
-export async function sharedWithMe() {
+export const myRides = cached('myRides', async () =>
+  chk(await sb.from('rides').select(RIDE_LIST).eq('owner_id', me.id).order('started_at', { ascending: false }).limit(200)));
+export const sharedWithMe = cached('sharedWithMe', async () => {
   const ids = chk(await sb.from('ride_shares').select('ride_id').eq('user_id', me.id)).map(r => r.ride_id);
   if (!ids.length) return [];
   return chk(await sb.from('rides').select(RIDE_LIST).in('id', ids).order('started_at', { ascending: false }));
-}
-export async function groupRides(gid) {
-  return chk(await sb.from('rides').select(RIDE_LIST).eq('group_id', gid).order('started_at', { ascending: false }).limit(200));
-}
-export async function sessionRides(sid) {
-  return chk(await sb.from('rides').select(RIDE_LIST).eq('session_id', sid).order('started_at'));
-}
-export async function getRide(id) {
-  const ride = chk(await sb.from('rides').select('*, profiles!rides_owner_id_fkey(display_name), groups(name)').eq('id', id).maybeSingle());
+});
+export const groupRides = cached('groupRides', async gid =>
+  chk(await sb.from('rides').select(RIDE_LIST).eq('group_id', gid).order('started_at', { ascending: false }).limit(200)), { keep: false, max: 6 });
+export const sessionRides = cached('sessionRides', async sid =>
+  chk(await sb.from('rides').select(RIDE_LIST).eq('session_id', sid).order('started_at')), { keep: false, max: 3 });
+// la traccia resta in memoria (le ultime 3), non sul telefono: per ridisegnare conta solo la riga del giro
+export const getRide = cached('getRide', async id => {
+  // giro e traccia insieme (una attesa di rete invece di due)
+  const [r, t] = await Promise.all([
+    sb.from('rides').select('*, profiles!rides_owner_id_fkey(display_name), groups(name)').eq('id', id).maybeSingle(),
+    sb.from('ride_tracks').select('data').eq('ride_id', id).maybeSingle(),
+  ]);
+  const ride = chk(r);
   if (!ride) return null;
-  const t = chk(await sb.from('ride_tracks').select('data').eq('ride_id', id).maybeSingle());
-  return { ride, track: t?.data || null };
-}
+  return { ride, track: chk(t)?.data || null };
+}, { keep: false, max: 3, sig: d => JSON.stringify(d && d.ride) });
 export async function getSharedRide(token) {
   const r = chk(await sb.rpc('get_shared_ride', { token }));
   if (!r || !r.length) return null;
   return { ride: { ...r[0].ride, profiles: { display_name: r[0].owner_name } }, track: r[0].track };
 }
-export async function updateRide(id, patch) { chk(await sb.from('rides').update(patch).eq('id', id)); }
-export async function deleteRide(id) { chk(await sb.from('rides').delete().eq('id', id)); }
+export async function updateRide(id, patch) { chk(await sb.from('rides').update(patch).eq('id', id)); changed(); }
+export async function deleteRide(id) { chk(await sb.from('rides').delete().eq('id', id)); changed(); }
 export async function rideShares(id) {
   return chk(await sb.from('ride_shares').select('user_id, profiles(username, display_name)').eq('ride_id', id));
 }
@@ -132,10 +203,11 @@ export async function shareRideWith(id, username) {
   if (p.id === me.id) throw new Error('È già tuo.');
   const { error } = await sb.from('ride_shares').insert({ ride_id: id, user_id: p.id });
   if (error && !String(error.message).includes('duplicate')) throw error;
+  changed();
   sb.functions.invoke('notify', { body: { kind: 'share', id, users: [p.id] } }).catch(() => {});
   return p;
 }
-export async function unshareRide(id, uid) { chk(await sb.from('ride_shares').delete().eq('ride_id', id).eq('user_id', uid)); }
+export async function unshareRide(id, uid) { chk(await sb.from('ride_shares').delete().eq('ride_id', id).eq('user_id', uid)); changed(); }
 export async function searchPublic(params) { return chk(await sb.rpc('search_public_rides', params)); }
 
 // Salvataggio: prima in locale, poi su Supabase (riprova da solo se manca la rete).
@@ -192,6 +264,7 @@ export function uploadPending() {
         await idb.delPending(p.id); done++;
       } catch (e) { console.warn('upload', e); }
     }
+    if (done) changed();
     return done;
   })().finally(() => { uploading = null; });
   return uploading;
@@ -199,29 +272,30 @@ export function uploadPending() {
 window.addEventListener('online', () => uploadPending());
 
 // ------------------------------------------------------------ gruppi
-export async function myGroups() {
+export const myGroups = cached('myGroups', async () => {
   const rows = chk(await sb.from('group_members').select('role, groups(id, name, owner_id, invite_code, created_at)').eq('user_id', me.id));
   return rows.map(r => ({ ...r.groups, role: r.role })).filter(g => g.id).sort((a, b) => a.name.localeCompare(b.name));
-}
+});
 export async function createGroup(name) {
   const id = crypto.randomUUID();
   chk(await sb.from('groups').insert({ id, name }));
+  changed();
   return id;
 }
-export async function getGroup(id) { return chk(await sb.from('groups').select('*').eq('id', id).maybeSingle()); }
-export async function renameGroup(id, name) { chk(await sb.from('groups').update({ name }).eq('id', id)); }
-export async function deleteGroup(id) { chk(await sb.from('groups').delete().eq('id', id)); }
+export const getGroup = cached('getGroup', async id => chk(await sb.from('groups').select('*').eq('id', id).maybeSingle()), { keep: false, max: 6 });
+export async function renameGroup(id, name) { chk(await sb.from('groups').update({ name }).eq('id', id)); changed(); }
+export async function deleteGroup(id) { chk(await sb.from('groups').delete().eq('id', id)); changed(); }
 export async function newInviteCode(id) {
   const code = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   chk(await sb.from('groups').update({ invite_code: code }).eq('id', id));
+  changed();
   return code;
 }
-export async function groupMembers(id) {
-  return chk(await sb.from('group_members').select('user_id, role, joined_at, allow_reset, profiles(username, display_name)').eq('group_id', id).order('joined_at'));
-}
-export async function removeMember(gid, uid) { chk(await sb.from('group_members').delete().eq('group_id', gid).eq('user_id', uid)); }
+export const groupMembers = cached('groupMembers', async id =>
+  chk(await sb.from('group_members').select('user_id, role, joined_at, allow_reset, profiles(username, display_name)').eq('group_id', id).order('joined_at')), { keep: false, max: 6 });
+export async function removeMember(gid, uid) { chk(await sb.from('group_members').delete().eq('group_id', gid).eq('user_id', uid)); changed(); }
 export async function groupPreview(code) { return (chk(await sb.rpc('group_preview', { code })) || [])[0] || null; }
-export async function joinGroup(code) { return chk(await sb.rpc('join_group', { code })); }
+export async function joinGroup(code) { const g = chk(await sb.rpc('join_group', { code })); changed(); return g; }
 export async function findUser(username) {
   // uguaglianza esatta (la colonna è citext, quindi senza distinzione di maiuscole):
   // con ilike "_" e "*" farebbero da jolly e si troverebbe la persona sbagliata
@@ -235,13 +309,13 @@ export async function inviteUser(gid, username) {
   await sb.from('group_invites').delete().eq('group_id', gid).eq('invitee_id', p.id);
   const id = crypto.randomUUID();
   chk(await sb.from('group_invites').insert({ id, group_id: gid, invitee_id: p.id }));
+  changed();
   await sb.functions.invoke('notify', { body: { kind: 'invite', id } });
   return p;
 }
-export async function myInvites() {
-  return chk(await sb.from('group_invites').select('id, status, created_at, groups(name), profiles!group_invites_inviter_id_fkey(display_name)').eq('invitee_id', me.id).eq('status', 'pending'));
-}
-export async function answerInvite(id, accept) { return chk(await sb.rpc('answer_invite', { invite: id, accept })); }
+export const myInvites = cached('myInvites', async () =>
+  chk(await sb.from('group_invites').select('id, status, created_at, groups(name), profiles!group_invites_inviter_id_fkey(display_name)').eq('invitee_id', me.id).eq('status', 'pending')));
+export async function answerInvite(id, accept) { const g = chk(await sb.rpc('answer_invite', { invite: id, accept })); changed(); return g; }
 export async function resetMemberPassword(user_id, password) {
   const { data, error } = await sb.functions.invoke('reset-password', { body: { user_id, password } });
   if (error) {
@@ -255,23 +329,23 @@ export async function resetMemberPassword(user_id, password) {
 }
 
 // ------------------------------------------------------------ uscite di gruppo
-export async function activeSessions() {
+export const activeSessions = cached('activeSessions', async () => {
   const gids = (await myGroups()).map(g => g.id);
   if (!gids.length) return [];
   const since = new Date(Date.now() - 18 * 3600e3).toISOString();
   return chk(await sb.from('group_sessions').select('*, groups(name)').in('group_id', gids).is('ended_at', null).gte('started_at', since).order('started_at', { ascending: false }));
-}
-export async function groupSessions(gid) {
-  return chk(await sb.from('group_sessions').select('*').eq('group_id', gid).order('started_at', { ascending: false }).limit(50));
-}
+});
+export const groupSessions = cached('groupSessions', async gid =>
+  chk(await sb.from('group_sessions').select('*').eq('group_id', gid).order('started_at', { ascending: false }).limit(50)), { keep: false, max: 6 });
 export async function getSession(id) { return chk(await sb.from('group_sessions').select('*, groups(name)').eq('id', id).maybeSingle()); }
 export async function startSession(group_id, name) {
   const id = crypto.randomUUID();
   chk(await sb.from('group_sessions').insert({ id, group_id, name }));
+  changed();
   sb.functions.invoke('notify', { body: { kind: 'session', id } }).catch(() => {});
   return id;
 }
-export async function endSession(id) { chk(await sb.from('group_sessions').update({ ended_at: new Date().toISOString() }).eq('id', id)); }
+export async function endSession(id) { chk(await sb.from('group_sessions').update({ ended_at: new Date().toISOString() }).eq('id', id)); changed(); }
 
 // ------------------------------------------------------------ posizione live
 export async function pushPosition(p) {
@@ -294,21 +368,22 @@ export async function sessionAlerts(sid) {
   return chk(await sb.from('alerts').select('id, user_id, lat, lon, created_at, profiles(display_name)').eq('session_id', sid).eq('status', 'sent').order('created_at', { ascending: false }));
 }
 export async function followPosition(token) { return (chk(await sb.rpc('get_follow_position', { token })) || [])[0] || null; }
-export async function friends() {
-  // persone dei miei gruppi: tra loro si scelgono gli amici da avvisare
+// persone dei miei gruppi: tra loro si scelgono gli amici da avvisare
+export const friends = cached('friends', async () => {
   const gids = (await myGroups()).map(g => g.id);
   if (!gids.length) return [];
   const rows = chk(await sb.from('group_members').select('user_id, profiles(display_name, username)').in('group_id', gids));
   const m = new Map();
   for (const r of rows) if (r.user_id !== me.id) m.set(r.user_id, r.profiles);
   return [...m].map(([id, p]) => ({ id, ...p })).sort((a, b) => a.display_name.localeCompare(b.display_name));
-}
+});
 
 // ------------------------------------------------------------ allarmi
 // Si può ripetere con lo stesso id: se l'allarme era già stato inserito si passa all'invio.
 export async function raiseAlert({ id = crypto.randomUUID(), session_id, lat, lon, notify_ids, follow_token }) {
   const { error } = await sb.from('alerts').insert({ id, session_id: session_id || null, lat, lon, notify_ids: notify_ids || [], follow_token: follow_token || null });
   if (error && error.code !== '23505') throw error;
+  changed();
   const r = await sb.functions.invoke('notify', { body: { kind: 'alert', id } });
   // senza questo controllo un invio fallito sembrerebbe "nessuno da avvisare"
   if (r.error) throw r.error;
@@ -316,14 +391,14 @@ export async function raiseAlert({ id = crypto.randomUUID(), session_id, lat, lo
 }
 export async function resolveAlert(id, own) {
   chk(await sb.from('alerts').update({ status: 'resolved' }).eq('id', id));
+  changed();
   if (own) sb.functions.invoke('notify', { body: { kind: 'alert_ok', id } }).catch(() => {});
 }
 export async function getAlert(id) { return chk(await sb.from('alerts').select('*, profiles(display_name)').eq('id', id).maybeSingle()); }
 
 // ------------------------------------------------------------ notifiche
-export async function notifications() {
-  return chk(await sb.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(50));
-}
+export const notifications = cached('notifications', async () =>
+  chk(await sb.from('notifications').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(50)));
 export async function markRead() { await sb.from('notifications').update({ read: true }).eq('user_id', me.id).eq('read', false); }
 export async function unreadCount() {
   const { count } = await sb.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', me.id).eq('read', false);
