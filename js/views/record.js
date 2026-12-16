@@ -77,7 +77,7 @@ export async function viewRecord(app, { params: [sid] }) {
     calBtn.disabled = true; bar.hidden = false; calBtn.textContent = 'Non muovere la moto…';
     try {
       const c = await calibrate(3000, f => { bar.firstElementChild.style.width = (f * 100) + '%'; });
-      $('#calInfo').textContent = 'Calibrato adesso. La piega compare da 6-12 km/h: da fermi e a passo d\'uomo non si mostra, perché girando il manubrio il telefono si inclina.';
+      $('#calInfo').textContent = 'Calibrato adesso. Sul cruscotto la piega si vede anche da fermi (col manubrio dritto è l\'inclinazione vera della moto); nei massimi e nel giro salvato conta solo da 10 km/h, perché girando il manubrio il telefono si inclina.';
       const vi = $('#vibInfo'); vi.hidden = c.vib == null; vi.innerHTML = c.vib != null ? vibText(c.vib) : '';
       calBtn.textContent = 'Ricalibra'; bar.hidden = true;
       await probeSteps(c);
@@ -318,7 +318,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       // ordine degli assi del giroscopio corretto durante il giro: piega e G di prima erano sbagliate
       if (r.gyroGen !== gyroGen) { gyroGen = r.gyroGen; maxL = maxR = gmax = 0; recent.length = 0; yawKnown = r.sYaw.known; }
       txt('spd', String(Math.round(s.s)));
-      setLeanGauge(dash, s.l);
+      setLeanGauge(dash, r.liveLean());  // anche da fermi; i massimi usano s.l (da 10 km/h)
       peaks(s, 1);
       txt('mxL', Math.round(maxL) + '°'); txt('mxR', Math.round(maxR) + '°');
       vmax = Math.max(vmax, s.s); txt('vmax', String(Math.round(vmax)));

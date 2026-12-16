@@ -29,7 +29,8 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
 - Freno o gas chiuso non si distinguono: si misura solo il rallentamento. Il freno motore dà già
   0,1-0,25 G, quindi nei testi «freni» vale da 0,35 G (`BRAKE_G` in `js/views/rides.js`, `FRENATA_DECISA`
   in `supabase/functions/_shared/coach-dati.ts`); sotto si dice «rallenti».
-- Sotto 6-12 km/h la piega non si mostra (`leanGate`): girando lo sterzo il telefono si inclina.
+- Sotto 6-12 km/h la piega non si salva (`leanGate`): girando lo sterzo il telefono si inclina. Sul
+  cruscotto invece si vede sempre (`liveLean`), anche da fermi, per controllare la calibrazione.
 
 ## Versi e assi imparati dai dati (mai dal tipo di telefono)
 

@@ -34,8 +34,9 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   verifica sui dati, perché non tutti i browser lo danno come dice la specifica (Safari dà alpha,
   beta, gamma attorno a x, y, z): da fermi la gravità vista dal telefono deve ruotare come dice il
   giroscopio, in marcia l'imbardata deve seguire la rotta del GPS. Trovato una volta, resta salvato.
-  Da fermi e a passo d'uomo (sotto i 6-12 km/h) la piega non si mostra né si salva: con il telefono
-  sul manubrio, girando lo sterzo il telefono si inclina e sembrerebbe piega. Se il telefono è sullo
+  Da fermi e a passo d'uomo (sotto i 6-12 km/h) la piega non si salva e non entra nei massimi: con il
+  telefono sul manubrio, girando lo sterzo il telefono si inclina e sembrerebbe piega. Sul cruscotto
+  invece si vede sempre, anche da fermi, così si può controllare la calibrazione. Se il telefono è sullo
   sterzo (lo si capisce da fermi: ruota attorno a un asse inclinato come quello di sterzo), nei
   tornanti lenti si toglie l'inclinazione dovuta allo sterzo girato (passo e inclinazione dell'asse
   tipici). I massimi del cruscotto seguono le stesse regole del riepilogo di fine giro.

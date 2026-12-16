@@ -994,10 +994,11 @@ export class Recorder {
     for (const p of this.samples) { p.ys = 0; delete p.kr; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.tr; delete p.gq; }
   }
 
-  // piega mostrata: quella della moto (senza l'inclinazione dovuta allo sterzo), nulla da fermi
-  shownLean() {
-    return clamp(this.lean - (this.steerOn ? this.steerTilt : 0), -75, 75) * leanGate(this.v * 3.6);
-  }
+  // piega della moto (senza l'inclinazione dovuta allo sterzo). Sul cruscotto si vede sempre,
+  // anche da fermi (serve a controllare la calibrazione); nei campioni salvati, e quindi nei massimi
+  // e nelle curve, è nulla da fermi e a passo d'uomo: girando il manubrio il telefono si inclina
+  liveLean() { return clamp(this.lean - (this.steerOn ? this.steerTilt : 0), -75, 75); }
+  shownLean() { return this.liveLean() * leanGate(this.v * 3.6); }
 
   // Telefono sullo sterzo? Da fermi la moto non imbarda: una rotazione di qualche grado attorno a
   // un asse quasi verticale è il manubrio che gira. L'asse di sterzo è inclinato (all'indietro)
