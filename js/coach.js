@@ -35,7 +35,7 @@ export function rideCurveSummary(samples, cv = curves(samples)) {
       const br = curveBrakes(samples, c), gas = reopenAfter(samples, c);
       return {
         n, dir: c.dir > 0 ? 'dx' : 'sx', piega: Math.round(c.lean), v_in: Math.round(c.vIn), v_min: Math.round(c.vMin), v_out: Math.round(c.vOut),
-        ...(br.entry ? { frenata_g: r2(br.entry.g), frenata_da_kmh: Math.round(br.entry.v), frena_dentro: br.entry.inside, piega_fine_frenata: Math.round(br.entry.lean) } : {}),
+        ...(br.entry ? { frenata_g: r2(br.entry.g), frenata_da_kmh: Math.round(br.entry.v), frena_dentro: br.entry.inside, piega_fine_frenata: Math.round(br.entry.lean), frenata_s: r1(br.entry.sec), frenata_persi_kmh: Math.round(br.entry.drop) } : {}),
         ...(br.mid ? { frenata_meta_g: r2(br.mid.g) } : {}),
         gas_s: gas == null ? -1 : r1(gas), // -1: non riapre il gas in uscita
       };
@@ -72,7 +72,7 @@ const NOTE = '<p class="small muted ai-note">Consigli generati da un modello AI 
 // (la genera la funzione in sottofondo) rilegge ogni 4 s e conta i secondi: la si ritrova anche
 // tornando sulla pagina più tardi.
 // opts: { kind, rideId, title, intro, stale(a) → true se va rifatta, body() → dati da inviare }
-const FORMATO = '2026-12-16T19:20:00Z'; // come FORMATO in supabase/functions/_shared/coach-ai.ts
+const FORMATO = '2026-12-16T19:35:00Z'; // come FORMATO in supabase/functions/_shared/coach-ai.ts
 const WAIT_MAX = 200; // secondi: oltre, la funzione è stata fermata senza scrivere il risultato
 export async function coachCard(box, opts) {
   let a = null, open = false, timer = null, failed = '', live = null; // live: testo che sta arrivando

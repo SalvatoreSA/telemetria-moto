@@ -41,6 +41,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   diagnostica con la fine giro mancante (copia in `ride_tracks_backup`).
 - Analisi AI: con i modelli gratuiti il testo inizia ad arrivare dopo 30-60 s (l'app conta i secondi, poi
   mostra il testo mentre viene scritto).
+- Analisi AI: il piano gratuito di OpenRouter ha un tetto di richieste al giorno per tutto il conto (ogni
+  modello provato conta); le prove dello sviluppo lo consumano: dopo, fino alla mezzanotte UTC, risponde «limite».
 - Analisi AI: i modelli gratuiti di OpenRouter sono spesso al limite ("rate-limited upstream"): allora
   l'analisi non parte e si riprova più tardi. Per renderla affidabile servono credito OpenRouter o un modello a pagamento.
 - Analisi AI: la "seconda frenata dopo la corda" può essere anche la frenata per la curva dopo o per la

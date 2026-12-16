@@ -73,9 +73,10 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 - **Curve una per una**: ogni curva del giro con verso, piega massima, velocità di entrata, minima e
   di uscita, e la frenata prima (G, da che velocità, quanti metri prima o se continua dentro la curva).
   Si ordinano per sequenza, piega o frenata; toccandone una la mappa ci va sopra.
-- **Analisi AI** (con un pulsante, poi resta salvata): nel giro, un giudizio in breve, i difetti da
-  correggere per la sicurezza su strada e per la tecnica (ognuno con il come, citando solo le 2-3 curve da
-  andare a vedere) e due esercizi per il prossimo giro, uno di sicurezza e uno di tecnica; in Home, «Il tuo coach»
+- **Analisi AI** (con un pulsante, poi resta salvata): nel giro, un giudizio in breve sul tuo stile, le
+  abitudini da correggere per la sicurezza su strada e per la tecnica (ognuna con il come; le curve sono
+  citate solo come esempi da andare a vedere, perché in strada non si ripetono) e due esercizi per il
+  prossimo giro, uno di sicurezza e uno di tecnica, validi per tutte le curve; in Home, «Il tuo coach»
   sull'andamento di tutti i giri (da 3 giri veri in su: le prove sotto 1 km non contano) con cosa allenare nelle prossime uscite. All'AI vanno
   solo numeri, mai la posizione. Usa modelli gratuiti tramite OpenRouter: a volte sono occupati, si riprova.
 - **Confronto sullo stesso tratto**: si sceglie un altro giro (prima quelli passati dalla stessa zona,

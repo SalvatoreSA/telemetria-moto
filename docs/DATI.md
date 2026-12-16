@@ -53,7 +53,13 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   sicurezza (frenata da 0,35 G che continua oltre 0,3 G sopra 8° di piega, seconda frenata da 0,35 G dopo la
   corda, frenata oltre 0,6 G; pesate anche per la velocità) e 2 per la tecnica (gas riaperto 1,5-4 s dopo la
   corda). Il telefono misura solo il rallentamento: sotto 0,35 G può essere solo gas chiuso (freno motore),
-  quindi si dice «rallenti» e non è mai un errore. Sezioni: giro «In breve / Strada: sicurezza / Tecnica: guidare meglio / Prossimo giro»,
+  quindi si dice «rallenti» e non è mai un errore.
+  È strada, non pista: le curve non si ripetono, quindi i consigli sono sullo **stile** (abitudini), non
+  su una curva. `stile()` descrive la curva tipica fase per fase (prima della curva: senza rallentare,
+  rallentando poco o frenando deciso, con G e durata tipiche; dall'ingresso alla corda; dopo la corda;
+  uscita col gas) e una frase con la «sequenza tipica»; le curve per numero restano solo come esempi da
+  andare a vedere. Le verifiche proposte usano solo ciò che l'app mostra (frase del dettaglio curva,
+  cerchio G, nota sul corpo). Sezioni: giro «In breve / Strada: sicurezza / Tecnica: guidare meglio / Prossimo giro»,
   andamento «In breve / Andamento / Strada: sicurezza / Tecnica: guidare meglio / Da allenare». `FORMATO`
   (in `coach-ai.ts` e `js/coach.js`) è la data delle istruzioni: le analisi più vecchie si possono rifare
   (pulsante «Rifai con la nuova analisi»); va cambiata insieme alle istruzioni. e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).

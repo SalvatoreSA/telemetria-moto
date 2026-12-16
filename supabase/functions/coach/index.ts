@@ -43,9 +43,10 @@ Deno.serve(async (req) => {
       dati = {
         "il giro (numeri già visibili nella pagina: non ripeterli)": giroInParole(ride),
         "media dei giri precedenti": prima.length ? medieInParole(prima) : "nessun giro precedente",
-        "le curve del giro": cv?.curve ?? "non disponibili",
-        "curve da guardare per la sicurezza (scelte dall'app)": cv?.sicurezza == null ? "non disponibili" : cv.sicurezza.length ? cv.sicurezza : "nessuna",
-        "esempi per la tecnica (scelti dall'app)": cv?.tecnica == null ? "non disponibili" : cv.tecnica.length ? cv.tecnica : "nessuno",
+        "le curve del giro, in totale": cv?.curve ?? "non disponibili",
+        "il tuo modo di fare le curve (abitudini, fase per fase)": cv?.stile ?? "non disponibile",
+        "esempi da andare a vedere per la sicurezza (solo come esempio: la curva non si ripete)": cv?.sicurezza == null ? "non disponibili" : cv.sicurezza.length ? cv.sicurezza : "nessuno",
+        "esempi da andare a vedere per la tecnica (solo come esempio)": cv?.tecnica == null ? "non disponibili" : cv.tecnica.length ? cv.tecnica : "nessuno",
       };
       riga_ai = { kind: "ride", ride_id: ride.id };
     } else {

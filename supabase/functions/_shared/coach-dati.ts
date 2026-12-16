@@ -58,6 +58,7 @@ export function medieInParole(rs: any[]) {
 type Curva = {
   n: number; dx: boolean; piega: number; vIn: number; vMin: number; vOut: number;
   g: number | null; daKmh: number | null; dentro: boolean; piegaFine: number | null; meta: number | null; gas: number | null; // gas -1: mai
+  sec: number | null; persi: number | null; // durata del rallentamento prima della curva e km/h persi
 };
 
 // l'app manda solo numeri sulle curve: si tengono i campi attesi, nient'altro.
@@ -69,6 +70,7 @@ function leggiCurve(c: any): Curva[] {
     vIn: num(x?.v_in) ?? 0, vMin: num(x?.v_min) ?? 0, vOut: num(x?.v_out) ?? 0,
     g: num(x?.frenata_g), daKmh: num(x?.frenata_da_kmh), dentro: !!(x?.frena_dentro ?? x?.frena_in_curva),
     piegaFine: num(x?.piega_fine_frenata), meta: num(x?.frenata_meta_g), gas: num(x?.gas_s),
+    sec: num(x?.frenata_s), persi: num(x?.frenata_persi_kmh),
   })).filter((x: Curva) => x.n > 0);
 }
 
@@ -104,6 +106,68 @@ function esempiTecnica(cv: Curva[]) {
     .map((c) => `${nome(c)}: riapri il gas ${n1(c.gas!)} s dopo la corda, a ${c.vMin} km/h, ed esci a ${c.vOut} km/h`);
 }
 
+// Lo stile: come fa di solito le curve, fase per fase (prima, dall'ingresso alla corda, dopo la corda,
+// uscita). È strada: le curve non si ripetono, quindi i consigli vanno sulle abitudini, non sulle curve.
+function stile(cv: Curva[]) {
+  const n = cv.length, pct = (k: number) => `${Math.round(k / n * 100)}%`;
+  const pf = (x: Curva) => x.piegaFine ?? (x.dentro ? x.piega * 0.6 : 0);
+  const leggeri = cv.filter((x) => x.g != null && x.g < FRENATA_DECISA), decise = cv.filter((x) => x.g != null && x.g >= FRENATA_DECISA);
+  const tipico = (a: (number | null)[], f: (v: number) => string) => { const m = mediana(a.filter((v): v is number => v != null)); return m == null ? null : f(m); };
+  const s: Record<string, unknown> = {
+    "prima della curva": {
+      "senza rallentare": pct(cv.filter((x) => x.g == null).length),
+      "rallentando poco, sotto 0,35 G (gas chiuso o un filo di freno)": pct(leggeri.length),
+      "con una frenata decisa (0,35 G o più)": pct(decise.length),
+    },
+  };
+  if (leggeri.length >= 3) s["rallentamento leggero tipico"] = {
+    "G": tipico(leggeri.map((x) => x.g), n2), "durata in secondi": tipico(leggeri.map((x) => x.sec), n1), "km/h persi": tipico(leggeri.map((x) => x.persi), (v) => String(Math.round(v))),
+  };
+  if (decise.length) s["frenata decisa tipica"] = {
+    "G": tipico(decise.map((x) => x.g), n2), "durata in secondi": tipico(decise.map((x) => x.sec), n1), "km/h persi": tipico(decise.map((x) => x.persi), (v) => String(Math.round(v))),
+    "finite prima di piegare (sotto 8°)": `${decise.filter((x) => pf(x) < PIEGA_FRENANDO).length} delle ${decise.length} frenate decise`,
+    "che continuano oltre 0,3 G con la moto piegata": `${decise.filter((x) => pf(x) >= PIEGA_FRENANDO).length} delle ${decise.length} frenate decise (poche: sono ${decise.length} su ${n} curve)`,
+  };
+  // i rallentamenti leggeri dentro e dopo la curva non si contano: possono essere solo gas chiuso
+  s["dall'ingresso alla corda"] = { "km/h persi tipici": tipico(cv.map((x) => x.vIn - x.vMin), (v) => String(Math.round(v))) };
+  s["dopo la corda"] = { "curve con una nuova frenata decisa (0,35 G o più)": `${cv.filter((x) => x.meta != null && x.meta >= META).length} su ${n} curve` };
+  const conGas = cv.filter((x) => x.gas != null);
+  if (conGas.length) {
+    const m = conGas.length, q = (k: number) => `${Math.round(k / m * 100)}%`;
+    s["uscita"] = {
+      "gas riaperto entro 1 s dalla corda": q(conGas.filter((x) => x.gas! >= 0 && x.gas! <= 1).length),
+      "gas riaperto tra 1 e 4 s dopo la corda": q(conGas.filter((x) => x.gas! > 1 && x.gas! <= GAS_TROPPO).length),
+      "a gas costante o in rilascio fino all'uscita (spesso dipende dalla strada)": q(conGas.filter((x) => x.gas! < 0 || x.gas! > GAS_TROPPO).length),
+      "km/h guadagnati dalla corda all'uscita, tipici": tipico(cv.map((x) => x.vOut - x.vMin), (v) => String(Math.round(v))),
+    };
+  }
+  s["la tua sequenza tipica, in breve"] = sequenza(cv, leggeri, decise, conGas);
+  return s;
+}
+
+// Una frase che descrive la curva "tipica" del pilota: è il punto di partenza dei consigli di tecnica.
+function sequenza(cv: Curva[], leggeri: Curva[], decise: Curva[], conGas: Curva[]) {
+  const n = cv.length, quota = (k: number) => k / n;
+  const med = (a: (number | null)[]) => mediana(a.filter((v): v is number => v != null));
+  const parti: string[] = [];
+  if (quota(cv.filter((x) => x.g == null).length) >= 0.5) parti.push("di solito entri in curva senza rallentare");
+  else if (leggeri.length >= decise.length) {
+    const g = med(leggeri.map((x) => x.g)), t = med(leggeri.map((x) => x.sec));
+    parti.push(`prima delle curve di solito rallenti poco e a lungo${g != null && t != null ? ` (${n2(g)} G per ${n1(t)} s: gas chiuso o un filo di freno)` : ""}`);
+  } else {
+    const g = med(decise.map((x) => x.g)), t = med(decise.map((x) => x.sec));
+    parti.push(`prima delle curve di solito freni deciso${g != null && t != null ? ` (${n2(g)} G per ${n1(t)} s)` : ""}`);
+  }
+  parti.push(decise.length ? `frenate decise in ${decise.length} su ${n} curve` : "nessuna frenata decisa");
+  const persi = med(cv.map((x) => x.vIn - x.vMin));
+  if (persi != null) parti.push(persi <= 3 ? "dall'ingresso alla corda la velocità resta quasi uguale" : `dall'ingresso alla corda perdi ancora circa ${Math.round(persi)} km/h`);
+  if (conGas.length) {
+    const presto = conGas.filter((x) => x.gas! >= 0 && x.gas! <= 1).length / conGas.length, costante = conGas.filter((x) => x.gas! < 0 || x.gas! > GAS_TROPPO).length / conGas.length;
+    parti.push(costante >= 0.5 ? `in uscita di solito resti a gas costante o in rilascio (${Math.round(costante * 100)}% delle curve)` : `in uscita riapri il gas entro 1 s dalla corda nel ${Math.round(presto * 100)}% delle curve`);
+  }
+  return parti.join("; ");
+}
+
 export function curveInParole(c: any) {
   if (!c || typeof c !== "object") return null;
   const cv = leggiCurve(c);
@@ -134,6 +198,7 @@ export function curveInParole(c: any) {
   if (buchi) out["secondi di registrazione persi"] = buchi;
   return {
     curve: out,
+    stile: cv.length >= 5 ? stile(cv) : null,
     sicurezza: cv.length ? daGuardare(cv) : null,
     tecnica: conGas.length ? esempiTecnica(cv) : null,
   };
