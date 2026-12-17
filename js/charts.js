@@ -89,7 +89,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel,
     const X = v => L + (v / xmax) * pw, Y = v => T + ph - ((v - ymin) / (ymax - ymin)) * ph;
     const muted = css('--muted');
     if (band) { c.fillStyle = 'rgba(255,255,255,.06)'; c.fillRect(X(band[0]), T, X(band[1]) - X(band[0]), ph); }
-    c.font = '11px system-ui'; c.fillStyle = muted; c.strokeStyle = css('--line'); c.lineWidth = 1;
+    c.font = '11px Archivo, system-ui'; c.fillStyle = muted; c.strokeStyle = css('--line'); c.lineWidth = 1;
     const ticks = 4;
     for (let k = 0; k <= ticks; k++) {
       const v = ymin + (k / ticks) * (ymax - ymin), y = Y(v);
@@ -163,13 +163,13 @@ export function ggChart(box, samples, max = 1.5) {
     cv.style.height = S + 'px';
     const c = fit(cv, S, S);
     const r = S / 2 - 10, cx = S / 2, cy = S / 2;
-    c.strokeStyle = css('--line'); c.fillStyle = css('--muted'); c.font = '11px system-ui'; c.textAlign = 'center';
+    c.strokeStyle = css('--line'); c.fillStyle = css('--muted'); c.font = '11px Archivo, system-ui'; c.textAlign = 'center';
     for (let g = 0.5; g <= max; g += 0.5) { c.beginPath(); c.arc(cx, cy, (g / max) * r, 0, 7); c.stroke(); c.textAlign = 'right'; c.fillText(g.toFixed(1), cx + (g / max) * r - 3, cy + 12); c.textAlign = 'center'; }
     c.beginPath(); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.stroke();
     c.fillText('accelera', cx, 12); c.fillText('frena', cx, S - 3);
     c.textAlign = 'left'; c.fillText('sx', 2, cy - 4); c.textAlign = 'right'; c.fillText('dx', S - 2, cy - 4);
     // quadranti: dove si combinano piega e freno/gas
-    c.font = '10px system-ui'; c.textAlign = 'center';
+    c.font = '10px Archivo, system-ui'; c.textAlign = 'center';
     const q = r * 0.78;
     c.fillText('gas in piega', cx - q, cy - q); c.fillText('gas in piega', cx + q, cy - q);
     c.fillText('freno in piega', cx - q, cy + q); c.fillText('freno in piega', cx + q, cy + q);
@@ -185,12 +185,12 @@ export function ggChart(box, samples, max = 1.5) {
     const lt = Math.log(1 + top);
     for (const [key, v] of cnt) {
       const ix = Math.round(key / 4096), iy = key - ix * 4096;
-      c.fillStyle = `rgba(183,243,74,${(0.12 + 0.88 * Math.log(1 + v) / lt).toFixed(2)})`;
+      c.fillStyle = `rgba(236,238,241,${(0.12 + 0.88 * Math.log(1 + v) / lt).toFixed(2)})`;
       c.fillRect(cx + ix * cell - cell / 2, cy - iy * cell - cell / 2, cell, cell);
     }
     c.lineJoin = 'round';
     if (refEnv) { c.strokeStyle = '#ffd64a'; c.lineWidth = 1.5; c.setLineDash([4, 4]); envPath(c, refEnv, cx, cy, r); c.setLineDash([]); }
-    c.strokeStyle = '#ff7a2f'; c.lineWidth = 2; envPath(c, prof.env, cx, cy, r);
+    c.strokeStyle = css('--max'); c.lineWidth = 2; envPath(c, prof.env, cx, cy, r);
     c.lineWidth = 1;
     place();
     if (first) fadeIn(cv);
@@ -208,30 +208,83 @@ export function ggChart(box, samples, max = 1.5) {
   };
 }
 
-// Indicatore di piega per il cruscotto (SVG): arco con la moto inclinata.
+// Molla smorzata (senza rimbalzi) che porta i valori mostrati verso l'ultimo dato: la velocità
+// del movimento resta continua anche quando arriva un dato nuovo a metà corsa, come un ago vero
+// (una transizione CSS ripartirebbe da ferma a ogni campione, a scatti). Si ferma da sola quando
+// è arrivata; con "riduci movimento" o la pagina nascosta salta direttamente al valore.
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+export function follower(apply, w = 28) {
+  let x = null, v = null, tgt = null, raf = 0, t0 = 0;
+  const step = now => {
+    let dt = Math.min(0.1, (now - t0) / 1000), moving = false;
+    t0 = now;
+    for (; dt > 1e-4; dt -= 0.008) {
+      const h = Math.min(0.008, dt);
+      for (let i = 0; i < x.length; i++) { v[i] += (w * w * (tgt[i] - x[i]) - 2 * w * v[i]) * h; x[i] += v[i] * h; }
+    }
+    for (let i = 0; i < x.length; i++) if (Math.abs(tgt[i] - x[i]) > 0.02 || Math.abs(v[i]) > 0.05) moving = true;
+    if (!moving) { x = tgt.slice(); v.fill(0); }
+    apply(x);
+    raf = moving ? requestAnimationFrame(step) : 0;
+  };
+  return {
+    set(t) {
+      tgt = [].concat(t);
+      if (x === null || x.length !== tgt.length || reduceMotion() || document.hidden) {
+        cancelAnimationFrame(raf); raf = 0; x = tgt.slice(); v = tgt.map(() => 0); apply(x); return;
+      }
+      if (!raf) { t0 = performance.now(); raf = requestAnimationFrame(step); }
+    },
+  };
+}
+
+// Indicatore di piega per il cruscotto (SVG): la scala graduata da 60° a sinistra a 60° a destra
+// (tacche ogni 2°, lunghe ogni 10°), l'ago e le due tacche rosse del massimo del giro.
+const GP = (a, r) => [100 + r * Math.sin(a * Math.PI / 180), 104 - r * Math.cos(a * Math.PI / 180)];
 export function leanGaugeSVG() {
-  return `<svg class="gauge" viewBox="0 0 200 148" aria-hidden="true">
-    <path d="M14 104 A86 86 0 0 1 186 104" fill="none" stroke="#222" stroke-width="12" stroke-linecap="round"/>
-    <path id="lgL" d="" fill="none" stroke="var(--left)" stroke-width="12" stroke-linecap="round"/>
-    <path id="lgR" d="" fill="none" stroke="var(--right)" stroke-width="12" stroke-linecap="round"/>
-    <g id="lgBike" class="needle"><line x1="100" y1="104" x2="100" y2="34" stroke="#fff" stroke-width="6" stroke-linecap="round"/><circle cx="100" cy="104" r="7" fill="#fff"/></g>
-     <text id="lgTxt" x="100" y="144" text-anchor="middle" fill="#fff" font-family="Barlow Condensed, sans-serif" font-weight="800" font-size="34">0°</text>
+  let t = '';
+  for (let a = -60; a <= 60; a += 2) {
+    const big = a % 10 === 0, [x1, y1] = GP(a, 86), [x2, y2] = GP(a, big ? 74 : 80);
+    t += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${big ? '#eceef1' : '#4a4d55'}" stroke-width="${big ? 2.4 : 1.3}"/>`;
+  }
+  const mx = id => `<line id="${id}" class="lgMax" x1="100" y1="16" x2="100" y2="4" stroke="var(--max)" stroke-width="4.5" visibility="hidden"/>`;
+  return `<svg class="gauge" viewBox="0 0 200 148" aria-hidden="true">${t}
+    <path id="lgL" d="" fill="none" stroke="var(--left)" stroke-width="6"/>
+    <path id="lgR" d="" fill="none" stroke="var(--right)" stroke-width="6"/>
+    ${mx('lgMxL')}${mx('lgMxR')}
+    <g id="lgBike" class="needle"><line x1="100" y1="104" x2="100" y2="22" stroke="#eceef1" stroke-width="5"/><circle cx="100" cy="104" r="7" fill="#eceef1"/></g>
+    <text id="lgTxt" x="100" y="145" text-anchor="middle" fill="#eceef1" font-family="Archivo, sans-serif" font-stretch="62.5%" font-weight="800" font-size="36">0°</text>
   </svg>`;
 }
+const gaugeArc = (from, to) => {
+  const [x1, y1] = GP(from, 67), [x2, y2] = GP(to, 67);
+  return `M${x1.toFixed(1)} ${y1.toFixed(1)} A67 67 0 0 ${to > from ? 1 : 0} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+};
 export function setLeanGauge(root, deg) {
   const a = Math.round(Math.max(-65, Math.min(65, deg)) * 4) / 4;
   // stesso angolo (al quarto di grado) del campione prima: niente da ridisegnare
   const svg = root.querySelector('.gauge');
   if (!svg || svg._lean === a) return;
   svg._lean = a;
-  const arc = (from, to) => {
-    const p = t => { const r = (t - 90) * Math.PI / 180; return [100 + 86 * Math.cos(r), 104 + 86 * Math.sin(r)]; };
-    const [x1, y1] = p(from), [x2, y2] = p(to);
-    return `M${x1.toFixed(1)} ${y1.toFixed(1)} A86 86 0 0 ${to > from ? 1 : 0} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-  };
-  root.querySelector('#lgL').setAttribute('d', a < -0.5 ? arc(0, a) : '');
-  root.querySelector('#lgR').setAttribute('d', a > 0.5 ? arc(0, a) : '');
-  // rotazione via CSS: la transizione rende fluido il movimento tra un campione e l'altro
-  root.querySelector('#lgBike').style.transform = `rotate(${a.toFixed(1)}deg)`;
-  root.querySelector('#lgTxt').textContent = `${Math.round(Math.abs(a))}°`;
+  if (!svg._f) {
+    const L = svg.querySelector('#lgL'), R = svg.querySelector('#lgR'), B = svg.querySelector('#lgBike');
+    svg._f = follower(([v]) => {
+      L.setAttribute('d', v < -0.5 ? gaugeArc(0, Math.max(-60, v)) : '');
+      R.setAttribute('d', v > 0.5 ? gaugeArc(0, Math.min(60, v)) : '');
+      B.style.transform = `rotate(${v.toFixed(2)}deg)`;
+    });
+  }
+  svg._f.set(a);
+  const txt = `${Math.round(Math.abs(a))}°`, te = svg.querySelector('#lgTxt');
+  if (te.textContent !== txt) te.textContent = txt;
+}
+// Massimi del giro (gradi, positivi): tacche rosse che restano dove sono arrivate
+export function setLeanMax(root, maxL, maxR) {
+  for (const [id, v] of [['#lgMxL', -maxL], ['#lgMxR', maxR]]) {
+    const e = root.querySelector(id), a = Math.round(Math.max(-60, Math.min(60, v)));
+    if (!e || e._a === a) continue;
+    e._a = a;
+    e.setAttribute('visibility', Math.abs(a) >= 1 ? 'visible' : 'hidden');
+    e.style.transform = `rotate(${a}deg)`;
+  }
 }

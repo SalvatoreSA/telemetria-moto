@@ -1,7 +1,7 @@
 // Home, accesso, avvisi, impostazioni, allarme, segui un amico.
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmtDur, ago, staleText, I, LOGO, countUp } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmtDur, ago, staleText, I, LOGO, countUp, leanStrip } from '../ui.js';
 import { listDiag, deleteDiag, diagBlob, diagName, blobToBase64Parts } from '../diag.js';
 import { idb } from '../idb.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
@@ -21,7 +21,7 @@ export async function viewHome(app) {
   ]);
   const total = rides.reduce((s, r) => s + r.distance_m, 0);
   const real = rides.filter(realRide);
-  const maxLean = Math.max(0, ...rides.map(r => Math.max(r.max_lean_left, r.max_lean_right)));
+  const maxL = Math.max(0, ...rides.map(r => r.max_lean_left || 0)), maxR = Math.max(0, ...rides.map(r => r.max_lean_right || 0));
   app.innerHTML = `<div class="page">
     <div class="top"><div class="brand">${LOGO}<b>Piega</b></div><a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
     ${!standalone() ? `<p class="banner info">${isIOS ? 'Per le notifiche e per usarla a tutto schermo, aggiungi Piega alla Home: tocca Condividi in Safari, poi «Aggiungi alla schermata Home».' : 'Installa Piega sul telefono: dal menu del browser scegli «Installa app» o «Aggiungi a schermata Home».'}</p>` : ''}
@@ -31,7 +31,9 @@ export async function viewHome(app) {
     <div class="hero" style="margin-top:12px">
       <p class="muted" style="margin:0">Ciao ${esc(me.profile?.display_name || '')}</p>
       <div class="big${rides.length ? ' cu' : ''}">${rides.length ? `${fmtKm(total)} km` : 'Pronto?'}</div>
-      <p class="muted" style="margin:4px 0 16px">${rides.length ? `${rides.length} ${rides.length === 1 ? 'giro' : 'giri'} · piega massima ${fmtInt(maxLean)}°` : 'Fissa il telefono al manubrio e registra il primo giro.'}</p>
+      ${rides.length ? `<p class="muted" style="margin:4px 0 0">${rides.length} ${rides.length === 1 ? 'giro' : 'giri'}</p>
+      ${leanStrip(maxL, maxR, { label: `Piega massima: ${fmtInt(maxL)}° a sinistra, ${fmtInt(maxR)}° a destra` })}
+      <div class="stripv" aria-hidden="true"><span style="color:var(--left)">${fmtInt(maxL)}°<small>max sx</small></span><span style="color:var(--right)"><small>max dx</small>${fmtInt(maxR)}°</span></div>` : '<p class="muted" style="margin:4px 0 16px">Fissa il telefono al manubrio e registra il primo giro.</p>'}
       <a class="btn primary go" href="#/registra">Inizia un giro</a>
     </div>
     ${real.length >= 3 ? '<div id="aiHome" style="margin-top:12px"></div>' : rides.length ? `<p class="small muted" style="margin:12px 2px 0">Il tuo coach AI arriva dopo 3 giri veri (oltre 1 km): ${real.length ? `ne hai ${real.length}` : 'per ora nessuno'}.</p>` : ''}
@@ -219,7 +221,7 @@ export async function viewSettings(app) {
         const parts = await blobToBase64Parts(blob);
         await api.uploadDiag(d, parts, { gz, bytes: blob.size }, f => { up.textContent = Math.round(f * 100) + '%'; });
         await idb.putDiagMeta({ ...d, uploadedAt: Date.now() });
-        toast('Dati inviati: grazie!'); refresh();
+        toast('Dati inviati. Grazie.'); refresh();
       } catch (e) { toast(api.errText(e)); up.disabled = false; up.textContent = 'Riprova'; }
     };
     if (fl) fl.onclick = async () => {
@@ -271,7 +273,7 @@ export async function viewFollow(app, { params: [token] }) {
     const stale = p.active && staleText(p.updated_at);
     $('#st').innerHTML = `<b>${esc(p.display_name)}</b> · ${!p.active ? 'ha finito il giro' : stale ? `<span style="color:var(--warn)">${stale}</span>: app chiusa o in secondo piano, schermo spento o niente rete. Il punto è l'ultimo ricevuto.` : `${fmtInt(p.speed || 0)} km/h · aggiornato ${ago(p.updated_at)}`}`;
     const ll = [p.lat, p.lon];
-    if (!mk) mk = L.marker(ll, { icon: dotIcon('#ff5a1f', esc(p.display_name)) }).addTo(map); else mk.setLatLng(ll);
+    if (!mk) mk = L.marker(ll, { icon: dotIcon('#4da3ff', esc(p.display_name)) }).addTo(map); else mk.setLatLng(ll);
     mk.setOpacity(stale ? 0.45 : 1);
     if (first) { map.setView(ll, 14); first = false; }
     const n = $('#nav'); n.hidden = false; n.href = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;

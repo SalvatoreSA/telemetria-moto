@@ -60,6 +60,13 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   velocità tiene conto della distanza tra i fix prima e dopo. È la parte del "filtro unico" che i dati hanno
   mostrato utile: un filtro unico completo (assetto 3D, velocità e posizione insieme) non è stato fatto.
 
+- **Identità (17/12/2026)**: strumento di misura per chi vuole migliorare (`docs/DECISIONI.md`). Grafite, bianco
+  scala, rosso solo per il massimo; carattere Archivo; icona e logo nuovi (`scripts/icone.mjs`); cruscotto con
+  scala graduata, tacche rosse del massimo e ago su molla smorzata; striscia della piega con i due massimi
+  nella home e in ogni giro; pulsante "tieni premuto", caricamenti e avanzamenti a tacche; via le animazioni
+  che rimbalzano. Manca: "di quanto sei migliorato" sulle singole curve (serve il confronto tra giri sulla
+  stessa curva), riga descrittiva in altre lingue.
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).

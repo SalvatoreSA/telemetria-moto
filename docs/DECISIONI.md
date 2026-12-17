@@ -21,6 +21,15 @@ Le più recenti in fondo.
 | Soluzioni indipendenti dal dispositivo | "Non voglio che usi le informazioni del mio telefono": solo CSS e capacità, mai modello/versione. |
 | Backoffice per l'admin (il proprietario) | Dicembre 2026. Sola lettura + scarico diagnostica. |
 | Sito usabile anche da PC | Dicembre 2026. Su PC si guarda e si gestisce; si registra solo dal telefono. |
+| Identità: **strumento di misura per chi vuole migliorare** (dic. 2026) | Chi la usa: motociclista sportivo che vuole migliorarsi. Sensazione: precisione. Riferimenti: HRC, Yamaha (il metodo, non l'aspetto: l'identità nasce da ciò che il prodotto è davvero). Proposta con le schermate: https://claude.ai/artifact/3ZwvGdmQpRFM7WKA4oM8de |
+| Segno distintivo: **scala graduata + tacca rossa del massimo** | Come l'angolo continuo per Apple: ripetuto ovunque (icona, cruscotto, card dei giri, home, attese a tacche). Le tacche sono vere (un grado è un grado); bianco = dove sei, rosso = massimo raggiunto. |
+| Il rosso `--max` (#ff2a3d) **solo** per il massimo raggiunto | Così quando lo vedi sai che è un record. Errori e allarme hanno il loro rosso (`--bad`, più tenue): la sicurezza viene prima. |
+| Colori: grafite, bianco scala, sinistra blu / destra ambra solo per i dati | L'arancio di prima era molto vicino a quello di una marca di moto. I pulsanti principali sono bianchi. |
+| Carattere: **Archivo** (larghezza variabile) | Stretto e pesante per i numeri (cifre larghe uguali), normale per le parole. Niente maiuscolo spaziato. |
+| Voce: telemetrista | Prima il numero, niente punti esclamativi né complimenti, margine d'errore dichiarato, misurato distinto da calcolato. |
+| Movimento: ago smorzato, senza rimbalzi | Una molla senza oscillazioni (`follower` in `js/charts.js`) invece di transizioni CSS che ripartono da ferme a ogni campione. Niente animazioni "da cartone". |
+| Frase guida: "Un grado alla volta" | Criterio per decidere cosa mostrare: ogni schermata dice di quanto sei migliorato, o dove. Non uno slogan da stampare ovunque. |
+| Nome Piega anche all'estero, con riga descrittiva nella lingua di chi legge | L'italiano in moto è un titolo di merito; i concorrenti hanno nomi inglesi con "lean". Da verificare prima di registrare marchio e dominio: esiste un marchio svizzero di diffusori audio "Piega". |
 
 ## Tecniche
 

@@ -1,7 +1,7 @@
 // Giri: elenco, analisi, condivisione, confronto ed esplorazione dei giri pubblici.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp, afterPaint } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp, afterPaint, leanStrip } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
 import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, toCSV, matchTracks, reopenAfter, curveBrakes } from '../track.js';
 import { makeMap, coloredTrack, METRICS, dotIcon, legendControl, GRADIENT } from '../map.js';
@@ -14,9 +14,11 @@ import { coachCard, rideCurveSummary, realRide } from '../coach.js';
 const BRAKE_G = 0.35;
 
 export function rideItem(r, { showOwner } = {}) {
-  const lean = Math.max(r.max_lean_left || 0, r.max_lean_right || 0, r.max_lean || 0);
   const sub = [fmtDate(r.started_at), r.place, showOwner && (r.profiles?.display_name || r.owner_name), r.groups?.name].filter(Boolean).map(esc).join(' · ');
-  return `<a class="item" href="#/giro/${r.id}"><div class="grow"><div class="t">${esc(r.title)}${r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</div><div class="s">${sub}</div><div class="s">${fmtDur(r.duration_s)} · max ${fmtInt(r.max_speed)} km/h · piega ${fmtInt(lean)}°</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></a>`;
+  // i due massimi del giro sulla scala della piega (firma dell'identità, leanStrip in ui.js)
+  const L = r.max_lean_left || 0, R = r.max_lean_right || 0, lean = Math.max(L, R, r.max_lean || 0);
+  const piega = L || R ? `<b style="color:var(--left)">${fmtInt(L)}°</b> sx · <b style="color:var(--right)">${fmtInt(R)}°</b> dx` : `piega ${fmtInt(lean)}°`;
+  return `<a class="item" href="#/giro/${r.id}"><div class="grow"><div class="t">${esc(r.title)}${r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</div><div class="s">${sub}</div><div class="s">${fmtDur(r.duration_s)} · max ${fmtInt(r.max_speed)} km/h · ${piega}</div>${L || R ? leanStrip(L, R) : ''}</div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></a>`;
 }
 
 export async function viewRides(app) {
@@ -96,7 +98,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     <div id="cmpD" hidden><h3>Distacco <span class="small" style="text-transform:none;letter-spacing:0">(secondi, sopra: questo giro in vantaggio)</span></h3><div class="chart" id="cD"></div></div>
     <h3>Cerchio G</h3><div class="gg" id="gg"></div>
     <p class="small muted" style="text-align:center;margin:2px 0 0">G laterale calcolata (velocità × imbardata), longitudinale misurata.</p>
-    <div class="legend" style="justify-content:center"><span><i style="background:#ff7a2f"></i>G usata (bordo)</span><span id="ggCmpLeg"></span></div>
+    <div class="legend" style="justify-content:center"><span><i style="background:#ff2a3d"></i>G massima usata (bordo)</span><span id="ggCmpLeg"></span></div>
     <p class="small muted" id="ggNote" style="text-align:center;margin:4px 0 0"></p>
     </div></div>
     <button class="btn block" id="cmpBtn" style="margin-top:16px">Confronta con un altro giro</button>
@@ -174,15 +176,15 @@ function renderRide(app, { ride, track, pending, shared }) {
         <p class="small" id="cvTxt" style="margin:4px 0 8px">${esc(parts.join(', ').replace(/^./, m => m.toUpperCase()))}.</p>
         <div class="chart" id="cvS"></div>
         <div class="chart" id="cvL" style="margin-top:6px"></div>
-        <div class="legend"><span><i style="background:#ff5a1f"></i>velocità</span><span><i style="background:#4fb4ff"></i>piega</span><span><i style="background:#ff9a6b"></i>G ×100 (sotto: rallentamento)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>`;
+        <div class="legend"><span><i style="background:#eceef1"></i>velocità</span><span><i style="background:#4da3ff"></i>piega</span><span><i style="background:#9a9da5"></i>G ×100 (sotto: rallentamento)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>`;
       detail.forEach(d => d.destroy());
       dOff = i0;
       const band = [samples[c.i0].t - win[0].t, samples[c.i1].t - win[0].t];
       const on = j => setCursor(i0 + j), xl = `${fmtS(x[x.length - 1] / 1000)} s`;
       detail = [
-        lineChart($('#cvS'), { x, band, xLabel: xl, yLabel: 'km/h', onCursor: on, series: [{ y: win.map(p => p.s), color: '#ff5a1f' }] }),
+        lineChart($('#cvS'), { x, band, xLabel: xl, yLabel: 'km/h', onCursor: on, series: [{ y: win.map(p => p.s), color: '#eceef1' }] }),
         lineChart($('#cvL'), { x, band, xLabel: xl, yLabel: '° / G×100', symmetric: true, onCursor: on, series: [
-          { y: win.map(p => p.gy * 100), color: '#ff9a6b', width: 1.3 }, { y: win.map(p => Math.abs(p.l)), color: '#4fb4ff' }] }),
+          { y: win.map(p => p.gy * 100), color: '#9a9da5', width: 1.3 }, { y: win.map(p => Math.abs(p.l)), color: '#4da3ff' }] }),
       ];
       $('#cvPrev').onclick = () => showCurve(dSel - 1, { fly: true });
       $('#cvNext').onclick = () => showCurve(dSel + 1, { fly: true });

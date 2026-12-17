@@ -22,7 +22,7 @@ GitHub Pages serve i file così come sono (nessuna build).
 |---|---|
 | `js/app.js` | Avvio, tabella `ROUTES` (hash `#/...`), barra di navigazione unica (`nav(tab)`), `topbar()`, ridisegno "soft" quando arrivano dati nuovi, ascolto realtime delle notifiche, ricarica quando il service worker ha una versione nuova (mai durante un giro). |
 | `js/api.js` | Tutto l'accesso a Supabase. `cached(name, fn)` = letture con cache in memoria + `localStorage` (`piega_cache`), la pagina si disegna subito coi dati vecchi e si ridisegna se cambiano (`onFresh`). **Ogni scrittura chiama `changed()`**. Anche upload dei giri in sospeso, diagnostica, funzioni admin. |
-| `js/ui.js` | `$`, `esc` (sempre per l'HTML!), toast, `sheet`/`confirmBox`/`promptBox`, formati numerici italiani, icone `I`, `isComputer()`. |
+| `js/ui.js` | `$`, `esc` (sempre per l'HTML!), toast, `sheet`/`confirmBox`/`promptBox`, formati numerici italiani, icone `I`, `isComputer()`, il segno `LOGO` e la striscia della piega `leanStrip` (firma dell'identità). |
 | `js/views/misc.js` | Home, accesso/registrazione/recupero, notifiche, impostazioni (diagnostica, link admin), allarme, "segui". |
 | `js/views/record.js` | Preparazione (calibrazione, passi facoltativi, opzioni), cruscotto `.dash`, vista gruppo durante il giro, allarme caduta, salvataggio. Su computer mostra solo la spiegazione. |
 | `js/views/rides.js` | Elenco giri, pagina del giro (mappa + grafici + curve + confronto + GPX), Esplora, giro condiviso via link. |
@@ -31,7 +31,7 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/recorder.js` | Fusione sensori, calibrazione, rilevamento caduta → `docs/SENSORI.md`. |
 | `js/track.js` | Formato traccia (codifica a differenze), statistiche, curve, interruzioni, GPX, confronto tratti. |
 | `js/diag.js` | Registrazione diagnostica (dati grezzi su IndexedDB, compressi, invio a pezzi) e misure di consumo. |
-| `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; mappa Leaflet (OSM scurita, o CARTO con chiave). |
+| `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; scala della piega del cruscotto (`leanGaugeSVG`, `setLeanGauge`, `setLeanMax`) e molla smorzata `follower` per ago e pallino G; mappa Leaflet (OSM scurita, o CARTO con chiave). |
 | `js/idb.js` | IndexedDB `chunks`/`meta` (giro in corso, sopravvive a chiusure), `pending` (giri da caricare), `diag`/`diagmeta`. |
 | `sw.js` | Cache dell'app (`CACHE`, **da cambiare a ogni pubblicazione**, e `SHELL` deve elencare ogni file js), tile e font, notifiche push. |
 
@@ -64,4 +64,8 @@ GitHub Pages serve i file così come sono (nessuna build).
 - Ogni vista è `async function viewX(app, { params })` e può restituire una funzione di pulizia
   (timer, mappe, canali realtime). Il router la chiama quando si cambia pagina.
 - Testi utente e commenti in italiano, frasi semplici. Numeri con i formattatori di `ui.js`.
+- Identità (`docs/DECISIONI.md`): colori e raggi solo dalle variabili in cima a `css/app.css`; `--max` (rosso)
+  solo per il massimo raggiunto. Numeri col carattere `--display`: nelle scorciatoie `font:` serve la parola
+  `extra-condensed` (la scorciatoia azzera la larghezza). Le icone si rifanno con `node scripts/icone.mjs`
+  (poi incolla il segno stampato in `LOGO`).
 - Animazioni solo in `@media (prefers-reduced-motion: no-preference)`.

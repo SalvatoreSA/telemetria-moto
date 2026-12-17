@@ -4,7 +4,7 @@ import { me } from '../api.js';
 import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmt2, fmtInt, staleText, STALE_S, I, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { Recorder, finishStored, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
-import { leanGaugeSVG, setLeanGauge } from '../charts.js';
+import { leanGaugeSVG, setLeanGauge, setLeanMax, follower } from '../charts.js';
 import { idb } from '../idb.js';
 import { cumulative, dist, bearing } from '../track.js';
 import { makeMap, dotIcon, RIDER_COLORS } from '../map.js';
@@ -251,11 +251,11 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     ${session ? `<div class="seg dseg" id="dseg"><button data-v="inst" class="on">Strumenti</button><button data-v="grp">Gruppo <b id="grpN"></b></button></div>` : ''}
     <div class="dalert" id="dalert" hidden></div>
     <div class="dalert" id="dnote" hidden></div>
-    <div class="speed"><b id="spd">0</b><span>KM/H</span></div>
+    <div class="speed"><b id="spd">0</b><span>km/h</span></div>
     <div class="side">
       <div class="lean"><div class="mx l"><small>Max sx</small><span id="mxL">0°</span></div>${leanGaugeSVG()}<div class="mx r"><small>Max dx</small><span id="mxR">0°</span></div></div>
       <div class="lower">
-        <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#222" stroke-width="2"/><circle cx="55" cy="55" r="25" fill="none" stroke="#222" stroke-width="2"/><line x1="5" y1="55" x2="105" y2="55" stroke="#222"/><line x1="55" y1="5" x2="55" y2="105" stroke="#222"/><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
+        <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#2a2c32" stroke-width="2"/><circle cx="55" cy="55" r="25" fill="none" stroke="#2a2c32" stroke-width="2"/><line x1="5" y1="55" x2="105" y2="55" stroke="#2a2c32"/><line x1="55" y1="5" x2="55" y2="105" stroke="#2a2c32"/><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
         <div class="info"><div><b id="dst">0,0</b><span>km</span></div><div><b id="gnow">0,00</b><span>G</span></div><div><b id="vmax">0</b><span>km/h max</span></div><div><b id="gmax">0,00</b><span>G lat. calc.</span></div></div>
       </div>
     </div>
@@ -288,6 +288,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   }
   document.addEventListener('visibilitychange', onVis);
 
+  let gdot = null; // pallino del cerchio G, mosso dalla stessa molla dell'ago
   let yawKnown = false, maxL = 0, maxR = 0, vmax = 0, gmax = 0, distM = 0, last = null, lastLive = 0, lastLivePos = null, gyroGen = 0;
   // massimi come a fine giro (stats in track.js): valore tenuto per 3 campioni di fila (0,3 s),
   // piega solo sopra i 10 km/h. Un picco di un solo campione non è una piega
@@ -321,13 +322,15 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       setLeanGauge(dash, r.liveLean());  // anche da fermi; i massimi usano s.l (da 10 km/h)
       peaks(s, 1);
       txt('mxL', Math.round(maxL) + '°'); txt('mxR', Math.round(maxR) + '°');
+      setLeanMax(dash, maxL, maxR);
       vmax = Math.max(vmax, s.s); txt('vmax', String(Math.round(vmax)));
       // due decimali: su strada i G stanno quasi sempre tra 0,1 e 0,6, con un decimale sembravano fermi
       txt('gmax', fmt2(gmax));
       txt('gnow', fmt2(Math.hypot(s.gx, s.gy)));
       // cerchio esterno 1 G, interno 0,5 G (prima 1,5 G: su strada il pallino si muoveva appena)
       const gx = Math.max(-1, Math.min(1, s.gx)), gy = Math.max(-1, Math.min(1, s.gy));
-      el('gdot').style.transform = `translate(${(gx * 50).toFixed(1)}px, ${(-gy * 50).toFixed(1)}px)`;
+      if (!gdot) { const d = el('gdot'); gdot = follower(([x, y]) => { d.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; }); }
+      gdot.set([gx * 50, -gy * 50]);
       grp && grp.me(s, r);
       txt('dst', fmtKm(distM));
       txt('clock', fmtDur(s.t / 1000));
