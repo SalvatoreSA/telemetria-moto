@@ -85,7 +85,15 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   partono in punti diversi o fanno strade in parte diverse), li colora sulla mappa dove si guadagna o
   si perde, e mostra tempi e grafico del distacco metro per metro.
 - **Esportazione GPX** (con velocità, piega e G per punto), per Strava, Komoot, Google Earth e simili.
-- **Registrazione diagnostica** (facoltativa, nella pagina di partenza): copia dei dati grezzi di
+- **Esportazione CSV**: tutti i canali, un campione per riga (velocità, piega, piega richiesta, G laterale
+  calcolata, G longitudinale, imbardata, raggio di curva, quota, precisione GPS), per Excel o altri software.
+- **Qualità dei dati** (menu ⋯ del giro): letture dei sensori al secondo, buchi, fix GPS al secondo, precisione,
+  fix estrapolati in galleria, velocità scartate, ritardo del GPS. La G laterale è calcolata (velocità ×
+  imbardata), non misurata, e l'app lo dice.
+- **GPS in ritardo e gallerie**: il ritardo della velocità GPS (circa 1 s sui telefoni provati) si impara dai
+  dati e si compensa; in galleria i punti estrapolati dal telefono non danno velocità, e all'uscita i primi fix
+  poco precisi pesano poco: la piega segue il giroscopio finché il GPS torna affidabile.
+- **Registrazione diagnostica** (attiva di serie, si spegne nella pagina di partenza): copia dei dati grezzi di
   sensori e GPS, salvata sul telefono (circa 6 MB l'ora; si tengono le ultime 6). Da Impostazioni →
   Dati diagnostici si scarica il file o lo si invia per l'analisi (tabelle `diag_uploads` e
   `diag_parts`, ultime 5 per persona). Il file si ripassa nel registratore con

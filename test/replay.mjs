@@ -51,23 +51,27 @@ export function replay(data, { fresh = false } = {}) {
       if (learnedAt.gyro == null && rec.gyro.decided) learnedAt.gyro = T - p0;
       trace.push({ t: T - p0, s: emitted.s, l: emitted.l, gx: emitted.gx, gy: emitted.gy, la: emitted.la, lo: emitted.lo,
         k: rec.leanK, A: rec.leanAbs, off: rec.offRaw, mo: rec.mountOff, jit: rec.jitter, tilt: rec.tiltDeg, acc: rec.accMag,
-        liveRec: live ? live.l : null, ys: rec.sYaw.value });
+        liveRec: live ? live.l : null, ys: rec.sYaw.value, lv: rec.liveLean() });
     };
     for (const r of rows) {
       if (!hasTicks) while (nextTick <= p0 + r[1]) { T = nextTick; tick(); nextTick += 100; }
       T = p0 + r[1];
       if (r[0] === 0) {
-        rec.motion({ accelerationIncludingGravity: { x: r[2], y: r[3], z: r[4] },
+        rec.motion({ interval: r[11] ?? undefined, accelerationIncludingGravity: { x: r[2], y: r[3], z: r[4] },
           acceleration: r[5] == null ? null : { x: r[5], y: r[6], z: r[7] },
           rotationRate: r[8] == null ? null : { beta: r[8], gamma: r[9], alpha: r[10] } });
       } else if (r[0] === 1) {
-        rec.fix({ coords: { latitude: r[2], longitude: r[3], accuracy: r[4], speed: r[5], heading: r[6], altitude: r[7] } });
+        // istante della misura (diagnostica v2): sullo stesso orologio dei sensori
+        rec.fix({ timestamp: r[8] != null ? r[8] + p0 + performance.timeOrigin : undefined,
+          coords: { latitude: r[2], longitude: r[3], accuracy: r[4], speed: r[5], heading: r[6], altitude: r[7] } });
       } else if (r[0] === 2) {
         tick({ l: r[2], s: r[3] });
       } else if (r[0] === 3) events.push({ t: r[1], kind: r[2], data: r[3] });
     }
+    const quality = rec.quality();
     const samples = rec.finalize();
-    return { meta, rows, rec, trace, samples, crashes, events, learnedAt };
+    quality.leak = rec.quality().leak;
+    return { meta, rows, rec, trace, samples, crashes, events, learnedAt, quality };
   } finally {
     if (prevNow) Object.defineProperty(performance, 'now', prevNow); else delete performance.now;
     Date.now = prevDate;
@@ -173,6 +177,35 @@ export function report(res) {
     } else say('  batteria: non disponibile in questo browser');
     const mem = perf.map(e => e.data.mem).filter(x => x != null);
     if (mem.length) say(`  memoria: ${f1(mem[0])} → ${f1(mem[mem.length - 1])} MB`);
+  }
+  // qualità dei dati, come la registra l'app nel giro (vedi Recorder.quality)
+  const q = res.quality;
+  if (q) {
+    say('\nQUALITÀ (come nel giro salvato)');
+    say(`  sensori: ${q.imu.hz} letture/s${q.imu.interval != null ? ` (dichiarato ${q.imu.interval} ms)` : ''}, ${q.imu.gaps} buchi oltre 50 ms (${q.imu.lost_s} s), buco massimo ${q.imu.max_ms} ms`);
+    say(`  GPS: ${q.gps.hz} fix/s, ${q.gps.dup} ripetuti, precisione ${q.gps.acc50} m / ${q.gps.acc95} m (95%), ${q.gps.no_speed} senza velocità, ${q.gps.coast} estrapolati (galleria), ${q.gps.rejected} velocità scartate${q.gps.ts_age_ms != null ? `, età del fix all'arrivo ${q.gps.ts_age_ms} ms` : ''}`);
+    const lg = q.gps.lag;
+    say(`  ritardo della velocità GPS: ${lg.lag} s (${lg.from || 'non stimato'}${lg.r != null ? `, correlazione ${lg.r} contro ${lg.r0} senza ritardo, ${lg.n} coppie` : ''})`);
+    if (q.leak) say(`  quota d'imbardata nel rollio usata a fine giro: ${q.leak.used}${q.leak.fit ? ` · residuo ${q.leak.fit.s} ± ${q.leak.fit.se} su ${q.leak.fit.n} finestre di 3 s${q.leak.fit.ok ? ' (applicato)' : ' (non netto)'}` : ''}`);
+    if (q.blind) say(`  campioni senza GPS (posizione stimata): ${q.blind}`);
+  }
+  // prove da fermi (protocollo di validazione): tratti di almeno 20 s sotto 1 km/h
+  const still = []; let s0 = null;
+  for (let i = 0; i < trace.length; i++) {
+    const st = trace[i].s < 1;
+    if (st && s0 == null) s0 = i;
+    if ((!st || i === trace.length - 1) && s0 != null) { if (trace[i].t - trace[s0].t >= 20000) still.push([s0, i]); s0 = null; }
+  }
+  if (still.length) {
+    say('\nDA FERMI (prove statiche: GPS fermo, inclinazione sul cavalletto)');
+    for (const [a, b] of still.slice(0, 8)) {
+      const t0 = trace[a].t, t1 = trace[b].t, fx = g.filter(r => r[1] >= t0 && r[1] <= t1);
+      const lav = fx.reduce((x, r) => x + r[2], 0) / (fx.length || 1), lov = fx.reduce((x, r) => x + r[3], 0) / (fx.length || 1);
+      const dd = fx.map(r => Math.hypot((r[2] - lav) * 111320, (r[3] - lov) * 111320 * Math.cos(lav * RAD)));
+      const sp = fx.map(r => (r[5] ?? 0) * 3.6), lv = trace.slice(a, b + 1).map(p => p.lv), m = lv.reduce((x, y) => x + y, 0) / lv.length;
+      const sd = Math.sqrt(lv.reduce((x, y) => x + (y - m) ** 2, 0) / lv.length);
+      say(`  ${fmtT(t0)}–${fmtT(t1)}: ${fx.length} fix, dispersione ${f1(pct(dd, 0.5))} m (50%) / ${f1(pct(dd, 0.95))} m (95%), velocità GPS falsa media ${f1(sp.reduce((x, y) => x + y, 0) / (sp.length || 1))} km/h (max ${f1(Math.max(0, ...sp))}), piega sul cruscotto ${f1(m)}° ± ${f1(sd)}°`);
+    }
   }
   // curve
   const cv = curves(samples);

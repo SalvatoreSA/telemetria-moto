@@ -211,7 +211,7 @@ export async function unshareRide(id, uid) { chk(await sb.from('ride_shares').de
 export async function searchPublic(params) { return chk(await sb.rpc('search_public_rides', params)); }
 
 // Salvataggio: prima in locale, poi su Supabase (riprova da solo se manca la rete).
-export async function saveRide({ id, t0, samples, title, visibility, group_id, session_id }) {
+export async function saveRide({ id, t0, samples, title, visibility, group_id, session_id, quality }) {
   const st = stats(samples);
   delete st.cum;
   const ride = {
@@ -221,7 +221,7 @@ export async function saveRide({ id, t0, samples, title, visibility, group_id, s
     ended_at: new Date(t0 + (samples.length ? samples[samples.length - 1].t : 0)).toISOString(),
     ...st,
   };
-  const track = encode(samples, t0);
+  const track = encode(samples, t0, quality || null);
   // owner: sullo stesso telefono può poi accedere un altro account, che non deve caricarlo come suo
   await idb.putPending({ id, owner: me.id, ride, track });
   uploadPending();

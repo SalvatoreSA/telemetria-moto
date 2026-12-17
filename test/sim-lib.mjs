@@ -68,7 +68,7 @@ function deviceAxes(psi, phi, mount, delta = 0) {
 const H = 1.0;   // altezza del telefono da terra (m)
 // side: telefono spostato di lato rispetto al centro della moto (m, + a destra)
 export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0, diag = false, noSpeed = false,
-  order = 'xyz', gyroOrder = null, steer = false, probe = null, vibe = null } = {}) {
+  order = 'xyz', gyroOrder = null, steer = false, probe = null, vibe = null, gpsLag = 0 } = {}) {
   const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0, P: [] };
   const crashes = [];
   const sgn = ios ? -1 : 1;
@@ -105,7 +105,10 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
   // tilt: moto ferma inclinata (gradi, + destra), per esempio un piede a terra
   // pause: app in secondo piano (la moto va avanti, il telefono non registra nulla)
   // bars: manubrio girato (gradi, + a destra), in aggiunta allo sterzo della curva (con steer)
-  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0, pause = false, bars = 0 }) {
+  // gps(st): posizione da dare al posto di quella vera (null = nessun fix), per gallerie e fix sbagliati
+  // gpsLag (in makeRun): il GPS riporta posizione e velocità di gpsLag secondi prima, come i telefoni veri
+  const past = [];
+  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0, pause = false, bars = 0, gps = null }) {
     const dt = 1 / 60;
     const steps = Math.round(seconds * 60);
     for (let k = 0; k < steps; k++) {
@@ -153,10 +156,16 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
       if (st.tap) { st.tap(r, dt); continue; }
       if (sensors) rec.motion(r);
       // GPS a 1 Hz con rumore
+      past.push({ T, x: st.x, y: st.y, v: st.v }); while (past.length > 2 && T - past[1].T > gpsLag * 1000 + 50) past.shift();
       if (k % 60 === 0) {
-        const n = st.y + gauss(1.5 * noise), e = st.x + gauss(1.5 * noise);
-        rec.fix({ coords: { latitude: st.lat0 + n / 111320, longitude: st.lon0 + e / (111320 * Math.cos(st.lat0 * RAD)),
-          accuracy: 5, speed: noSpeed ? null : ios && st.v < 0.5 ? -1 : Math.max(0, st.v + gauss(0.15 * noise)), heading: ios ? -1 : null, altitude: 120 } });
+        const o = gps ? gps(st) : undefined;
+        if (o) rec.fix({ coords: o });
+        else if (o === undefined) {
+          const P = gpsLag ? past[0] : st;
+          const n = P.y + gauss(1.5 * noise), e = P.x + gauss(1.5 * noise);
+          rec.fix({ coords: { latitude: st.lat0 + n / 111320, longitude: st.lon0 + e / (111320 * Math.cos(st.lat0 * RAD)),
+            accuracy: 5, speed: noSpeed ? null : ios && P.v < 0.5 ? -1 : Math.max(0, P.v + gauss(0.15 * noise)), heading: ios ? -1 : null, altitude: 120 } });
+        }
       }
       // live: la piega mostrata sul cruscotto (quella del campione appena emesso)
       if (k % 6 === 0) { rec.emit(); const s = rec.samples[rec.samples.length - 1]; if (s) log.push({ ...s, live: s.l, trueLean: phi / RAD * (lie ? 0 : 1), trueK: phiK / RAD, trueV: st.v, trueGx: st.v * st.psiDot / G, trueGy: aLong / G }); }

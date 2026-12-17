@@ -1,6 +1,6 @@
 // Test delle analisi del giro su percorsi sintetici (node test/track-tests.mjs):
 // curve una per una, interruzioni, GPX, stesso tratto in due giri.
-import { curves, gaps, toGPX, matchTracks, cumulative, ggProfile, GG_SECTORS, reopenAfter, curveBrakes } from '../js/track.js';
+import { curves, gaps, toGPX, toCSV, encode, decode, matchTracks, cumulative, ggProfile, GG_SECTORS, reopenAfter, curveBrakes } from '../js/track.js';
 
 const G = 9.81, RAD = Math.PI / 180;
 const results = [];
@@ -136,6 +136,21 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('curva: frenata prima della curva trovata', b.entry && Math.abs(b.entry.g - 0.35) < 0.01 && !b.entry.inside && b.entry.v === 70, JSON.stringify(b.entry));
   check('curva: frenata a metà curva trovata', b.mid && Math.abs(b.mid.g - 0.3) < 0.01, JSON.stringify(b.mid));
   check('curva: niente frenate, niente letture', (r => !r.entry && !r.mid)(curveBrakes(S.map(p => ({ ...p, gy: 0 })), { i0: 60, apex: 75, i1: 110 })));
+}
+
+{
+  // canali facoltativi (imbardata, precisione GPS, senza GPS) e qualità: codifica e CSV
+  const S = Array.from({ length: 30 }, (_, i) => ({ t: i * 100, la: 45.5 + i * 1e-5, lo: 9.2, s: 40, l: i < 10 ? 0 : -25.3, gx: i < 10 ? 0 : -0.47, gy: 0.05, al: 12,
+    k: -30.1, w: i < 10 ? 0 : -25.6, q: i % 10 === 0 ? 4.5 : undefined, ng: i >= 25 ? 1 : undefined }));
+  const qual = { v: 1, imu: { hz: 60 }, gps: { hz: 1, lag: { lag: 1.1 } } };
+  const o = encode(S, Date.UTC(2026, 11, 17, 8), qual), D = decode(o);
+  check('traccia: canali facoltativi e qualità conservati', D[15].w === -25.6 && D[10].q === 4.5 && D[11].q === undefined && D[26].ng === 1 && !D[5].ng && o.quality.gps.lag.lag === 1.1);
+  const csv = toCSV({ started_at: new Date(Date.UTC(2026, 11, 17, 8)).toISOString() }, D).replace(/^\ufeff/, '').trim().split('\r\n');
+  const row = csv[16].split(';'), head = csv[0].split(';');
+  const r = Math.round(40 / 3.6 / (25.6 * RAD));
+  check('CSV: un campione per riga, G laterale detta calcolata, raggio da v/ω', csv.length === 31 && head.includes('g_lat_calcolata') && row[head.indexOf('raggio_m')] === String(r) && row[head.indexOf('piega_deg')] === '-25,3',
+    `${csv.length - 1} righe, raggio ${row[head.indexOf('raggio_m')]} m`);
+  check('traccia: i giri vecchi (senza canali nuovi) si leggono come prima', (d => d.length === 30 && d[0].w === undefined && d[0].q === undefined)(decode(encode(S.map(({ w, q, ng, ...p }) => p), 0))));
 }
 
 const fails = results.filter(r => !r.ok).length;

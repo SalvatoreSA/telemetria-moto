@@ -1,6 +1,10 @@
 // Traccia: campioni, codifica compatta, statistiche.
-// Campione: { t: ms dall'inizio, la, lo, s: km/h, l: piega della moto in gradi (+ destra), gx: G laterale,
-//   gy: G longitudinale (+ accelera), al: altitudine m, k: piega "teorica" di moto + pilota (facoltativa) }
+// Campione: { t: ms dall'inizio, la, lo, s: km/h, l: piega della moto in gradi (+ destra),
+//   gx: G laterale CALCOLATA (v·ω/g, non misurata dall'accelerometro), gy: G longitudinale (+ accelera),
+//   al: altitudine m; facoltativi: k piega "teorica" di moto + pilota, w velocità d'imbardata °/s
+//   (+ destra), q precisione del GPS in m (nel campione dopo un fix nuovo), ng 1 = senza GPS
+//   (galleria: posizione stimata) }
+// Il giro codificato può portare anche la qualità dei dati (quality, vedi Recorder.quality).
 
 export const R_EARTH = 6371000;
 export function dist(la1, lo1, la2, lo2) {
@@ -19,10 +23,14 @@ export function move(la, lo, brgDeg, m) {
 }
 
 // Codifica a interi con differenze: circa 15-25 byte a campione in JSON.
-export function encode(samples, t0) {
+export function encode(samples, t0, quality = null) {
   const o = { v: 1, t0, t: [], la: [], lo: [], s: [], l: [], gx: [], gy: [], al: [] };
   const hasK = samples.some(p => p.k != null);
   if (hasK) o.k = [];
+  // canali facoltativi: velocità d'imbardata, precisione GPS, campioni senza GPS
+  const hasW = samples.some(p => p.w != null), hasQ = samples.some(p => p.q != null), hasNg = samples.some(p => p.ng);
+  if (hasW) o.w = []; if (hasQ) o.q = []; if (hasNg) o.ng = [];
+  if (quality) o.quality = quality;
   let pt = 0, pla = 0, plo = 0;
   for (const p of samples) {
     const t = Math.round(p.t), la = Math.round(p.la * 1e6), lo = Math.round(p.lo * 1e6);
@@ -32,6 +40,9 @@ export function encode(samples, t0) {
     o.gx.push(Math.round(p.gx * 100)); o.gy.push(Math.round(p.gy * 100));
     o.al.push(p.al == null ? null : Math.round(p.al));
     if (hasK) o.k.push(p.k == null ? null : Math.round(p.k * 10));
+    if (hasW) o.w.push(p.w == null ? null : Math.round(p.w * 10));
+    if (hasQ) o.q.push(p.q == null ? null : Math.round(p.q * 10));
+    if (hasNg) o.ng.push(p.ng ? 1 : 0);
   }
   return o;
 }
@@ -43,6 +54,9 @@ export function decode(o) {
     t += o.t[i]; la += o.la[i]; lo += o.lo[i];
     const p = { t, la: la / 1e6, lo: lo / 1e6, s: o.s[i] / 10, l: o.l[i] / 10, gx: o.gx[i] / 100, gy: o.gy[i] / 100, al: o.al[i] };
     if (o.k && o.k[i] != null) p.k = o.k[i] / 10;
+    if (o.w && o.w[i] != null) p.w = o.w[i] / 10;
+    if (o.q && o.q[i] != null) p.q = o.q[i] / 10;
+    if (o.ng && o.ng[i]) p.ng = 1;
     out.push(p);
   }
   return out;
@@ -301,6 +315,22 @@ export function toGPX({ title, started_at }, samples) {
     pts.push(`<trkpt lat="${p.la.toFixed(7)}" lon="${p.lo.toFixed(7)}">${p.al != null ? `<ele>${Math.round(p.al)}</ele>` : ''}<time>${iso(p.t)}</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:speed>${(p.s / 3.6).toFixed(2)}</gpxtpx:speed></gpxtpx:TrackPointExtension><piega:lean>${p.l.toFixed(1)}</piega:lean><piega:glat>${p.gx.toFixed(2)}</piega:glat><piega:glong>${p.gy.toFixed(2)}</piega:glong></extensions></trkpt>`);
   }
   return `${head}\n${pts.join('\n')}\n</trkseg>\n</trk>\n</gpx>\n`;
+}
+
+// ------------------------------------------------------------------ CSV
+// Tutti i canali, un campione per riga (10 al secondo), separatore ";" e virgola decimale come
+// li apre Excel in italiano. Grandezze calcolate e misurate sono dette nell'intestazione.
+export function toCSV({ started_at }, samples) {
+  const t0 = new Date(started_at).getTime();
+  const n = (x, d) => x == null || !isFinite(x) ? '' : x.toFixed(d).replace('.', ',');
+  const head = ['ora', 't_s', 'lat', 'lon', 'velocita_kmh', 'piega_deg', 'piega_richiesta_deg', 'g_lat_calcolata', 'g_long', 'imbardata_deg_s', 'raggio_m', 'quota_m', 'precisione_gps_m', 'senza_gps'];
+  const rows = samples.map(p => {
+    const v = p.s / 3.6, w = p.w != null ? p.w * Math.PI / 180 : null;
+    const r = w && Math.abs(w) > 0.02 && v > 2 ? v / Math.abs(w) : null;
+    return [new Date(t0 + p.t).toISOString(), n(p.t / 1000, 2), p.la.toFixed(7), p.lo.toFixed(7), n(p.s, 1), n(p.l, 1), n(p.k, 1), n(p.gx, 2), n(p.gy, 2),
+      n(p.w, 1), r != null && r < 2000 ? n(r, 0) : '', n(p.al, 0), n(p.q, 1), p.ng ? 1 : 0].join(';');
+  });
+  return '\ufeff' + [head.join(';'), ...rows].join('\r\n') + '\r\n';
 }
 
 // ------------------------------------------------------------------ stesso tratto in due giri

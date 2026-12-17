@@ -4,15 +4,18 @@
 //
 // Formato (v1). Una riga per evento, nell'ordine in cui sono arrivati; tempi in ms da quando è
 // partita la registrazione diagnostica (orologio di performance.now, lo stesso del registratore):
-//   [0, t, ax, ay, az, lx, ly, lz, rb, rg, ra]   sensori di movimento: accelerazione con gravità,
-//                                                senza gravità (null se manca), rotazione in °/s
-//   [1, t, lat, lon, acc, speed, heading, alt]   posizione GPS (null dove manca)
+//   [0, t, ax, ay, az, lx, ly, lz, rb, rg, ra, iv]   sensori di movimento: accelerazione con gravità,
+//                                                senza gravità (null se manca), rotazione in °/s,
+//                                                intervallo dichiarato dal browser in ms (v2, solo
+//                                                nella prima riga e quando cambia)
+//   [1, t, lat, lon, acc, speed, heading, alt, tf]   posizione GPS (null dove manca); tf (v2) = istante
+//                                                della misura secondo il browser, stesso orologio di t
 //   [2, t, l, s, gx, gy]                         campione del cruscotto (per verificare il ripasso)
 //   [3, t, tipo, dati]                           evento: visibilità, errore GPS, allarme…
 //                                                ogni minuto 'perf': consumi (vedi DiagLog.perfTick)
 import { idb } from './idb.js';
 
-export const DIAG_VERSION = 1;
+export const DIAG_VERSION = 2;
 const KEEP = 6;   // registrazioni tenute sul telefono (le più vecchie si cancellano)
 const r = (x, k) => (x == null || !isFinite(x) ? null : Math.round(x * k) / k);
 
@@ -69,10 +72,12 @@ export class DiagLog {
     this.push([0, this.t(now), r(a.x, 1e4), r(a.y, 1e4), r(a.z, 1e4),
       hasL ? r(l.x, 1e4) : null, hasL ? r(l.y, 1e4) : null, hasL ? r(l.z, 1e4) : null,
       hasW ? r(w.beta, 1e3) : null, hasW ? r(w.gamma, 1e3) : null, hasW ? r(w.alpha, 1e3) : null]);
+    if (isFinite(e.interval) && e.interval !== this.iv) { this.iv = e.interval; this.rows[this.rows.length - 1].push(r(e.interval, 100)); }
   }
   fix(p, now) {
     const c = p.coords;
-    this.push([1, this.t(now), r(c.latitude, 1e7), r(c.longitude, 1e7), r(c.accuracy, 10), r(c.speed, 100), r(c.heading, 10), r(c.altitude, 10)]);
+    const tf = isFinite(p.timestamp) && typeof performance.timeOrigin === 'number' ? r(p.timestamp - performance.timeOrigin - this.p0, 100) : null;
+    this.push([1, this.t(now), r(c.latitude, 1e7), r(c.longitude, 1e7), r(c.accuracy, 10), r(c.speed, 100), r(c.heading, 10), r(c.altitude, 10), tf]);
   }
   sample(s, now) { this.push([2, this.t(now), r(s.l, 10), r(s.s, 10), r(s.gx, 100), r(s.gy, 100)]); }
   event(kind, data) { this.push([3, this.t(), kind, data ?? null]); }

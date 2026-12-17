@@ -32,6 +32,54 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
 - Sotto 6-12 km/h la piega non si salva (`leanGate`): girando lo sterzo il telefono si inclina. Sul
   cruscotto invece si vede sempre (`liveLean`), anche da fermi, per controllare la calibrazione.
 
+## GPS: ritardo, gallerie, fix sbagliati (dic. 2026, dai giri del 16 e 17/12)
+
+- **Frequenze reali misurate** (file diagnostici del 16/12 18:16 e del 17/12 09:08, stesso iPhone):
+  sensori di movimento 60 letture/s (intervallo 16-17 ms, 1-2 buchi oltre 50 ms per giro), GPS 1 fix/s
+  (2 e 10 fix ripetuti), precisione mediana 6,8 e 8 m (95%: 10,6 e 15,5 m), 61 e 39 fix senza velocità.
+  Il cruscotto e i campioni salvati vanno a 9,6 al secondo (il `setInterval` da 100 ms ritarda).
+- **Ritardo della velocità GPS** (`GpsLag`): Δv del GPS confrontato con Δv integrato dall'accelerometro
+  sugli stessi intervalli spostati di 0-2 s; vince la correlazione più alta (da 120 coppie, r ≥ 0,6).
+  Giri veri: 1,04 s (r 0,876 contro 0,526 a ritardo zero) e 1,23 s (0,845 contro 0,493). Salvato in
+  `localStorage` `piega_gps_lag`. Ogni fix si confronta con lo stato di allora (`hist`, 4,5 s ogni 50 ms):
+  la correzione di velocità e posizione si somma a quella di adesso. Il simulatore ha `gpsLag`.
+- **Istante del fix**: si usa `p.timestamp` del browser se plausibile (entro 5 s); la diagnostica v2 lo salva.
+- **Fix estrapolati (galleria)**: senza velocità e con precisione oltre 10 m. Non danno velocità (quella dagli
+  spostamenti è inventata). Dopo 3 s senza una velocità buona l'integrazione dell'accelerometro si ferma
+  (in 20 s porterebbe a zero o al doppio: 17/12, 3,6 km/h in galleria) e cresce `vSig`, l'incertezza della
+  velocità. `vSig` entra nel filtro della piega come varianza in più della misura assoluta
+  (`dφk/dv · vSig`, `kv` nei campioni): con la velocità incerta la piega la segue il giroscopio. Con
+  `vSig > 3 m/s` la G laterale si calcola dalla piega, e `k` sopra σ 5° non si salva.
+- **Uscita dal buco**: oltre 5 s senza velocità buona, i fix con precisione oltre 15 m si usano "larghi"
+  (`vSig = 3 + precisione/4`); il primo fix preciso riparte la velocità. Fuori dai buchi si scarta solo un
+  salto impossibile (oltre 1 G + 2 m/s dall'ultima velocità buona).
+- **Senza nessun fix** ma coi sensori attivi si registrano campioni per 2 minuti, segnati `ng: 1` (posizione
+  stimata da velocità e rotta). Sulla mappa non sono ancora tratteggiati.
+- **Caso 17/12, piazza Sannazaro** (rotonda a 8:48 del file diagnostico): il cruscotto mostrava 47° (massimo
+  46,5° su 3 campioni a 44 km/h), il giro salvato 35,2°. All'uscita della galleria il GPS ha dato 117,5 e
+  97,5 km/h con precisione 23-30 m (rotonda fatta a circa 40: fix successivi 36-42 km/h con 8-9 m), e la
+  stima di velocità è salita a 80-85 km/h: φk = atan(v·ω/g) raddoppiata. Con l'imbardata misurata
+  (21-28°/s) e 36-45 km/h la curva richiede 20-31° (moto + pilota). In più il rollio integrato era sporcato
+  dall'imbardata (sotto). Col codice nuovo il ripasso dà 31° a fine giro.
+
+## Rollio sporcato dall'imbardata (`leak`, dic. 2026)
+
+Su finestre di 3 s il rollio integrato meno la piega rifinita è proporzionale all'imbardata: 5,9% (IC95
+4,8-7,0%) il 16/12 e 4,9% (3,4-6,4%) il 17/12, come un asse "avanti" del telefono inclinato di circa 3° su
+quello di rollio vero. In una rotonda (120° di imbardata) fa 6° di piega finta che il filtro dal vivo toglie
+solo dopo. `refineLean` stima la quota (`fitLeak`, finestre non sovrapposte sopra 15 km/h) e la toglie solo se
+è oltre 3 errori standard, fino a due giri; il valore va in `cal.rollLeak` e dal giro dopo il registratore la
+toglie anche dal vivo (`this.roll = wf − leak·wu`). I campioni salvano `dy` (imbardata grezza) accanto a `dr`.
+
+## Qualità dei dati (`Recorder.quality()`)
+
+Salvata nel giro (`quality` nella traccia, vedi `docs/DATI.md`) e nel resoconto di `test/replay.mjs`:
+letture dei sensori al secondo (tempo attivo, pause oltre 5 s escluse), intervallo dichiarato dal browser,
+buchi oltre 50 ms, fix al secondo, ripetuti, precisione 50%/95%, fix senza velocità, estrapolati, velocità
+scartate, età del fix all'arrivo, ritardo stimato, quota d'imbardata, campioni senza GPS. `replay.mjs`
+stampa anche le prove da fermi (tratti di 20 s sotto 1 km/h): dispersione del GPS, velocità falsa, piega
+sul cruscotto con deviazione standard.
+
 ## Versi e assi imparati dai dati (mai dal tipo di telefono)
 
 - **Ordine degli assi del giroscopio** (`GyroOrder`, salvato in `localStorage` `piega_gyro`): da fermi
@@ -75,8 +123,8 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 ## Come verificare una modifica
 
-1. `npm test` → `test/sim-recorder.mjs` (178 controlli: Android/iPhone, supporti storti, sterzo,
-   cadute, buche, diagnostica, vibrazioni vere) + `test/track-tests.mjs`.
+1. `npm test` → `test/sim-recorder.mjs` (188 controlli: Android/iPhone, supporti storti, sterzo,
+   cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente) + `test/track-tests.mjs` (30).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi
    `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`. Stampa versi imparati, piega,
    urti, curve, passi di calibrazione e consumi.

@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp, afterPaint } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
-import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, matchTracks, reopenAfter, curveBrakes } from '../track.js';
+import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, toCSV, matchTracks, reopenAfter, curveBrakes } from '../track.js';
 import { makeMap, coloredTrack, METRICS, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { lineChart, ggChart } from '../charts.js';
 import { idb } from '../idb.js';
@@ -95,6 +95,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     <div class="legend"><span id="cmpLeg"></span></div>
     <div id="cmpD" hidden><h3>Distacco <span class="small" style="text-transform:none;letter-spacing:0">(secondi, sopra: questo giro in vantaggio)</span></h3><div class="chart" id="cD"></div></div>
     <h3>Cerchio G</h3><div class="gg" id="gg"></div>
+    <p class="small muted" style="text-align:center;margin:2px 0 0">G laterale calcolata (velocità × imbardata), longitudinale misurata.</p>
     <div class="legend" style="justify-content:center"><span><i style="background:#ff7a2f"></i>G usata (bordo)</span><span id="ggCmpLeg"></span></div>
     <p class="small muted" id="ggNote" style="text-align:center;margin:4px 0 0"></p>
     </div></div>
@@ -107,7 +108,7 @@ function renderRide(app, { ride, track, pending, shared }) {
 
   if (own && !pending) $('#shareBtn').onclick = () => shareSheet(ride);
   const more = $('#moreBtn');
-  if (more) more.onclick = () => moreSheet(ride, { own: own && !pending, samples });
+  if (more) more.onclick = () => moreSheet(ride, { own: own && !pending, samples, quality: track?.quality || null });
   countUp(app);
   if (samples.length < 2) return;
   if (own && !pending && realRide(ride)) coachCard($('#aiBox'), {
@@ -310,19 +311,35 @@ async function pickCompare(ride, cb) {
     (el, close) => el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { close(); cb(all.find(r => r.id === b.dataset.id)); }));
 }
 
-// Azioni meno usate, in un pannello: GPX per tutti, il resto solo per il proprietario.
-function moreSheet(ride, { own, samples }) {
+// Qualità dei dati registrata col giro (giri da dicembre 2026): frequenze reali e GPS.
+function qualityHtml(q) {
+  const n = (x, d = 0) => x == null ? '–' : Number(x).toLocaleString('it-IT', { maximumFractionDigits: d });
+  const lag = q.gps?.lag;
+  return `<details class="small muted"><summary>Qualità dei dati</summary><p style="margin:6px 0 0">
+    Sensori di movimento: ${n(q.imu?.hz, 1)} letture al secondo, ${n(q.imu?.gaps)} buchi oltre 50 ms (${n(q.imu?.lost_s, 1)} s).<br>
+    GPS: ${n(q.gps?.hz, 2)} posizioni al secondo, precisione ${n(q.gps?.acc50, 1)} m (metà dei punti) / ${n(q.gps?.acc95, 1)} m (95%),
+    ${n(q.gps?.no_speed)} senza velocità, ${n(q.gps?.coast)} estrapolate (galleria), ${n(q.gps?.rejected)} velocità scartate${lag ? `, ritardo ${n(lag.lag, 2)} s` : ''}.<br>
+    ${q.blind ? `Senza GPS (posizione stimata): ${n(q.blind / 10)} s.<br>` : ''}
+    La G laterale è calcolata (velocità × imbardata), non misurata.</p></details>`;
+}
+
+// Azioni meno usate, in un pannello: GPX e CSV per tutti, il resto solo per il proprietario.
+function moreSheet(ride, { own, samples, quality }) {
   sheet(`<h2>Giro</h2><div class="stack">
-    ${samples.length >= 2 ? `<button class="btn" id="gpxBtn">${I.share} Esporta GPX</button>` : ''}
+    ${samples.length >= 2 ? `<button class="btn" id="gpxBtn">${I.share} Esporta GPX</button><button class="btn" id="csvBtn">${I.share} Esporta CSV (tutti i canali)</button>` : ''}
+    ${quality ? qualityHtml(quality) : ''}
     ${own ? `<button class="btn" id="ren">Rinomina</button>
     ${ride.group_id ? '<p class="small muted" style="margin:0">Giro di gruppo: lo vedono tutti i membri del gruppo.</p>' : ''}
     <label class="check"><input type="checkbox" id="pub" ${ride.visibility === 'public' ? 'checked' : ''}><span><b>Pubblico</b><span class="small muted">Chiunque lo trova in Esplora.</span></span></label>
     <button class="btn danger" id="del">${I.trash} Elimina il giro</button>` : ''}
     <button class="btn" data-close>Chiudi</button></div>`, (el, close) => {
     const q = s => el.querySelector(s);
+    const name = (ride.title || 'giro').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'giro';
     if (q('#gpxBtn')) q('#gpxBtn').onclick = async () => {
-      const name = (ride.title || 'giro').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'giro';
       await shareFile(new Blob([toGPX(ride, samples)], { type: 'application/gpx+xml' }), `${name}.gpx`);
+    };
+    if (q('#csvBtn')) q('#csvBtn').onclick = async () => {
+      await shareFile(new Blob([toCSV(ride, samples)], { type: 'text/csv' }), `${name}.csv`);
     };
     if (!own) return;
     q('#ren').onclick = async () => {

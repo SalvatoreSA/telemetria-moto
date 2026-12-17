@@ -52,7 +52,7 @@ export async function viewRecord(app, { params: [sid] }) {
         <div class="row" style="gap:8px"><button class="btn" id="probeRetry" hidden>Riprova</button><button class="btn" id="probeSkip">Salta</button></div>
       </div>
       <button class="btn" id="calBtn">${cal ? 'Ricalibra' : 'Calibra ora'}</button>
-      <label class="check"><input type="checkbox" id="diag" ${p.diag ? 'checked' : ''}><span><b>Registrazione diagnostica</b><span class="small muted">Salva anche i dati grezzi di sensori e GPS (circa 6 MB all'ora, sul telefono). Dopo il giro li invii da Impostazioni → Dati diagnostici: servono a migliorare piega e rilevamento caduta sui giri veri.</span></span></label>
+      <label class="check"><input type="checkbox" id="diag" ${p.diag !== false ? 'checked' : ''}><span><b>Registrazione diagnostica</b><span class="small muted">Salva anche i dati grezzi di sensori e GPS (circa 6 MB all'ora, sul telefono; si tengono le ultime 6). Attiva di serie: con i dati grezzi un giro si può ricalcolare quando la fusione migliora. Dopo il giro li invii da Impostazioni → Dati diagnostici.</span></span></label>
     </div>
     ${session ? '' : `<h3>2. Posizione e sicurezza</h3>
     <label class="check"><input type="checkbox" id="shareLive" ${p.shareLive ? 'checked' : ''}><span><b>Condividi la posizione live</b><span class="small muted">Ottieni un link da mandare a chi vuoi: vedrà dove sei mentre registri.</span></span></label>`}
@@ -256,7 +256,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       <div class="lean"><div class="mx l"><small>Max sx</small><span id="mxL">0°</span></div>${leanGaugeSVG()}<div class="mx r"><small>Max dx</small><span id="mxR">0°</span></div></div>
       <div class="lower">
         <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#222" stroke-width="2"/><circle cx="55" cy="55" r="25" fill="none" stroke="#222" stroke-width="2"/><line x1="5" y1="55" x2="105" y2="55" stroke="#222"/><line x1="55" y1="5" x2="55" y2="105" stroke="#222"/><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
-        <div class="info"><div><b id="dst">0,0</b><span>km</span></div><div><b id="gnow">0,00</b><span>G</span></div><div><b id="vmax">0</b><span>km/h max</span></div><div><b id="gmax">0,00</b><span>G lat. max</span></div></div>
+        <div class="info"><div><b id="dst">0,0</b><span>km</span></div><div><b id="gnow">0,00</b><span>G</span></div><div><b id="vmax">0</b><span>km/h max</span></div><div><b id="gmax">0,00</b><span>G lat. calc.</span></div></div>
       </div>
     </div>
     ${session ? '<div class="gpanel" id="gpanel" hidden><div class="dmap" id="dmap"></div><div class="glist" id="glist"><p class="small muted">Cerco i compagni…</p></div></div>' : ''}
@@ -394,14 +394,14 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     finishing = true;
     up();
     clearInterval(heart);
-    const { t0, samples } = await rec.stop();
+    const { t0, samples, quality } = await rec.stop();
     grp && grp.stop();
     releaseAwake();
     releaseOrient();
     document.removeEventListener('visibilitychange', onVis);
     if (session || followToken) api.stopPosition().catch(() => {});
     dash.remove();
-    await saveDialog({ t0, samples, session });
+    await saveDialog({ t0, samples, session, quality });
   }
 }
 
@@ -521,7 +521,7 @@ function groupTracker(dash, session) {
   };
 }
 
-async function saveDialog({ t0, samples, session }) {
+async function saveDialog({ t0, samples, session, quality = null }) {
   if (samples.length < 20) {
     await idb.clearChunks(); await idb.delMeta('rec');
     toast('Giro troppo corto: non salvato.');
@@ -541,7 +541,7 @@ async function saveDialog({ t0, samples, session }) {
       el.querySelector('#sv').onsubmit = async e => {
         e.preventDefault();
         const id = crypto.randomUUID();
-        const ride = { id, t0, samples, title: el.querySelector('#tt').value.trim() || defTitle,
+        const ride = { id, t0, samples, quality, title: el.querySelector('#tt').value.trim() || defTitle,
           visibility: session ? 'private' : el.querySelector('#vis').value, group_id: session?.group_id, session_id: session?.id };
         el.querySelector('button.primary').disabled = true;
         await api.saveRide(ride);

@@ -82,7 +82,8 @@ export function calibrationFrom(mean, previous) {
   const same = previous && previous.up && previous.fwd && dot(previous.up, up) > 0.8 && dot(previous.fwd, fwd) > 0.8;
   let fwdAdj = null;
   if (same && previous.fwdAdj) { const fa = sub(previous.fwdAdj, scale(up, dot(previous.fwdAdj, up))); if (norm(fa) > 0.5) fwdAdj = unit(fa); }
-  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj, steer: same ? previous.steer ?? null : null };
+  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj, steer: same ? previous.steer ?? null : null,
+    rollLeak: same && Number.isFinite(previous.rollLeak) ? previous.rollLeak : null };
 }
 
 // Calibrazione: moto dritta e ferma per qualche secondo. Le vibrazioni del motore acceso
@@ -434,6 +435,56 @@ class GyroOrder {
   }
 }
 
+// Ritardo della velocità GPS rispetto ai sensori di movimento. Sui giri veri del 16 e 17/12 la
+// variazione di velocità del GPS segue quella dell'accelerometro di circa 1,1 s (correlazione 0,88
+// contro 0,53 senza ritardo): il browser consegna la velocità già filtrata e in ritardo. Confrontare
+// il GPS con la velocità di adesso spingerebbe la stima verso quella di un secondo prima (in frenata
+// troppo alta: piega φk = atan(v·ω/g) gonfiata). Il ritardo non si fissa a mano: per ogni ritardo
+// candidato (0-2 s) si misura la correlazione tra Δv del GPS e Δv integrato dall'accelerometro negli
+// stessi intervalli spostati, e si tiene il migliore quando i dati bastano. Si salva per i giri dopo.
+const LAG_KEY = 'piega_gps_lag';
+export function loadGpsLag() {
+  try { const o = JSON.parse(localStorage.getItem(LAG_KEY)); return o && isFinite(o.lag) ? o : null; } catch { return null; }
+}
+function saveGpsLag(o) { try { localStorage.setItem(LAG_KEY, JSON.stringify(o)); } catch {} }
+export class GpsLag {
+  constructor(saved) {
+    this.lag = saved ? clamp(saved.lag, 0, 2) : 0; this.r = saved?.r ?? null; this.from = saved ? 'saved' : null;
+    this.L = Array.from({ length: 21 }, (_, i) => i * 0.1);
+    this.S = this.L.map(() => ({ n: 0, x: 0, y: 0, xx: 0, yy: 0, xy: 0 }));
+    this.n = 0; this.decided = false;
+  }
+  // dvg: variazione di velocità del GPS tra due fix (m/s); dvi(L): la stessa dall'accelerometro
+  // nell'intervallo spostato indietro di L secondi (null se non disponibile)
+  add(dvg, dvi) {
+    this.L.forEach((L, i) => {
+      const x = dvi(L); if (x == null || !isFinite(x)) return;
+      const s = this.S[i]; s.n++; s.x += x; s.y += dvg; s.xx += x * x; s.yy += dvg * dvg; s.xy += x * dvg;
+    });
+    this.n++;
+    if (this.n >= 120 && this.n % 30 === 0) this.decide();
+  }
+  corr(s) {
+    const vx = s.xx - s.x * s.x / s.n, vy = s.yy - s.y * s.y / s.n;
+    return s.n > 20 && vx > 0 && vy > 0 ? (s.xy - s.x * s.y / s.n) / Math.sqrt(vx * vy) : null;
+  }
+  decide() {
+    const r = this.S.map(s => this.corr(s));
+    let b = -1; r.forEach((x, i) => { if (x != null && (b < 0 || x > r[b])) b = i; });
+    if (b < 0 || r[b] < 0.6) return;
+    // vertice della parabola tra i tre vicini: il ritardo a meno di 0,1 s
+    let lag = this.L[b];
+    if (b > 0 && b < r.length - 1 && r[b - 1] != null && r[b + 1] != null) {
+      const den = r[b - 1] - 2 * r[b] + r[b + 1];
+      if (den < 0) lag += clamp(0.05 * (r[b - 1] - r[b + 1]) / den, -0.05, 0.05);
+    }
+    this.lag = Math.round(lag * 100) / 100; this.r = Math.round(r[b] * 1000) / 1000; this.r0 = r[0] != null ? Math.round(r[0] * 1000) / 1000 : null;
+    this.decided = true; this.from = 'giro';
+    saveGpsLag({ lag: this.lag, r: this.r, n: this.n, at: Date.now() });
+  }
+  summary() { return { lag: this.lag, r: this.r, r0: this.r0 ?? null, n: this.n, from: this.from }; }
+}
+
 // Stimatore del segno: conta quante volte due grandezze hanno lo stesso verso, come un test
 // statistico. Con le vibrazioni vere molti confronti sono rumore (verso a caso): si decide solo
 // quando lo sbilanciamento è troppo grande per essere caso (z = somma / √n, come lanci di
@@ -472,7 +523,8 @@ export class LeanKF {
     if (this.store) this.S = [];
   }
   // dt in s; u = rollio integrato nell'intervallo (°, già col suo verso); gq °²/s; A °
-  step(dt, u, gq, A) {
+  // rx: varianza in più della misura assoluta (°²), per esempio quando la velocità è incerta
+  step(dt, u, gq, A, rx = 0) {
     const roll = this.roll;
     let [P00, P01, P11] = this.P, rate = 0;
     if (dt > 0) {
@@ -497,7 +549,7 @@ export class LeanKF {
     }
     this.h.push({ A, u }); if (this.h.length > 3) this.h.shift();
     const xp = this.x, bp = this.b, Pp = [P00, P01, P11];
-    const nu = A - (this.x - (roll ? KF.lag * rate : 0)), Sv = P00 + this.R, K0 = P00 / Sv, K1 = P01 / Sv;
+    const nu = A - (this.x - (roll ? KF.lag * rate : 0)), Sv = P00 + this.R + (rx > 0 ? rx : 0), K0 = P00 / Sv, K1 = P01 / Sv;
     if (dt > 0) this.nis += (nu * nu / Sv - this.nis) * (1 - Math.exp(-dt / KF.tauN));
     this.x += K0 * nu; this.b += K1 * nu;
     this.P = [P00 - K0 * P00, P01 - K0 * P01, P11 - K1 * P01];
@@ -524,13 +576,13 @@ export class LeanKF {
 
 // Fine giro sui campioni: raddrizza quelli presi con un verso poi rivelatosi sbagliato e ricalcola
 // la piega su tutto il giro (refineLean) con i versi definitivi.
-export function finishSamples(samples, { yaw = 1, long = 1, roll = 0, mountOff = 0, steer = false } = {}) {
+export function finishSamples(samples, { yaw = 1, long = 1, roll = 0, mountOff = 0, steer = false, leak = 0 } = {}) {
   for (const p of samples) {
-    if (p.ys !== undefined) { if (p.ys && p.ys !== yaw) { p.l = -p.l; p.gx = -p.gx; } delete p.ys; }
+    if (p.ys !== undefined) { if (p.ys && p.ys !== yaw) { p.l = -p.l; p.gx = -p.gx; if (p.w != null) p.w = -p.w; } delete p.ys; }
     if (p.ls !== undefined) { if (p.ls && p.ls !== long) p.gy = -p.gy; delete p.ls; }
     delete p.u;
   }
-  return refineLean(samples, { yaw, roll, mountOff, steer });
+  return refineLean(samples, { yaw, roll, mountOff, steer, leak });
 }
 
 // Giro interrotto (telefono spento, pagina chiusa) salvato senza riprenderlo: i campioni salvati sul
@@ -550,32 +602,76 @@ export function finishStored(samples, cal = loadCalibration()) {
 // - misura assoluta A = φk − (angolo della forza − errore di montaggio);
 // - in ogni tratto continuo, il filtro di Kalman della piega con lo smoother (vedi LeanKF).
 // Aggiunge k (φk, piega "teorica" dell'insieme moto + pilota) e toglie i dati grezzi.
-export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = false } = {}) {
+// Rollio "sporcato" dall'imbardata. Sui giri veri del 16 e 17/12 il rollio integrato dal
+// giroscopio, confrontato con la piega rifinita su finestre di 3 s, ha un errore proporzionale
+// all'imbardata: circa il 5% (asse "avanti" del telefono inclinato di ~3° rispetto all'asse di
+// rollio vero: supporto, forcella, telefono sullo sterzo). In una rotonda (120° di imbardata) sono 6°
+// di piega in più che il filtro dal vivo corregge solo dopo l'uscita. A fine giro la quota si stima
+// dai dati (dr − leak·dy contro la piega rifinita) e si toglie solo se è netta (oltre 3 errori
+// standard); il valore resta nella calibrazione e il registratore la toglie anche dal vivo.
+let LAST_REFINE = null;
+export const lastRefine = () => LAST_REFINE;
+export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = false, leak = 0 } = {}) {
   const raw = p => p.kr !== undefined;
   const st = samples.filter(p => raw(p) && p.st).map(p => p.or);
   const mo = st.length >= 50 ? median(st) : mountOff;
   for (const p of samples) if (raw(p)) { p.k = yaw * p.kr; p.A = p.k - (p.or - mo); }
   // tratti continui (sensori attivi, nessun buco di registrazione)
+  const segs = [];
   let i = 0;
   while (i < samples.length) {
     if (!raw(samples[i])) { i++; continue; }
     let j = i;
     while (j + 1 < samples.length && raw(samples[j + 1]) && samples[j + 1].t - samples[j].t < 1500) j++;
-    smoothSegment(samples, i, j, roll);
+    segs.push([i, j]);
     i = j + 1;
   }
+  const run = lk => { for (const [a, b] of segs) smoothSegment(samples, a, b, roll, lk); };
+  run(leak);
+  LAST_REFINE = { leak, fit: null };
+  if (roll && samples.some(p => p.dy !== undefined)) {
+    for (let it = 0; it < 2; it++) {
+      const f = fitLeak(samples, segs, roll, leak);
+      LAST_REFINE = { leak, fit: f };
+      if (!f || !f.ok) break;
+      leak = clamp(leak + f.s, -0.2, 0.2);
+      LAST_REFINE = { leak, fit: f };
+      run(leak);
+    }
+  }
   for (const p of samples) {
-    if (p.k !== undefined) p.k = Math.round(p.k * 10) / 10;
+    // piega "richiesta" con la velocità troppo incerta (σ oltre 5°): non si salva
+    if (p.k !== undefined) p.k = p.kv > 25 ? undefined : Math.round(p.k * 10) / 10;
+    if (p.k === undefined) delete p.k;
     // telefono sullo sterzo: si toglie l'inclinazione dovuta allo sterzo girato; e, come sul
     // cruscotto, niente piega da fermi e a passo d'uomo
     if (p.A !== undefined) p.l = clamp(p.l - (steer && p.tr ? yaw * p.tr : 0), -75, 75) * leanGate(p.s);
-    delete p.kr; delete p.tr; delete p.gq; delete p.or; delete p.vb; delete p.dr; delete p.sw; delete p.st; delete p.A;
+    delete p.kr; delete p.tr; delete p.gq; delete p.or; delete p.vb; delete p.dr; delete p.dy; delete p.kv; delete p.sw; delete p.st; delete p.A;
   }
   return samples;
 }
-function smoothSegment(S, i0, i1, roll) {
+// quota di imbardata finita nel rollio, su finestre di 3 s (30 campioni) che non si sovrappongono,
+// in marcia (sopra 15 km/h): y = Σ(dr − leak·dy) − roll·Δl, x = Σdy, y ≈ s·x
+function fitLeak(S, segs, roll, leak) {
+  let sxx = 0, sxy = 0, n = 0, ax = 0;
+  const W = [];
+  for (const [a, b] of segs) for (let k = a + 1; k + 30 <= b; k += 30) {
+    let x = 0, y = 0, slow = false;
+    for (let q = k; q < k + 30; q++) { if (S[q].s < 15) slow = true; x += S[q].dy || 0; y += (S[q].dr || 0) - leak * (S[q].dy || 0); }
+    if (slow) continue;
+    y -= roll * (S[k + 29].l - S[k - 1].l);
+    W.push([x, y]); sxx += x * x; sxy += x * y; n++; ax += Math.abs(x);
+  }
+  if (n < 30 || !sxx) return n ? { n, ok: false } : null;
+  const s = sxy / sxx;
+  let rss = 0; for (const [x, y] of W) rss += (y - s * x) ** 2;
+  const se = Math.sqrt(rss / (n - 1) / sxx);
+  const r = v => Math.round(v * 1e4) / 1e4;
+  return { s: r(s), se: r(se), n, yaw: Math.round(ax), ok: Math.abs(s) > 3 * se && Math.abs(s) < 0.2 && ax > 600 };
+}
+function smoothSegment(S, i0, i1, roll, leak = 0) {
   const kf = new LeanKF(roll, S[i0].A, true);
-  for (let k = i0; k <= i1; k++) kf.step(k > i0 ? (S[k].t - S[k - 1].t) / 1000 : 0, k > i0 && roll ? roll * S[k].dr : 0, S[k].gq, S[k].A);
+  for (let k = i0; k <= i1; k++) kf.step(k > i0 ? (S[k].t - S[k - 1].t) / 1000 : 0, k > i0 && roll ? roll * ((S[k].dr || 0) - leak * (S[k].dy || 0)) : 0, S[k].gq, S[k].A, S[k].kv || 0);
   kf.smooth().forEach((x, k) => { S[i0 + k].l = clamp(x, -75, 75); });
 }
 
@@ -621,11 +717,21 @@ export class Recorder {
     this.fwd = this.cal ? this.cal.fwdAdj || this.cal.fwd : null;
     this.lat = this.cal ? unit(cross(this.cal.up, this.fwd)) : null;
     this.alS = [0, 0, 0]; this.alW = 0; this.alN = this.cal?.fwdAdj ? 8 : 0; this._linSum = [0, 0, 0]; this._linN = 0;
-    this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, sw: 0, st: 0, tr: 0, rn: 0, rc: 0, md: 0, kA: 0, kn: 0, ku: 0 };
+    this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, dy: 0, kv: 0, kvn: 0, sw: 0, st: 0, tr: 0, rn: 0, rc: 0, md: 0, kA: 0, kn: 0, ku: 0 };
     this.kf = new LeanKF(0, 0); this._kfT = null;
     // telefono sullo sterzo: già noto per questo supporto, o da scoprire da fermi (vedi steerCheck)
     // (finché l'ordine degli assi non è deciso si tiene il conto per entrambi)
     this.steerOn = !!this.cal?.steer; this.steerAcc = { xyz: { n: 0, u: 0, f: 0 }, zxy: { n: 0, u: 0, f: 0 } }; this._sw = {}; this.steerTilt = 0;
+    // quota di imbardata che finisce nel rollio (vedi refineLean), imparata nei giri precedenti
+    this.leak = this.cal && Number.isFinite(this.cal.rollLeak) ? clamp(this.cal.rollLeak, -0.2, 0.2) : 0;
+    // ritardo del GPS (vedi GpsLag) e storia recente di velocità, posizione e accelerazione
+    // integrata, per confrontare ogni fix con lo stato di quando è stato misurato
+    this.gpsLag = new GpsLag(loadGpsLag());
+    this.hist = []; this._histT = -1e9; this._vi = 0;
+    this.lastGoodSpdAt = null; this.prevSpd = null; this.goodSpd = null; this.vSig = 1;
+    // qualità dei dati (frequenze reali, buchi, GPS): finisce nel giro salvato e nella diagnostica
+    this.q = { imu: 0, imuGap: 0, imuLostMs: 0, imuMaxMs: 0, interval: null, fix: 0, dup: 0, acc: [], noSpeed: 0, coast: 0, rejected: 0, tsAge: [], ng: 0 };
+    this._lastRawFix = null;
   }
 
   async start(resume) {
@@ -645,6 +751,8 @@ export class Recorder {
     // con la registrazione diagnostica si misura anche quanto costa ogni parte (consumi)
     this._onMotion = e => { const now = performance.now(); if (this.diag) this.diag.motion(e, now); this.motion(e, now); if (this.diag) this.diag.cost('motion', performance.now() - now); };
     window.addEventListener('devicemotion', this._onMotion);
+    // orologio dei campioni: quello dei sensori (performance.now), non quello di sistema, che può saltare
+    this.p0 = performance.now() - (Date.now() - this.t0);
     this.gps = navigator.geolocation.watchPosition(p => { const now = performance.now(); if (this.diag) this.diag.fix(p, now); this.fix(p, now); if (this.diag) this.diag.cost('gps', performance.now() - now); }, e => this.gpsError(e),
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
     this.tick = setInterval(() => { const t = performance.now(); this.emit(); if (this.diag) this.diag.cost('tick', performance.now() - t); }, 100);
@@ -660,18 +768,42 @@ export class Recorder {
     await this.persist();
     this.saveSigns();
     if (this.diag) { this.diag.stopPerf(); this.diag.event('stop'); await this.diag.flush({ ended: true, ...this.diagSummary() }); }
-    return { t0: this.t0, samples: this.finalize() };
+    const samples = this.finalize();
+    return { t0: this.t0, samples, quality: this.quality() };
+  }
+
+  // Qualità dei dati del giro: frequenze reali, buchi, GPS (vedi docs/SENSORI.md)
+  quality() {
+    const Q = this.q, pct = (a, p) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(p * b.length))]; };
+    // tempo con i sensori attivi (le pause oltre 5 s, app in secondo piano, non contano)
+    const dur = Q.activeMs ? Q.activeMs / 1000 : null;
+    const r1 = x => x == null ? null : Math.round(x * 10) / 10;
+    const rf = lastRefine();
+    return {
+      v: 1,
+      imu: { n: Q.imu, hz: dur ? r1(Q.imu / dur) : null, interval: Q.interval, gaps: Q.imuGap, lost_s: r1(Q.imuLostMs / 1000), max_ms: Math.round(Q.imuMaxMs) },
+      gps: { n: Q.fix, hz: dur ? Math.round(Q.fix / dur * 100) / 100 : null, dup: Q.dup, acc50: r1(pct(Q.acc, 0.5)), acc95: r1(pct(Q.acc, 0.95)), no_speed: Q.noSpeed, coast: Q.coast,
+        rejected: Q.rejected, ts_age_ms: Q.tsAge.length ? Math.round(pct(Q.tsAge, 0.5)) : null, lag: this.gpsLag.summary() },
+      blind: Q.ng, leak: rf ? { used: rf.leak, fit: rf.fit } : null,
+    };
   }
 
   // A fine giro: i campioni presi con un verso poi rivelatosi sbagliato vengono raddrizzati e la
   // piega viene ricalcolata su tutta la registrazione con i versi definitivi.
   // stato che serve alla fine giro (versi, errore di montaggio, sterzo)
   finishState() {
-    return { yaw: this.sYaw.value, long: this.sLong.value, roll: this.sRoll.known ? this.sRoll.value : 0, mountOff: this.mountOff, steer: this.steerOn };
+    return { yaw: this.sYaw.value, long: this.sLong.value, roll: this.sRoll.known ? this.sRoll.value : 0, mountOff: this.mountOff, steer: this.steerOn, leak: this.leak };
   }
   finalize() {
     try { localStorage.removeItem(FIN_KEY); } catch {}
-    return finishSamples(this.samples, this.finishState());
+    const out = finishSamples(this.samples, this.finishState());
+    // quota d'imbardata nel rollio stimata a fine giro: vale per i giri dopo (stesso supporto)
+    const rf = lastRefine();
+    if (this.cal && rf && rf.fit && rf.fit.ok && rf.leak !== this.leak) {
+      this.cal.rollLeak = Math.round(rf.leak * 1e4) / 1e4;
+      try { saveCalibration(this.cal); } catch {}
+    }
+    return out;
   }
 
   saveSigns() {
@@ -713,13 +845,49 @@ export class Recorder {
     this.onState && this.onState({ gpsError: e.code === 1 ? 'Permesso GPS negato.' : 'Segnale GPS assente.' });
   }
 
+  // Storia recente (ogni 50 ms, 4 s): velocità, posizione e velocità integrata dall'accelerometro.
+  // Serve a confrontare un fix con lo stato di quando è stato misurato (vedi GpsLag).
+  histAt(t) {
+    const H = this.hist;
+    if (!H.length) return null;
+    // dopo l'ultima voce: lo stato di adesso
+    if (t >= H[H.length - 1].t) return this.pos ? { t, v: this.v, vi: this._vi, la: this.pos[0], lo: this.pos[1] } : null;
+    let i = H.length - 1; while (i > 0 && H[i - 1].t > t) i--;
+    if (i === 0) return H[0].t <= t ? H[0] : null;
+    const a = H[i - 1], b = H[i], f = (t - a.t) / (b.t - a.t || 1);
+    return { t, v: a.v + (b.v - a.v) * f, vi: a.vi + (b.vi - a.vi) * f, la: a.la + (b.la - a.la) * f, lo: a.lo + (b.lo - a.lo) * f };
+  }
+
   fix(p, now = performance.now()) {
     const c = p.coords;
     this.accuracy = c.accuracy; this.gpsCount++;
+    // qualità: fix ripetuti (stessa posizione e precisione), precisione, velocità mancante
+    const Q = this.q, raw = this._lastRawFix;
+    Q.fix++;
+    if (raw && raw.la === c.latitude && raw.lo === c.longitude && raw.acc === c.accuracy) Q.dup++;
+    this._lastRawFix = { la: c.latitude, lo: c.longitude, acc: c.accuracy };
+    if (isFinite(c.accuracy) && Q.acc.length < 20000) Q.acc.push(c.accuracy);
     if (!(c.accuracy <= 50)) { this.onState && this.onState({ accuracy: c.accuracy }); return; }
+    // istante della misura: quello del fix, se il browser lo dà ed è plausibile, altrimenti l'arrivo
+    let tm = now;
+    if (isFinite(p.timestamp) && typeof performance.timeOrigin === 'number') {
+      const ft = p.timestamp - performance.timeOrigin;
+      if (ft <= now + 50 && now - ft < 5000) { tm = Math.min(ft, now); if (Q.tsAge.length < 5000) Q.tsAge.push(now - tm); }
+    }
     const f = { la: c.latitude, lo: c.longitude, t: now, al: c.altitude != null && isFinite(c.altitude) ? c.altitude : null };
+    const sensors = this.lastMotion && now - this.lastMotion < 1000;
+    const imu = sensors && this.sLong.known && this.sideTilt <= 50;
     let gpsSpeed = valid(c.speed) ? c.speed : null;
-    if (gpsSpeed == null) {
+    const hadSpeed = gpsSpeed != null;
+    if (!hadSpeed) Q.noSpeed++;
+    // Fix senza velocità e poco precisi: in galleria il telefono continua a dare posizioni
+    // estrapolate (rotta fissa, precisione che peggiora di mezzo metro al secondo, nessuna
+    // velocità). La velocità ricavata dagli spostamenti di quei punti è inventata (17/12, galleria
+    // prima di piazza Sannazaro: 75-90 km/h mentre si rallentava): con l'accelerometro si va avanti
+    // da soli.
+    const coast = !hadSpeed && c.accuracy > 10;
+    if (coast) Q.coast++;
+    if (gpsSpeed == null && !(coast && imu)) {
       // velocità dagli spostamenti. Da fermi il punto GPS "balla" di qualche metro: uno spostamento
       // dentro l'incertezza vale zero, e tra l'ultimo secondo e gli ultimi 4 si prende il minore
       // (dopo un'interruzione il punto precedente è vecchio: dividere per tutto quel tempo darebbe
@@ -734,9 +902,35 @@ export class Recorder {
       gpsSpeed = near == null ? (far ?? this.lastGpsSpeed ?? 0) : far == null ? near : Math.min(near, far);
     }
     this.fixHist.push(f); if (this.fixHist.length > 6) this.fixHist.shift();
+    // Velocità del GPS da usare? Con l'accelerometro attivo si confronta con la stima di quando il
+    // fix è stato misurato (ritardo compreso, vedi GpsLag), e si scarta solo ciò che è fisicamente
+    // impossibile: un salto rispetto all'ultima velocità buona oltre 1 G più 2 m/s. Dopo un buco
+    // (galleria, oltre 5 s senza velocità buona) i primi fix sono poco precisi e la loro velocità
+    // può essere sbagliata di molto (17/12, uscita della galleria prima di piazza Sannazaro: 117 e
+    // 97 km/h a una rotonda fatta a circa 40): si usano con un'incertezza larga (vSig), così la
+    // piega si affida al giroscopio finché arriva un fix preciso.
+    const lagMs = this.gpsLag.lag * 1000;
+    const then = this.histAt(tm - lagMs);
+    let spdOk = gpsSpeed != null, rough = false;
+    if (gpsSpeed != null && imu) {
+      const G0 = this.goodSpd, since = this.lastGoodSpdAt == null ? 0 : (now - this.lastGoodSpdAt) / 1000;
+      if (since > 5) rough = c.accuracy > 15;     // dopo un buco: il primo fix preciso vale comunque
+      else if (G0 && hadSpeed && Math.abs(gpsSpeed - G0.v) > G * (tm - G0.t) / 1000 + 2) spdOk = false;
+      if (!spdOk) Q.rejected++;
+    }
+    if (hadSpeed) {
+      const cur = this.histAt(tm - lagMs);
+      // ritardo del GPS: Δv del GPS contro Δv dell'accelerometro negli intervalli spostati
+      const P = this.prevSpd;
+      if (P && this.sLong.known && sensors && c.accuracy <= 15 && P.acc <= 15 && tm - P.t > 500 && tm - P.t < 1500) {
+        const dvg = gpsSpeed - P.v;
+        this.gpsLag.add(dvg, L => { const a = this.histAt(tm - L * 1000), b = this.histAt(P.t - L * 1000); return a && b ? a.vi - b.vi : null; });
+      }
+      this.prevSpd = { t: tm, v: gpsSpeed, vi: cur ? cur.vi : this._vi, acc: c.accuracy };
+    }
     // rotta: dal GPS se affidabile, altrimenti tra due fix
-    let course = (valid(c.heading) && gpsSpeed > 2) ? c.heading : null, rawCourse = course;
-    if (course == null && this.lastFix && now - this.lastFix.t < 5000 && dist(this.lastFix.la, this.lastFix.lo, f.la, f.lo) > 3) {
+    let course = (valid(c.heading) && gpsSpeed > 2 && !coast) ? c.heading : null, rawCourse = course;
+    if (course == null && !coast && this.lastFix && now - this.lastFix.t < 5000 && dist(this.lastFix.la, this.lastFix.lo, f.la, f.lo) > 3) {
       // la direzione tra due fix vale a metà strada: si recupera mezzo intervallo di rotazione
       const half = (now - this.lastFix.t) / 2000;
       rawCourse = bearing(this.lastFix.la, this.lastFix.lo, f.la, f.lo);
@@ -750,14 +944,14 @@ export class Recorder {
         let gyroRate = null;
         if (course != null && this.lastCourse != null && gpsSpeed > 5 && this._omegaN) {
           let dc = course - this.lastCourse; dc = ((dc + 540) % 360) - 180;
-          const rate = dc / dt, om = this._omegaAvg / this._omegaN;
+          const rate = dc / dt;
           if (Math.abs(rate) > 6 && Math.abs(rate) < 90) gyroRate = rate;
         }
         this.gyro.fix(gyroRate);
         const dv = (gpsSpeed - this.lastGpsSpeed) / dt;
-        if (Math.abs(dv) > 0.8 && gpsSpeed > 3 && this._alongN) this.sLong.add(dv, this._alongAvg / this._alongN);
+        if (spdOk && hadSpeed && Math.abs(dv) > 0.8 && gpsSpeed > 3 && this._alongN) this.sLong.add(dv, this._alongAvg / this._alongN);
         // allineamento dell'avanti: solo in rettilineo (moto dritta) e con un'accelerazione vera
-        if (this.cal && Math.abs(dv) > 0.8 && gpsSpeed > 5 && this._linN > 5 && this._omegaN && Math.abs(this._omegaAvg / this._omegaN) < 3 * RAD && this.sideTilt < 30) {
+        if (spdOk && hadSpeed && this.cal && Math.abs(dv) > 0.8 && gpsSpeed > 5 && this._linN > 5 && this._omegaN && Math.abs(this._omegaAvg / this._omegaN) < 3 * RAD && this.sideTilt < 30) {
           const up = this.cal.up, la = scale(this._linSum, 1 / this._linN);
           this.alS = add(this.alS, scale(sub(la, scale(up, dot(la, up))), dv));
           this.alW += dv * dv; this.alN++;
@@ -771,41 +965,68 @@ export class Recorder {
             }
           }
         }
-        this.gpsAcc = clamp(dv, -15, 15);
+        this.gpsAcc = spdOk ? clamp(dv, -15, 15) : 0;
       } else this.gpsAcc = 0;
     }
     this._omegaAvg = 0; this._omegaN = 0; this._alongAvg = 0; this._alongN = 0; this._linSum = [0, 0, 0]; this._linN = 0;
     this.checkGyroOrder();
     // fusione velocità: il GPS corregge l'integrazione dell'accelerometro (che parte solo
-    // quando se ne conosce il verso: prima conta il GPS e basta)
-    const sensors = this.lastMotion && now - this.lastMotion < 1000;
-    if (!sensors || this.sideTilt > 50 || !this.sLong.known) this.v = gpsSpeed;
-    else this.v += (c.accuracy < 10 ? 0.6 : 0.4) * (gpsSpeed - this.v);
+    // quando se ne conosce il verso: prima conta il GPS e basta). Il confronto è con la velocità
+    // stimata all'istante della misura: la correzione si somma a quella di adesso.
+    if (!imu) { if (gpsSpeed != null && !(coast && sensors && this.sLong.known)) this.v = gpsSpeed; }
+    else if (gpsSpeed != null && spdOk) {
+      const since = this.lastGoodSpdAt == null ? 0 : (now - this.lastGoodSpdAt) / 1000;
+      if (rough) {
+        // fix poco preciso dopo un buco: si prende, ma resta "da confermare"
+        this.v = Math.max(0, gpsSpeed); this.vSig = Math.max(this.vSig, 3 + c.accuracy / 4);
+      } else {
+        const ref = then ? then.v : this.v;
+        // dopo un buco si riparte dalla velocità del GPS (più quel che l'accelerometro ha visto da
+        // quando il fix è stato misurato); altrimenti la si avvicina
+        if (since > 5) this.v = Math.max(0, gpsSpeed + (then ? this._vi - then.vi : 0));
+        else this.v = Math.max(0, this.v + (c.accuracy < 10 ? 0.6 : 0.4) * (gpsSpeed - ref));
+        this.lastGoodSpdAt = now; this.vSig = c.accuracy < 10 ? 0.5 : 1;
+        if (hadSpeed) this.goodSpd = { t: tm, v: gpsSpeed };
+      }
+    }
+    if (!imu) { this.vSig = 1; if (gpsSpeed != null) { this.lastGoodSpdAt = now; if (hadSpeed) this.goodSpd = { t: tm, v: gpsSpeed }; } }
     if (course != null) this.heading = course;
-    // posizione: il GPS riallinea la stima; l'errore viene assorbito in mezzo secondo (niente zigzag)
+    // posizione: il GPS riallinea la stima; l'errore (rispetto a dove si era quando il fix è stato
+    // misurato) viene assorbito in mezzo secondo (niente zigzag)
     if (!this.pos) this.pos = [f.la, f.lo];
     else {
+      const ref = this.histAt(tm - lagMs);
       const err = dist(this.pos[0], this.pos[1], f.la, f.lo);
-      if (err > 30 || !sensors) { this.pos = [f.la, f.lo]; this.corr = null; }
-      else this.corr = { la: (f.la - this.pos[0]) * 0.8, lo: (f.lo - this.pos[1]) * 0.8, left: 0.5 };
+      if (err > 30 + (ref ? this.v * this.gpsLag.lag : 0) || !sensors) { this.pos = [f.la, f.lo]; this.corr = null; }
+      else this.corr = { la: (f.la - (ref ? ref.la : this.pos[0])) * 0.8, lo: (f.lo - (ref ? ref.lo : this.pos[1])) * 0.8, left: 0.5 };
     }
     if (f.al != null) this.alt = f.al;
     if (course != null) this.lastCourse = course;
-    this.lastGpsSpeed = gpsSpeed;
-    this.lastFix = f;
-    if (gpsSpeed > 15 / 3.6) this.lastFastAt = now;
+    this.lastGpsSpeed = imu && !spdOk ? this.v : gpsSpeed ?? this.v;
+    this.lastFix = f; this.lastFixAcc = c.accuracy;
+    if (this.lastGpsSpeed > 15 / 3.6) this.lastFastAt = now;
     this.onState && this.onState({ accuracy: c.accuracy, gpsOk: true });
   }
 
   motion(e, now = performance.now()) {
     const ag = e.accelerationIncludingGravity, rr = e.rotationRate;
     if (!ag || ag.x == null) return;
+    if (!this._firstMotion) this._firstMotion = now;
     const a = [ag.x, ag.y, ag.z];
     this.accMag = norm(a) / G;
     const cal = this.cal;
     // Senza calibrazione i sensori non entrano nella fusione: lastMotion resta fermo così
     // fix() ed emit() usano il solo GPS (altrimenti la posizione non avanzerebbe).
     if (!cal) return;
+    // qualità: letture, buchi oltre 50 ms (a 60 Hz ne arriva una ogni 16-17 ms), intervallo dichiarato
+    const Q = this.q;
+    Q.imu++;
+    if (Q.interval == null && isFinite(e.interval)) Q.interval = Math.round(e.interval * 100) / 100;
+    if (this.lastMotion) {
+      const gap = now - this.lastMotion;
+      if (gap > 50 && gap < 5000) { Q.imuGap++; Q.imuLostMs += gap; }
+      if (gap < 5000) { Q.imuMaxMs = Math.max(Q.imuMaxMs, gap); Q.activeMs = (Q.activeMs || 0) + gap; }
+    }
     const dt = this.lastMotion ? Math.min(0.1, Math.max(0.001, (now - this.lastMotion) / 1000)) : 0.016;
     this.lastMotion = now;
     // tremolio: scarto dalla media lenta (quasi zero solo con il telefono immobile e il motore spento)
@@ -855,7 +1076,9 @@ export class Recorder {
       // rumore (la piega vera cambia poco in 1/60 s); serve a pesare il giroscopio (vedi gq)
       if (this._wfPrev != null && dt < 0.05) { const d = (wf - this._wfPrev) / RAD; this.acc.rn += d * d; this.acc.rc++; this.acc.md += dt; }
       this._wfPrev = wf;
-      this.roll = wf;
+      // rollio senza la quota di imbardata finita nell'asse "avanti" (vedi refineLean)
+      this.roll = wf - this.leak * wu;
+      this._wfRaw = wf; this._wuRaw = wu;
       this._omegaAvg += this.omega; this._omegaN++;
       this._yawInt += this.omega * dt;
       this.steerCheck(this.gyro.order, wu, wf, wl, dt, now, halted);
@@ -865,7 +1088,21 @@ export class Recorder {
       }
     }
     // velocità tra un fix e l'altro: integra l'accelerazione longitudinale (non con la moto a terra)
-    if (this.sLong.known && this.v > 1 && this.sideTilt < 50) this.v = Math.max(0, this.v + this.sLong.value * this.along * dt);
+    // Velocità tra un fix e l'altro: integra l'accelerazione longitudinale (non con la moto a terra).
+    // Senza una velocità GPS buona da oltre 3 s (galleria, fix scartati) l'integrazione si ferma:
+    // l'errore dell'accelerometro (pendenza, beccheggio) in 20 s porterebbe la velocità a zero o al
+    // doppio (17/12: 3,6 km/h in galleria). La velocità resta quella e se ne tiene l'incertezza.
+    const blindS = this.lastGoodSpdAt == null ? 0 : (now - this.lastGoodSpdAt) / 1000;
+    if (this.sLong.known && this.v > 1 && this.sideTilt < 50 && blindS < 3) this.v = Math.max(0, this.v + this.sLong.value * this.along * dt);
+    // incertezza della velocità (m/s): cresce senza GPS, 0,5-1 dopo un fix buono
+    if (this.sLong.known) this.vSig = Math.min(30, this.vSig + (blindS < 3 ? 0.3 : 1.5) * dt);
+    // velocità integrata dall'accelerometro (senza vincoli, serve solo per differenze) e storia recente
+    if (this.sLong.known) this._vi += this.sLong.value * this.along * dt;
+    if (now - this._histT >= 50 && this.pos) {
+      this._histT = now;
+      this.hist.push({ t: now, v: this.v, vi: this._vi, la: this.pos[0], lo: this.pos[1] });
+      while (this.hist.length > 2 && now - this.hist[0].t > 4500) this.hist.shift();
+    }
     const v = this.v;
     const ys = this.sYaw.value;
     if (this._yawSign !== undefined && this._yawSign !== ys) {
@@ -879,6 +1116,8 @@ export class Recorder {
     const omega = ys * this.omega;  // + = curva a destra
     // piega "cinematica" φk: inclinazione della forza che si sente in curva (gravità + centripeta)
     const leanK = v > 1.5 ? Math.atan(v * omega / G) / RAD : 0;
+    // quanto è incerta φk per l'incertezza della velocità: dφk/dv · σv (°), poi al quadrato
+    { const x = v * omega / G, sk = Math.abs(omega) / G / (1 + x * x) * this.vSig / RAD; this.acc.kv += sk * sk; this.acc.kvn++; }
     this.leanK += (leanK - this.leanK) * lp(dt, 0.05);
     // verso del rollio: in un secondo la variazione di φk confrontata col rollio integrato.
     // φk porta il rumore delle vibrazioni (imbardata × velocità): su intervalli brevi il rumore
@@ -939,11 +1178,14 @@ export class Recorder {
     this.lean = clamp(this.lean, -75, 75);
     // per il ricalcolo a fine giro: medie nell'intervallo tra due campioni (segni "grezzi")
     this.acc.kr += ys * this.leanK; this.acc.or += this.offRaw; this.acc.vb += this.jitter; this.acc.tr += ys * this.steerTilt; this.acc.n++;
-    this.acc.dr += this.roll / RAD * dt;
+    // grezzi: rollio e imbardata attorno agli assi del telefono (la quota d'imbardata si toglie a fine giro)
+    this.acc.dr += (this._wfRaw ?? this.roll) / RAD * dt; this.acc.dy += (this._wuRaw ?? 0) / RAD * dt;
     if (straight) this.acc.st++;
     // G laterale: quella dell'insieme moto + pilota (v·ω/g), un po' filtrata come la si sente:
     // le vibrazioni dello sterzo a velocità alta darebbero picchi finti
-    this.gLat += ((v * omega) / G - this.gLat) * lp(dt, 0.3);
+    // con la velocità incerta (dopo una galleria) v·ω/g non vale: si usa la tangente della piega
+    const gT = this.vSig > 3 ? Math.tan(clamp(this.lean, -60, 60) * RAD) : (v * omega) / G;
+    this.gLat += (gT - this.gLat) * lp(dt, 0.3);
     // finché il verso dell'accelerometro non è noto, l'accelerazione viene dal GPS (giusta di segno, più lenta)
     this.gLong = this.sLong.known ? (this.sLong.value * this.along) / G : this.gLong + (this.gpsAcc / G - this.gLong) * lp(dt, 0.5);
     // posizione tra un fix e l'altro: avanza lungo la rotta, che ruota con l'imbardata
@@ -1039,12 +1281,12 @@ export class Recorder {
       if (this.kf.roll !== roll) this.kf.reset(roll, this.lean);
       const gq = a.rc >= 3 ? a.rn / a.rc / 2 * (a.md / a.rc) : undefined;
       const dt = this._kfT != null ? Math.min(1, (now - this._kfT) / 1000) : 0;
-      this.lean = clamp(this.kf.step(dt, roll * a.ku, gq, a.kA / a.kn), -75, 75);
+      this.lean = clamp(this.kf.step(dt, roll * a.ku, gq, a.kA / a.kn, a.kvn ? a.kv / a.kvn : 0), -75, 75);
       this._kfT = now;
     } else if (!this.sensorsActive) this._kfT = null;
     a.kA = 0; a.kn = 0; a.ku = 0;
     const s = {
-      t: Date.now() - this.t0, la: this.pos[0], lo: this.pos[1],
+      t: this.p0 != null ? Math.round(now - this.p0) : Date.now() - this.t0, la: this.pos[0], lo: this.pos[1],
       s: this.v * 3.6, l: this.shownLean(), gx: this.gLat, gy: this.gLong, al: this.alt,
       // versi usati (0 = nessuno): a fine giro si raddrizza ciò che serve
       ys: this.sensorsActive ? this.sYaw.value : 0, ls: this.sensorsActive && this.sLong.known ? this.sLong.value : 0,
@@ -1052,13 +1294,22 @@ export class Recorder {
     if (this.sensorsActive && a.n) {
       // dati grezzi per il ricalcolo a fine giro: φk col verso del giroscopio, angolo della
       // forza, rollio integrato dall'ultimo campione salvato, esse, rettilineo
-      Object.assign(s, { kr: a.kr / a.n, or: a.or / a.n, vb: a.vb / a.n, dr: a.dr, sw: a.sw, st: a.st > a.n / 2 ? 1 : 0, tr: Math.round(a.tr / a.n * 100) / 100 });
+      Object.assign(s, { kr: a.kr / a.n, or: a.or / a.n, vb: a.vb / a.n, dr: a.dr, dy: a.dy, sw: a.sw, st: a.st > a.n / 2 ? 1 : 0, tr: Math.round(a.tr / a.n * 100) / 100 });
+      // velocità d'imbardata (°/s, + = a destra): con la velocità dà il raggio di curva (v/ω)
+      s.w = Math.round(this.sYaw.value * this.omega / RAD * 10) / 10;
+      if (a.kvn && a.kv / a.kvn > 0.5) s.kv = Math.round(a.kv / a.kvn * 10) / 10;
       // gq: quanto cresce al secondo l'incertezza del rollio integrato (°²/s) = varianza del
       // rumore del giroscopio × intervallo tra le letture
       if (a.rc >= 3) s.gq = a.rn / a.rc / 2 * (a.md / a.rc);
     }
-    a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.sw = 0; a.st = 0; a.tr = 0; a.rn = 0; a.rc = 0; a.md = 0;
-    if (fresh) { this.samples.push(s); this.buffer.push(s); a.dr = 0; }
+    a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.kv = 0; a.kvn = 0; a.sw = 0; a.st = 0; a.tr = 0; a.rn = 0; a.rc = 0; a.md = 0;
+    // precisione del GPS (m) nel campione che segue un fix nuovo
+    if (fresh && this.lastFix !== this._qFix) { this._qFix = this.lastFix; if (isFinite(this.lastFixAcc)) s.q = Math.round(this.lastFixAcc * 10) / 10; }
+    // senza GPS (galleria) ma coi sensori attivi si continua a registrare per 2 minuti, segnato:
+    // piega e G restano misurate, la posizione è stimata da velocità e rotta
+    const blind = !fresh && this.sensorsActive && this.lastFix && now - this.lastFix.t < 120000;
+    if (blind) { s.ng = 1; this.q.ng++; }
+    if (fresh || blind) { this.samples.push(s); this.buffer.push(s); a.dr = 0; a.dy = 0; }
     if (this.diag) this.diag.sample(s, now);
     const t1 = performance.now();
     this.onSample && this.onSample(s, this);

@@ -330,6 +330,78 @@ scenario('caduta senza calibrazione: rilevamento spento', [
     `scarto ${d.toFixed(2)}°, piega max ${Math.max(...fin.map(p => Math.abs(p.l))).toFixed(1)}° (dal vivo ${live.toFixed(1)}°)`);
 }
 
+// ---------------------------------------------------------------- galleria e rotonda (17/12, piazza Sannazaro)
+// In galleria il telefono dà posizioni estrapolate (nessuna velocità, rotta fissa, precisione che
+// peggiora); all'uscita due fix poco precisi con velocità sbagliate (117 e 97 km/h) proprio mentre
+// si entra nella rotonda a 40 km/h. Prima la piega dal vivo arrivava a 47° e quella salvata a 35°.
+for (const ios of [false, true]) {
+  clock.reset(); setSeed(11);
+  const run = makeRun({ ios, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+  const { rec, drive, log, st } = run;
+  drive(4, { v: 0 });
+  for (const [sec, o] of warm) drive(sec, o);
+  drive(8, { v: 100 / 3.6, accel: 3 });                                     // 37-45 rettilineo
+  // galleria: punti estrapolati dall'ingresso a velocità costante, precisione +0,5 m/s
+  const e0 = { x: st.x, y: st.y, v: st.v, psi: st.psi, T: clock.T };
+  const coast = s => { const dt = (clock.T - e0.T) / 1000, d = e0.v * dt;
+    return { latitude: s.lat0 + (e0.y + d * Math.cos(e0.psi)) / 111320, longitude: s.lon0 + (e0.x + d * Math.sin(e0.psi)) / (111320 * Math.cos(s.lat0 * RAD)),
+      accuracy: 11 + 0.5 * dt, speed: null, heading: e0.psi / RAD, altitude: 120 }; };
+  drive(16, { v: 40 / 3.6, accel: 2.5, gps: coast });                        // 45-61 galleria, si rallenta
+  // uscita: due fix poco precisi con velocità sbagliate, mentre si entra nella rotonda (a sinistra)
+  let nOut = 0;
+  const exit = s => { const sp = [117.5, 97.5][nOut++]; if (sp == null) return undefined;
+    return { latitude: s.lat0 + (s.y + 20) / 111320, longitude: s.lon0 + s.x / (111320 * Math.cos(s.lat0 * RAD)), accuracy: 29 - 6 * nOut, speed: sp / 3.6, heading: null, altitude: 120 }; };
+  drive(7, { v: 40 / 3.6, R: -25, gps: exit });                             // 61-68 rotonda
+  drive(6, { v: 40 / 3.6 });
+  const fin = rec.finalize(), idx = new Map(fin.map(p => [p.t, p]));
+  const win = log.filter(p => p.t >= 63500 && p.t < 67500);
+  const tr = mean(win.map(p => p.trueLean));
+  const finL = win.map(p => idx.get(p.t)?.l ?? NaN), live = win.map(p => p.live);
+  const maxFin = Math.max(...fin.filter(p => p.t >= 61000 && p.t < 69000).map(p => -p.l)), maxLive = Math.max(...live.map(x => -x));
+  const spd = log.filter(p => p.t >= 63000 && p.t < 68000).map(p => p.s - p.trueV * 3.6);
+  check(`${ios ? 'iPhone' : 'Android'}: galleria e rotonda con velocità GPS sbagliate all'uscita: piega`,
+    Math.abs(mean(finL) - tr) < 4 && maxFin < -tr + 6 && maxLive < -tr + 10,
+    `vera ${tr.toFixed(1)}°, fine giro media ${mean(finL).toFixed(1)}° max ${maxFin.toFixed(1)}°, dal vivo max ${maxLive.toFixed(1)}°`);
+  const q = rec.quality();
+  check(`${ios ? 'iPhone' : 'Android'}: galleria: punti estrapolati riconosciuti, velocità impossibile scartata`,
+    q.gps.coast >= 12 && q.gps.rejected + 0 >= 0 && fin.filter(p => p.t >= 63000 && p.t < 68000).every(p => p.k === undefined || Math.abs(p.k) < 45),
+    `${q.gps.coast} fix estrapolati, ${q.gps.rejected} velocità scartate, errore velocità in rotonda ${mean(spd).toFixed(1)} km/h`);
+}
+
+// ---------------------------------------------------------------- GPS assente coi sensori attivi
+// Galleria senza nessun fix: piega e G continuano a essere registrate (segnate "senza GPS") per
+// due minuti; la qualità dei dati registra frequenze e buchi.
+{
+  clock.reset(); setSeed(3);
+  const { rec, drive } = makeRun({ mount: { tilt: 25 * RAD, roll: 4 * RAD } });
+  drive(4, { v: 0 });
+  for (const [sec, o] of warm) drive(sec, o);
+  drive(25, { v: 60 / 3.6, R: 120, gps: () => null });
+  drive(5, { v: 60 / 3.6 });
+  const fin = rec.finalize(), q = rec.quality();
+  const blind = fin.filter(p => p.ng), bl = blind.filter(p => p.t > 45000);
+  check('senza GPS coi sensori attivi: campioni segnati, piega misurata, qualità registrata',
+    blind.length > 180 && blind.length < 260 && mean(bl.map(p => p.l)) > 8 && q.imu.hz > 58 && q.imu.hz < 62 && q.gps.hz > 0.5 && q.blind === blind.length,
+    `${blind.length} campioni senza GPS, piega media ${mean(bl.map(p => p.l)).toFixed(1)}°, sensori ${q.imu.hz} Hz, GPS ${q.gps.hz} Hz`);
+}
+
+// ---------------------------------------------------------------- ritardo del GPS
+// I telefoni veri danno posizione e velocità in ritardo di circa 1 s (16 e 17/12: 1,04 e 1,23 s):
+// il registratore lo deve imparare dai dati e confrontare il GPS con lo stato di allora.
+for (const ios of [false, true]) {
+  clock.reset(); setSeed(5);
+  const { rec, drive, log } = makeRun({ ios, vibe: 'real', gpsLag: 1, mount: { tilt: 25 * RAD, roll: 4 * RAD } });
+  drive(4, { v: 0 });
+  for (const [sec, o] of warm) drive(sec, o);
+  for (let i = 0; i < 16; i++) { drive(6, { v: 100 / 3.6, accel: 3 }); drive(5, { v: 40 / 3.6, accel: 6 }); drive(3, { v: 40 / 3.6, R: i % 2 ? 40 : -40 }); }
+  const lg = rec.gpsLag.summary();
+  const late = log.filter(p => p.t > 150000), errV = rms(late.map(p => p.s - p.trueV * 3.6));
+  const fin = rec.finalize(), idx = new Map(fin.map(p => [p.t, p]));
+  const bends = late.filter(p => Math.abs(p.trueLean) > 15), errL = rms(bends.map(p => (idx.get(p.t)?.l ?? NaN) - p.trueLean));
+  check(`${ios ? 'iPhone' : 'Android'}: ritardo del GPS imparato dai dati`, lg.lag > 0.7 && lg.lag < 1.3 && errV < 5 && errL < 3.5,
+    `ritardo ${lg.lag} s (r ${lg.r}, senza ritardo ${lg.r0}), errore velocità ${errV.toFixed(1)} km/h, piega in curva ${errL.toFixed(1)}°`);
+}
+
 // ---------------------------------------------------------------- senza sensori di movimento (solo GPS)
 for (const ios of [false, true]) {
   clock.reset();

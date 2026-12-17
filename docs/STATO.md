@@ -1,6 +1,6 @@
 # Stato del progetto
 
-Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 16/12/2026.
+Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 17/12/2026.
 
 ## Fatto e pubblicato
 
@@ -22,6 +22,13 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Analisi AI (OpenRouter, modelli gratuiti): cumulativa in homepage ("Il tuo coach", da 3 giri) e del singolo
   giro nel dettaglio del giro. Si chiedono con un pulsante e restano salvate. Separano sicurezza su strada
   e tecnica di guida, puntano sui difetti e su come correggerli; le curve da citare le sceglie il codice.
+
+- **Fase 1 dell'audit (17/12/2026)**: qualità dei dati salvata nel giro e mostrata (menu ⋯ → Qualità dei dati);
+  istante del fix e ritardo della velocità GPS stimato dai dati (~1,1 s sui giri veri) e compensato; fix
+  estrapolati in galleria riconosciuti, velocità tenuta e pesata dalla sua incertezza, ripresa dal primo fix
+  preciso; campioni senza GPS registrati per 2 minuti; quota d'imbardata nel rollio stimata a fine giro;
+  esportazione CSV di tutti i canali; G laterale indicata come calcolata; diagnostica attiva di serie (v2, con
+  istante del fix e intervallo dei sensori); resoconto di `replay.mjs` con qualità e prove da fermi.
 
 ## Rimandato (deciso dal proprietario)
 
@@ -50,6 +57,12 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   l'analisi non parte e si riprova più tardi. Per renderla affidabile servono credito OpenRouter o un modello a pagamento.
 - Analisi AI: la "seconda frenata dopo la corda" può essere anche la frenata per la curva dopo o per la
   strada che si chiude (l'app non lo distingue); i modelli gratuiti a volte sono prolissi o sbagliano qualche parola.
+
+- Rotonda di piazza Sannazaro (17/12, `c8902c42-…`): letta 47° dal vivo e 35,2° nel giro salvato, ma era
+  probabilmente tra 20 e 31° (velocità GPS sbagliata all'uscita della galleria). Il giro sul server è ancora quello vecchio:
+  si può ricalcolare dalla diagnostica (copia in `ride_tracks_backup`).
+- Campioni senza GPS (`ng`): sulla mappa non sono ancora tratteggiati.
+- Interfaccia della fase 1 (CSV, qualità dei dati, etichette) provata solo con i test di modulo: manca l'e2e.
 
 ## Idee non ancora decise
 
