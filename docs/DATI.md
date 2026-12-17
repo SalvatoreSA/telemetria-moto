@@ -12,7 +12,7 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `group_invites` | inviti per nome utente | invitato e chi invita |
 | `group_sessions` | uscite di gruppo (`ended_at` null = in corso) | membri |
 | `rides` | riepilogo del giro (distanza, massimi, bbox, `visibility` private/public, `share_token`, `link_shared`, gruppo/uscita) | `can_view_ride`: proprietario, pubblico, gruppo, condivisi |
-| `ride_tracks` | traccia codificata (`js/track.js`, formato `v:1`, differenze intere; da dic. 2026 anche `w` imbardata, `q` precisione GPS, `ng` senza GPS e `quality`, la qualità dei dati: campi in più nel JSON, nessuna migrazione) | come il giro |
+| `ride_tracks` | traccia codificata (`js/track.js`, formato `v:1`, differenze intere; da dic. 2026 anche `w` imbardata, `q` precisione GPS, `ng` senza GPS e `quality`, la qualità dei dati (con `yaw_lean`, uso della piega dalla rotazione in curva): campi in più nel JSON, nessuna migrazione) | come il giro |
 | `ride_shares` | condivisione con persone | proprietario e destinatario |
 | `live_positions` | ultima posizione (una riga per utente), `follow_token`, `notify_ids` | compagni dell'uscita / persone scelte |
 | `alerts` | allarmi caduta, `notify_ids`, `status` sent/resolved | autore, destinatari, gruppo dell'uscita |

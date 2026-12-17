@@ -38,6 +38,10 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   con la stessa regola (`heldMax` in `js/track.js`); eccesso medio sul vero da +1,5° a +0,8° nel simulatore.
   Primo passo del piano: poi piega dall'imbardata scomposta, telefono in alto nelle esse, rifinitura di
   velocità e posizione a fine giro, filtro unico.
+- **Piega dalla rotazione in curva (17/12/2026)**: seconda misura assoluta della piega, senza velocità GPS
+  (`yawMeasure` in `js/recorder.js`, `docs/SENSORI.md`). Errore nel simulatore −40% nelle esse, −25% in rotonde
+  e tornanti, dal vivo e a fine giro; curve veloci invariate. Sui giri veri nessuna differenza misurabile contro
+  OpenStreetMap. Non sistema ancora il cruscotto nella rotonda dopo la galleria (rollio sporcato dall'imbardata).
 
 ## Rimandato (deciso dal proprietario)
 

@@ -1,5 +1,5 @@
 // Prove della fusione dei sensori sul simulatore fisico (node test/sim-recorder.mjs): vedi sim-lib.mjs.
-import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, lastRefine } from '../js/recorder.js';
+import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, finishSamples, lastRefine, YAWLEAN } from '../js/recorder.js';
 import { stats, curves } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
 import { replay, report } from './replay.mjs';
@@ -456,6 +456,32 @@ for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
     const ok = name.startsWith('curve lunghe') ? m < 2.2 && mo - m >= 0.5 : m > -1 && m < 1;
     check(`piega massima di curva, ${name}: più vicina a quella vera`, d.length >= 30 && ok, `${d.length} curve, scarto medio ${sg(m)} (prima ${sg(mo)})`);
   }
+}
+
+// ---------------------------------------------------------------- piega dalla rotazione in curva
+// Seconda misura assoluta (yawMeasure in recorder.js): tan φ = ω_lat / ω_su. Con le vibrazioni
+// vere deve ridurre l'errore nelle esse e nelle curve lente; e il verso si verifica sul giro: con
+// la rotazione laterale capovolta (un telefono con un'altra convenzione) non si usa.
+{
+  const steps = [[6, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: 60 }], [3, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: -60 }],
+    ...Array.from({ length: 8 }, (_, i) => [2.5, { v: 55 / 3.6, R: i % 2 ? -45 : 45 }]), [3, { v: 50 / 3.6 }], [6, { v: 35 / 3.6, R: 20 }], [3, { v: 50 / 3.6 }], [6, { v: 35 / 3.6, R: -20 }], [3, { v: 50 / 3.6 }]];
+  const err = { con: [], senza: [] };
+  let rawRun = null;
+  for (const mode of ['con', 'senza']) for (let seed = 1; seed <= 4; seed++) for (const ios of [false, true]) {
+    const keep = YAWLEAN.minRate; if (mode === 'senza') YAWLEAN.minRate = 1e9;
+    setSeed(seed * 5 + (ios ? 1 : 0)); clock.reset();
+    const run = makeRun({ ios, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+    run.drive(4, { v: 0 }); for (const s of steps) run.drive(...s);
+    if (mode === 'con' && !rawRun) rawRun = { S: structuredClone(run.rec.samples), f: run.rec.finishState() };
+    const fin = run.rec.finalize(), tr = new Map(run.log.map(p => [p.t, p.trueLean]));
+    YAWLEAN.minRate = keep;
+    for (const p of fin) if (p.t > 33000 && tr.has(p.t)) err[mode].push(p.l - tr.get(p.t));
+  }
+  const rc = Math.sqrt(mean(err.con.map(x => x * x))), rs = Math.sqrt(mean(err.senza.map(x => x * x)));
+  check('piega dalla rotazione in curva: esse e rotonde con vibrazioni vere, errore più basso', rc < 0.9 * rs, `errore rms ${rc.toFixed(2)}° (senza ${rs.toFixed(2)}°)`);
+  const used = (S, flip) => { const c = structuredClone(S); if (flip) for (const p of c) if (p.dl !== undefined) p.dl = -p.dl; finishSamples(c, rawRun.f); return lastRefine().yaw; };
+  const ok = used(rawRun.S, false), bad = used(rawRun.S, true);
+  check('piega dalla rotazione in curva: verso verificato sul giro, non usata se capovolta', ok?.used && !bad?.used, `giusta ${ok?.agree}/${ok?.votes}, capovolta ${bad?.agree}/${bad?.votes}`);
 }
 
 // ---------------------------------------------------------------- senza sensori di movimento (solo GPS)

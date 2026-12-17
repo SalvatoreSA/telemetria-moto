@@ -72,7 +72,7 @@ export function replay(data, { fresh = false, keepRaw = false } = {}) {
     const quality = rec.quality();
     const raw = keepRaw ? { samples: structuredClone(rec.samples), state: rec.finishState() } : null;
     const samples = rec.finalize();
-    quality.leak = rec.quality().leak;
+    quality.leak = rec.quality().leak; quality.yaw_lean = rec.quality().yaw_lean;
     return { meta, rows, rec, trace, samples, crashes, events, learnedAt, quality, raw };
   } finally {
     if (prevNow) Object.defineProperty(performance, 'now', prevNow); else delete performance.now;
@@ -190,6 +190,8 @@ export function report(res) {
     say(`  ritardo della velocità GPS: ${lg.lag} s (${lg.from || 'non stimato'}${lg.r != null ? `, correlazione ${lg.r} contro ${lg.r0} senza ritardo, ${lg.n} coppie` : ''})`);
     if (q.leak) { const L = q.leak, f0 = L.first;
       say(`  quota d'imbardata nel rollio usata a fine giro: ${L.used}${f0 ? ` · residuo senza correzione ${f0.s} ± ${f0.se} su ${f0.n} finestre di 3 s${!f0.ok ? ' (non netto)' : L.failed ? ' (punto fisso non trovato, non applicata)' : ` → ${L.fit.s} ± ${L.fit.se} dopo ${L.steps} passi`}` : ''}`); }
+    if (q.yaw_lean) { const Y = q.yaw_lean;
+      say(`  piega dalla rotazione in curva: ${Y.used ? 'usata' : 'non usata'} (verso d'accordo con l'accelerometro in ${Y.agree} finestre su ${Y.votes}), ${Y.n ?? 0} campioni a fine giro, ${Y.live} dal vivo`); }
     if (q.blind) say(`  campioni senza GPS (posizione stimata): ${q.blind}`);
   }
   // prove da fermi (protocollo di validazione): tratti di almeno 20 s sotto 1 km/h

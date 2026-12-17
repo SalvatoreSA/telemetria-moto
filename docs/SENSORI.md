@@ -10,7 +10,8 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
   Misura assoluta: **`A = leanK − (offRaw − mountOff)`** (offRaw = angolo della forza visto dal
   telefono, mountOff = errore di montaggio stimato sui rettilinei, mediana).
 - Il giroscopio dà il rollio istante per istante (`roll·dr`, col verso imparato).
-- **`LeanKF`** (Kalman a 2 stati: piega `x` e deriva `b` del giroscopio) unisce i due:
+- **`LeanKF`** (Kalman a 2 stati: piega `x` e deriva `b` del giroscopio) unisce i due, più la piega dalla
+  rotazione in curva (`yawMeasure`, sezione sotto) quando c'è:
   - rumore di processo `q = gq·dt + (0,03·u)²`, con `gq` misurato dalle differenze fra letture vicine del giroscopio;
   - rumore della misura `R` dall'incoerenza fra A e giroscopio a 1 e 3 campioni (`c1`, `c3`), con
     correzione per la correlazione (`rho = 1 − c1/c3`, `R = c3·(1+rho)/(1−rho)`), media su `tauR = 5 s`;
@@ -63,6 +64,43 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
   stima di velocità è salita a 80-85 km/h: φk = atan(v·ω/g) raddoppiata. Con l'imbardata misurata
   (21-28°/s) e 36-45 km/h la curva richiede 20-31° (moto + pilota). In più il rollio integrato era sporcato
   dall'imbardata (sotto). Col codice nuovo il ripasso dà 31° a fine giro.
+
+## Piega dalla rotazione in curva (`yawMeasure`, dic. 2026)
+
+Seconda misura assoluta della piega, nel filtro insieme ad A. In curva la moto gira attorno alla verticale;
+negli assi della moto quella rotazione si divide tra l'asse "su" (`Ω·cos φ`) e quello laterale (`Ω·sin φ`):
+**`φ = atan(ω_lat / ω_su) + mountOff`**. Non usa la velocità GPS né l'accelerometro: non sbaglia quando la
+velocità è sbagliata (uscita da una galleria) e non sente lo spostamento del pilota.
+
+- Campioni: `dl` (rotazione laterale nell'intervallo, °, accanto a `dr` e `dy`) e `gl` (rumore dell'asse
+  laterale, come `gq`). Si tolgono a fine giro.
+- **Rumore**: il giroscopio diviso per l'imbardata. Giri del 16 e 17/12, finestre di 1 s contro la piega
+  rifinita: media entro ±2°, dispersione 5-6° sopra 20 °/s d'imbardata, 4-9° tra 12 e 20, 9-18° sotto 8 (verso
+  giusto su iPhone senza impararlo: 45/52, 151/154, 120/120 finestre). Simulatore con `vibe: 'real'`, 1 s:
+  ±3° in rotonda (35 km/h, R 20 m), ±5° a 50 km/h R 40, ±9° a 60 R 80, ±14° a 90 R 150, inutile a 110 R 400.
+- Nel filtro: si linearizza attorno alla piega stimata (innovazione `(dl·cos φ̂ − dy·sin φ̂)/D`, senza il
+  rapporto tra due numeri rumorosi, che dava +5° di distorsione), varianza `kr·gl·T/D²` (`YAWLEAN.kr = 1,5`;
+  sui giri veri la dispersione osservata è quella prevista con kr ≈ 1), misure oltre 3σ saltate. `D` è la
+  rotazione attorno alla verticale mediata su un secondo (dal vivo l'ultimo, a fine giro ±0,5 s), sopra 6 °/s
+  e 15 km/h.
+- **Tre trappole viste nel simulatore**, tutte evitate:
+  1. nelle esse la finestra di `D` mescolava destra e sinistra: dal vivo l'errore era raddoppiato (8 → 16°).
+     Si usa solo se tutta la finestra gira dallo stesso verso e l'intervallo attuale non è molto più lento.
+  2. un errore fisso del giroscopio sull'asse laterale (1 °/s a 12 °/s d'imbardata ≈ 5° di piega; succedeva
+     dopo il cambio dell'ordine degli assi a metà giro). Si stima sui tratti dritti (imbardata media sotto
+     2 °/s, piega sotto 5°: lì il beccheggio è in media zero) e si toglie **in proporzione a quanto è netto**
+     (`shrink`: `b·(1 − se²/b²)`), altrimenti toglierlo aggiungeva solo rumore.
+  3. un telefono con un'altra convenzione degli assi: il verso si verifica sui dati (`yawSet` a fine giro:
+     stesso lato di A in almeno 3 finestre nette su 4, almeno 10; `yawLive`: `SignLearner`). Se no, non si usa.
+- **Effetto** (simulatore, 16 giri per tipo, errore RMS a fine giro / dal vivo): esse 4,0 → 2,4° / 8,4 → 6,8°;
+  rotonde 3,5 → 2,7° / 7,0 → 5,1°; tornanti 4,4 → 3,3° / 10,0 → 6,4°; curve a 60 km/h R 80 invariate (1,9°).
+  Picco di curva: RMS 2,57 → 2,36°. Sui giri veri contro OpenStreetMap (27 curve) nessuna differenza misurabile
+  (±0,05°: domina l'errore della corsia, ±3°).
+- Non risolve la rotonda di piazza Sannazaro **dal vivo** (cruscotto 42° contro ~30°): lì la velocità era già
+  tornata giusta e la misura dice 29-33°, ma il rollio integrato è sporcato dall'imbardata (`leak`, sotto), che
+  si toglie solo a fine giro. Resta per il filtro unico.
+- Qualità del giro: `quality.yaw_lean` (`votes`, `agree`, `used`, `n` campioni a fine giro, `live` dal vivo).
+  Confronto senza: `NOYAW=1 node test/valida-osm.mjs …`; prove «piega dalla rotazione in curva» in `test/sim-recorder.mjs`.
 
 ## Rollio sporcato dall'imbardata (`leak`, dic. 2026)
 
@@ -149,7 +187,7 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 ## Come verificare una modifica
 
-1. `npm test` → `test/sim-recorder.mjs` (196 controlli: Android/iPhone, supporti storti, sterzo,
+1. `npm test` → `test/sim-recorder.mjs` (200 controlli: Android/iPhone, supporti storti, sterzo,
    cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente,
    imbardata nel rollio) + `test/track-tests.mjs` (30).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi

@@ -12,10 +12,12 @@
 // 2015-01-1422). Il raggio è quello della mezzeria: la corsia vera può cambiarlo di qualche metro,
 // quindi conta la media su molte curve, non la singola curva.
 // Variante "senza": la stessa fine giro senza togliere la quota d'imbardata (vedi refineLean).
+// NOYAW=1: senza la piega dalla rotazione in curva (YAWLEAN in recorder.js), per confrontare.
 import fs from 'node:fs';
 import os from 'node:os';
 import { readDiag, replay } from './replay.mjs';
-import { finishSamples } from '../js/recorder.js';
+import { finishSamples, YAWLEAN } from '../js/recorder.js';
+if (process.env.NOYAW) YAWLEAN.minRate = 1e9;
 
 const G = 9.81, RAD = Math.PI / 180, TS = 0.005;
 const args = process.argv.slice(2), ci = args.indexOf('--cache');

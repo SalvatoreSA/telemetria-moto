@@ -67,3 +67,6 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 - Il massimo di piega (del giro, di ogni curva, del confronto) è la **piega tenuta almeno 0,5 s** (`heldMax` in
   `js/track.js`): col rumore vero resta in media ~+0,8° sul vero (+2,5° nelle curve veloci e dolci), che è
   l'errore della piega stessa. Non usare il massimo istantaneo di `l`.
+- La piega ha due misure assolute nel filtro: A (velocità GPS × imbardata, accelerometro) e la rotazione in
+  curva (`yawMeasure`, solo giroscopio). La seconda è molto sensibile a un errore fisso del giroscopio
+  laterale e a finestre che mescolano destra e sinistra: vedi `docs/SENSORI.md` prima di toccarla.
