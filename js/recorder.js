@@ -670,9 +670,13 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = f
   const ym = yawSet(samples, segs, mo);
   const run = lk => { for (const [a, b] of segs) smoothSegment(samples, a, b, roll, lk, ym); };
   run(leak);
+  // telefono in alto: si toglie da A la spinta dell'accelerazione del rollio, con l'altezza stimata
+  // sul giro (vedi fitHeight), poi si rifà la piega
+  const hf = roll && HEIGHT.on ? fitHeight(samples, roll) : null;
+  if (hf?.ok) { for (const p of samples) if (raw(p) && p.ra !== undefined) p.A -= hf.c * roll * p.ra; run(leak); }
   LAST_REFINE = { leak, fit: null };
   if (solve && roll && samples.some(p => p.dy !== undefined)) LAST_REFINE = solveLeak(samples, segs, roll, leak, run);
-  LAST_REFINE.yaw = ym.info;
+  LAST_REFINE.yaw = ym.info; LAST_REFINE.height = hf;
   for (const p of samples) {
     // piega "richiesta" con la velocità troppo incerta (σ oltre 5°): non si salva
     if (p.k !== undefined) p.k = p.kv > 25 ? undefined : Math.round(p.k * 10) / 10;
@@ -680,10 +684,33 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = f
     // telefono sullo sterzo: si toglie l'inclinazione dovuta allo sterzo girato; e, come sul
     // cruscotto, niente piega da fermi e a passo d'uomo
     if (p.A !== undefined) p.l = clamp(p.l - (steer && p.tr ? yaw * p.tr : 0), -75, 75) * leanGate(p.s);
-    delete p.kr; delete p.tr; delete p.gq; delete p.or; delete p.vb; delete p.dr; delete p.dy; delete p.dl; delete p.gl; delete p.kv; delete p.sw; delete p.st; delete p.A;
+    delete p.kr; delete p.tr; delete p.gq; delete p.or; delete p.vb; delete p.dr; delete p.dy; delete p.dl; delete p.gl; delete p.ra; delete p.kv; delete p.sw; delete p.st; delete p.A;
   }
   return samples;
 }
+// Telefono in alto. La moto rolla attorno a un asse basso: il telefono, sul manubrio, sta sopra e
+// in un cambio di piega veloce (esse, cambi di corsia) sente una spinta laterale pari all'altezza per
+// l'accelerazione del rollio. L'accelerometro la scambia per piega: A sbaglia di h·φ̈/g. L'altezza
+// efficace si stima sul giro: errore di A rispetto alla piega rifinita contro l'accelerazione del
+// rollio dal giroscopio (filtrata come la forza laterale, 0,15 s). Sui giri veri del 16 e 17/12: 0,4 m
+// (due giri, stesso supporto) e 0,9 m (un altro); nel simulatore (1 m) 1,0 senza vibrazioni, 0,75 con
+// quelle vere (il rumore del giroscopio abbassa la stima: la correzione resta per difetto). Si applica
+// solo se netta (oltre 4 errori standard), col verso fisico e tra 0,1 e 2 m.
+export const HEIGHT = { on: true };   // per i confronti nei test
+function fitHeight(S, roll) {
+  let xx = 0, xy = 0, yy = 0, n = 0;
+  for (const p of S) {
+    if (p.ra === undefined || p.A === undefined || p.s < 15) continue;
+    const e = p.A - p.l, x = roll * p.ra;
+    if (!(Math.abs(e) < 40) || !isFinite(x)) continue;
+    xx += x * x; xy += x * e; yy += e * e; n++;
+  }
+  if (n < 300 || !xx) return { n, ok: false };
+  const c = xy / xx, se = Math.sqrt(Math.max(0, yy - c * xy) / (n - 1) / xx), h = -c * RAD * G;
+  const r = v => Math.round(v * 100) / 100;
+  return { c, h: r(h), se: r(se * RAD * G), n, ok: c < 0 && Math.abs(c) > 4 * se && h > 0.1 && h < 2 };
+}
+
 // Punto fisso della quota: parte dal residuo misurato con la quota data; se è netto, secanti fino a
 // residuo trascurabile (meno di mezzo errore standard). Se il residuo non scende al crescere della
 // quota, o il punto fisso esce da ±0,2 (asse inclinato più di ~11°: non è un supporto), si torna alla
@@ -832,9 +859,11 @@ export class Recorder {
     this.fwd = this.cal ? this.cal.fwdAdj || this.cal.fwd : null;
     this.lat = this.cal ? unit(cross(this.cal.up, this.fwd)) : null;
     this.alS = [0, 0, 0]; this.alW = 0; this.alN = this.cal?.fwdAdj ? 8 : 0; this._linSum = [0, 0, 0]; this._linN = 0;
-    this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, dy: 0, dl: 0, kv: 0, kvn: 0, sw: 0, st: 0, tr: 0, rn: 0, rc: 0, md: 0, ln: 0, lc: 0, kA: 0, kn: 0, ku: 0, ky: 0, kl: 0 };
+    this.acc = { kr: 0, or: 0, vb: 0, n: 0, dr: 0, dy: 0, dl: 0, kv: 0, kvn: 0, sw: 0, st: 0, tr: 0, rn: 0, rc: 0, md: 0, ln: 0, lc: 0, ra: 0, ran: 0, kA: 0, kn: 0, ku: 0, ky: 0, kl: 0 };
     // piega dalla rotazione in curva dal vivo: verso verificato (vedi yawSet), ultimi intervalli
     this.sYawLean = new SignLearner(0); this._yWin = []; this.yawUsed = 0; this._yVote = 0; this._blat = 0; this._blat2 = 0; this._blatN = 0; this._blatS = 0; this._omS = 0;
+    // telefono in alto, dal vivo (vedi fitHeight): altezza del giro prima col supporto, poi quella del giro
+    this.hgt = { h0: this.cal?.height || 0, xx: 0, xy: 0, yy: 0, n: 0, h: 0, used: 0 };
     this.kf = new LeanKF(0, 0); this._kfT = null;
     // telefono sullo sterzo: già noto per questo supporto, o da scoprire da fermi (vedi steerCheck)
     // (finché l'ordine degli assi non è deciso si tiene il conto per entrambi)
@@ -902,6 +931,8 @@ export class Recorder {
       blind: Q.ng, leak: rf ? { used: rf.leak, fit: rf.fit, first: rf.first ?? null, steps: rf.steps ?? 0, failed: !!rf.failed } : null,
       // piega dalla rotazione in curva: verso verificato sul giro (finestre d'accordo / totali), campioni usati
       yaw_lean: rf?.yaw ? { ...rf.yaw, live: this.yawUsed } : null,
+      // telefono in alto: altezza efficace stimata (m) e se è stata tolta
+      height: rf?.height ? { h: rf.height.h ?? null, se: rf.height.se ?? null, n: rf.height.n, used: !!rf.height.ok } : null,
     };
   }
 
@@ -914,6 +945,10 @@ export class Recorder {
   finalize() {
     try { localStorage.removeItem(FIN_KEY); } catch {}
     const out = finishSamples(this.samples, this.finishState());
+    // altezza del telefono stimata sul giro: col supporto vale anche al giro dopo (la si tiene nella
+    // calibrazione, una nuova calibrazione la azzera). Sui giri del 16/12, stesso supporto: 0,31 e 0,33 m
+    const h = LAST_REFINE?.height;
+    if (this.cal && h?.ok) { this.cal.height = h.h; try { saveCalibration(this.cal); } catch {} }
     return out;
   }
 
@@ -1193,6 +1228,11 @@ export class Recorder {
       this.acc.ky += wu / RAD * dt; this.acc.kl += wl / RAD * dt;
       // (la quota d'imbardata finita nel rollio si toglie solo a fine giro, vedi refineLean)
       this.roll = wf;
+      // accelerazione del rollio filtrata come la forza laterale (vedi fitHeight): derivata del
+      // rollio passato nello stesso filtro (per un filtro del primo ordine y' = (x − y) / τ)
+      if (this._rLP == null) this._rLP = wf;
+      this.acc.ra += (wf - this._rLP) / 0.15; this.acc.ran++;
+      this._rLP += (wf - this._rLP) * lp(dt, 0.15);
       this._wfRaw = wf; this._wuRaw = wu; this._wlRaw = wl;
       this._omegaAvg += this.omega; this._omegaN++;
       this._yawInt += this.omega * dt;
@@ -1419,6 +1459,18 @@ export class Recorder {
     return { dl: kl, dy: a.ky, D, mo: this.mountOff, r: Math.max(this._glS, gl / 4) * dt };
   }
 
+  // altezza efficace del telefono dal vivo (m): stima sugli ultimi minuti (regressione con memoria
+  // di 2 minuti, come fitHeight) quando è netta e plausibile, altrimenti quella del giro prima
+  heightLive() {
+    const H = this.hgt;
+    if (!HEIGHT.on) return 0;
+    if (H.n >= 300 && H.xx > 0) {
+      const c = H.xy / H.xx, se = Math.sqrt(Math.max(0, H.yy - c * H.xy) / H.n / H.xx), h = -c * RAD * G;
+      if (c < 0 && Math.abs(c) > 4 * se && h > 0.1 && h < 2) { H.h = h; H.used = 1; return h; }
+    }
+    return H.h0;
+  }
+
   get sensorsActive() { return !!this.lastMotion && performance.now() - this.lastMotion < 1000; }
 
   emit(now = performance.now()) {
@@ -1436,7 +1488,12 @@ export class Recorder {
       const gq = a.rc >= 3 ? a.rn / a.rc / 2 * (a.md / a.rc) : undefined;
       const dt = this._kfT != null ? Math.min(1, (now - this._kfT) / 1000) : 0;
       const ym = this.yawLive(dt, a, gq);
-      this.lean = clamp(this.kf.step(dt, roll * a.ku, gq, a.kA / a.kn, a.kvn ? a.kv / a.kvn : 0, ym), -75, 75);
+      const Aavg = a.kA / a.kn, x = roll && a.ran ? roll * a.ra / a.ran : 0, h = this.heightLive();
+      this.lean = clamp(this.kf.step(dt, roll * a.ku, gq, Aavg + (h / (RAD * G)) * x, a.kvn ? a.kv / a.kvn : 0, ym), -75, 75);
+      if (x && dt > 0 && this.v * 3.6 >= 15) {
+        const H = this.hgt, e = Aavg - this.lean, k = lp(dt, 120);
+        if (Math.abs(e) < 40) { H.xx += (x * x - H.xx) * k; H.xy += (x * e - H.xy) * k; H.yy += (e * e - H.yy) * k; H.n = Math.min(H.n + 1, 2 * 120 / dt); }
+      }
       this._kfT = now;
     } else if (!this.sensorsActive) this._kfT = null;
     a.kA = 0; a.kn = 0; a.ku = 0; a.ky = 0; a.kl = 0;
@@ -1457,8 +1514,10 @@ export class Recorder {
       // rumore del giroscopio × intervallo tra le letture
       if (a.rc >= 3) s.gq = a.rn / a.rc / 2 * (a.md / a.rc);
       if (a.lc >= 3 && a.rc >= 3) s.gl = a.ln / a.lc / 2 * (a.md / a.rc);
+      // accelerazione del rollio (rad/s², verso grezzo del giroscopio): per il telefono in alto
+      if (a.ran) s.ra = a.ra / a.ran;
     }
-    a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.kv = 0; a.kvn = 0; a.sw = 0; a.st = 0; a.tr = 0; a.rn = 0; a.rc = 0; a.md = 0; a.ln = 0; a.lc = 0;
+    a.kr = 0; a.or = 0; a.vb = 0; a.n = 0; a.kv = 0; a.kvn = 0; a.sw = 0; a.st = 0; a.tr = 0; a.rn = 0; a.rc = 0; a.md = 0; a.ln = 0; a.lc = 0; a.ra = 0; a.ran = 0;
     // precisione del GPS (m) nel campione che segue un fix nuovo
     if (fresh && this.lastFix !== this._qFix) { this._qFix = this.lastFix; if (isFinite(this.lastFixAcc)) s.q = Math.round(this.lastFixAcc * 10) / 10; }
     // senza GPS (galleria) ma coi sensori attivi si continua a registrare per 2 minuti, segnato:

@@ -1,5 +1,5 @@
 // Prove della fusione dei sensori sul simulatore fisico (node test/sim-recorder.mjs): vedi sim-lib.mjs.
-import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, finishSamples, lastRefine, YAWLEAN } from '../js/recorder.js';
+import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, finishSamples, lastRefine, YAWLEAN, HEIGHT } from '../js/recorder.js';
 import { stats, curves } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
 import { replay, report } from './replay.mjs';
@@ -478,10 +478,49 @@ for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
     for (const p of fin) if (p.t > 33000 && tr.has(p.t)) err[mode].push(p.l - tr.get(p.t));
   }
   const rc = Math.sqrt(mean(err.con.map(x => x * x))), rs = Math.sqrt(mean(err.senza.map(x => x * x)));
-  check('piega dalla rotazione in curva: esse e rotonde con vibrazioni vere, errore più basso', rc < 0.9 * rs, `errore rms ${rc.toFixed(2)}° (senza ${rs.toFixed(2)}°)`);
+  // (con la correzione del telefono in alto, che toglie parte dello stesso errore delle esse, il
+  // guadagno in più è sul 10%; senza quella era del 20%)
+  check('piega dalla rotazione in curva: esse e rotonde con vibrazioni vere, errore più basso', rc < 0.95 * rs, `errore rms ${rc.toFixed(2)}° (senza ${rs.toFixed(2)}°)`);
   const used = (S, flip) => { const c = structuredClone(S); if (flip) for (const p of c) if (p.dl !== undefined) p.dl = -p.dl; finishSamples(c, rawRun.f); return lastRefine().yaw; };
   const ok = used(rawRun.S, false), bad = used(rawRun.S, true);
   check('piega dalla rotazione in curva: verso verificato sul giro, non usata se capovolta', ok?.used && !bad?.used, `giusta ${ok?.agree}/${ok?.votes}, capovolta ${bad?.agree}/${bad?.votes}`);
+}
+
+// ---------------------------------------------------------------- telefono in alto
+// Il telefono sta 1 m sopra l'asse di rollio (sim-lib): nelle esse sente una spinta laterale pari
+// all'altezza per l'accelerazione del rollio, che l'accelerometro scambia per piega. L'altezza si
+// stima sul giro (fitHeight) e si toglie; al giro dopo, col supporto, vale già dal vivo.
+{
+  const steps = [[6, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: 60 }], [3, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: -60 }], [4, { v: 50 / 3.6 }],
+    ...Array.from({ length: 16 }, (_, i) => [2.2, { v: 55 / 3.6, R: i % 2 ? -42 : 42 }]), [4, { v: 50 / 3.6 }]];
+  const err = { con: { f: [], l: [] }, senza: { f: [], l: [] } }, hs = [];
+  for (const mode of ['con', 'senza']) for (let seed = 1; seed <= 3; seed++) for (const ios of [false, true]) {
+    HEIGHT.on = mode === 'con';
+    setSeed(seed * 9 + (ios ? 2 : 0)); clock.reset();
+    const run = makeRun({ ios, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+    run.drive(4, { v: 0 }); for (const s of steps) run.drive(...s);
+    const fin = run.rec.finalize(), idx = new Map(fin.map(p => [p.t, p]));
+    if (mode === 'con') hs.push(lastRefine().height?.ok ? lastRefine().height.h : 0);
+    for (const p of run.log) if (p.t > 33000 && idx.has(p.t)) { err[mode].f.push(idx.get(p.t).l - p.trueLean); err[mode].l.push(p.live - p.trueLean); }
+  }
+  HEIGHT.on = true;
+  const r = a => Math.sqrt(mean(a.map(x => x * x)));
+  check('telefono in alto: altezza stimata sul giro', hs.every(h => h > 0.5 && h < 1.3), `${hs.map(h => h.toFixed(2)).join(', ')} m (vera 1 m)`);
+  check('telefono in alto: esse con vibrazioni vere, errore a fine giro più basso', r(err.con.f) < 0.85 * r(err.senza.f), `${r(err.con.f).toFixed(2)}° (senza ${r(err.senza.f).toFixed(2)}°)`);
+  // giro dopo, stesso supporto: l'altezza è nella calibrazione e si usa dal vivo da subito
+  setSeed(77); clock.reset();
+  const run = makeRun({ ios: false, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+  run.rec.cal.height = 1; run.rec.hgt.h0 = 1;
+  const keep = structuredClone(run.rec.cal);
+  run.drive(4, { v: 0 }); for (const s of steps.slice(0, 5)) run.drive(...s);
+  const t0 = clock.T; for (const s of steps.slice(5, 13)) run.drive(...s);
+  const e1 = run.log.filter(p => p.t > t0).map(p => p.live - p.trueLean);
+  setSeed(77); clock.reset();
+  const run2 = makeRun({ ios: false, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+  run2.drive(4, { v: 0 }); for (const s of steps.slice(0, 5)) run2.drive(...s);
+  for (const s of steps.slice(5, 13)) run2.drive(...s);
+  const e0 = run2.log.filter(p => p.t > t0).map(p => p.live - p.trueLean);
+  check('telefono in alto: col supporto già noto, esse dal vivo migliori subito', r(e1) < 0.9 * r(e0) && keep.height === 1, `${r(e1).toFixed(2)}° (senza altezza nota ${r(e0).toFixed(2)}°)`);
 }
 
 // ---------------------------------------------------------------- senza sensori di movimento (solo GPS)

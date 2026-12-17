@@ -42,6 +42,11 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   (`yawMeasure` in `js/recorder.js`, `docs/SENSORI.md`). Errore nel simulatore −40% nelle esse, −25% in rotonde
   e tornanti, dal vivo e a fine giro; curve veloci invariate. Sui giri veri nessuna differenza misurabile contro
   OpenStreetMap. Non sistema ancora il cruscotto nella rotonda dopo la galleria (rollio sporcato dall'imbardata).
+- **Telefono in alto (17/12/2026)**: la spinta laterale del rollio sul telefono (altezza × accelerazione del
+  rollio) si toglie dalla misura dell'accelerometro, con l'altezza stimata sul giro (0,31-0,33 m sui giri di
+  Salvatore, 0,71 m su quello di Peppe) e tenuta nella calibrazione per il giro dopo. Nelle esse del simulatore
+  −25% di errore a fine giro; sui giri veri, dove il rollio è lento, il cruscotto si avvicina del 3-7% alla
+  piega rifinita.
 
 ## Rimandato (deciso dal proprietario)
 

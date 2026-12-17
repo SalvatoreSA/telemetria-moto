@@ -102,6 +102,34 @@ velocità è sbagliata (uscita da una galleria) e non sente lo spostamento del p
 - Qualità del giro: `quality.yaw_lean` (`votes`, `agree`, `used`, `n` campioni a fine giro, `live` dal vivo).
   Confronto senza: `NOYAW=1 node test/valida-osm.mjs …`; prove «piega dalla rotazione in curva» in `test/sim-recorder.mjs`.
 
+## Telefono in alto (`fitHeight`, dic. 2026)
+
+La moto rolla attorno a un asse basso; il telefono sul manubrio sta sopra e, quando la piega cambia in fretta
+(esse, cambi di corsia, slalom), sente una spinta laterale pari ad **altezza × accelerazione del rollio**, che
+l'accelerometro scambia per piega: A sbaglia di `h·φ̈/g`. (La spinta verso l'esterno dovuta alla velocità di
+rollio, `h·φ̇²` sull'asse "su", è di secondo ordine e non si corregge.)
+
+- Campione: `ra`, accelerazione del rollio (rad/s², verso grezzo) filtrata come la forza laterale (0,15 s:
+  per un filtro del primo ordine la derivata dell'uscita è `(x − y)/τ`, quindi niente derivata del rumore puro).
+- **Altezza efficace stimata sul giro**: errore di A rispetto alla piega rifinita contro `roll·ra`, minimi
+  quadrati; si usa se netta (oltre 4 errori standard), col verso fisico e tra 0,1 e 2 m; poi A si corregge e la
+  piega si rifà. Va stimata col rollio **dal giroscopio**: con la derivata seconda della piega rifinita (troppo
+  liscia) sui giri veri usciva ~0.
+- Giri veri: **0,31 e 0,33 m** (16/12 mattina e sera, stesso supporto), **0,71 m** (17/12, Peppe). Simulatore
+  (telefono a 1 m): 1,04 senza vibrazioni, 0,75-0,82 con quelle vere (il rumore del giroscopio abbassa la stima:
+  la correzione resta per difetto). Sui giri veri il rollio è lento (90% sotto 11-17 °/s, nel simulatore delle
+  esse 70), per questo l'effetto è piccolo.
+- **Dal vivo**: l'altezza è nella calibrazione (`cal.height`, salvata a fine giro se stimata; una nuova
+  calibrazione la azzera) e si usa da subito; durante il giro si ristima con memoria di 2 minuti (`heightLive`)
+  e la si usa quando è netta.
+- **Effetto** (simulatore, esse con vibrazioni vere): a fine giro 2,45 → 1,85° RMS; dal vivo col supporto già
+  noto 11,5 → 10,1°. Insieme alla piega dalla rotazione in curva: esse 4,0 → 2,05° a fine giro e 8,4 → 5,6° dal
+  vivo; rotonde 3,5 → 2,6° e 7,0 → 4,9°; tornanti 4,4 → 3,2° e 10,0 → 6,4°. Giri veri: cruscotto contro piega
+  rifinita 2,98 → 2,82°, 2,41 → 2,24°, 1,39 → 1,36° (le due correzioni insieme); curve tenute contro
+  OpenStreetMap invariate (la spinta c'è solo quando la piega cambia).
+- Qualità del giro: `quality.height` (`h`, `se`, `n`, `used`). Prove «telefono in alto» in `test/sim-recorder.mjs`
+  (`HEIGHT.on = false` per confrontare).
+
 ## Rollio sporcato dall'imbardata (`leak`, dic. 2026)
 
 Su finestre di 3 s il rollio integrato meno la piega rifinita è proporzionale all'imbardata: 5,9% (IC95
@@ -187,7 +215,7 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 ## Come verificare una modifica
 
-1. `npm test` → `test/sim-recorder.mjs` (200 controlli: Android/iPhone, supporti storti, sterzo,
+1. `npm test` → `test/sim-recorder.mjs` (203 controlli: Android/iPhone, supporti storti, sterzo,
    cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente,
    imbardata nel rollio) + `test/track-tests.mjs` (30).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi
