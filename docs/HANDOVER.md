@@ -46,20 +46,25 @@ rollio. Richiesta fisica con l'imbardata misurata a 36-45 km/h: 20-31°. Ricalco
 
 I due file (`piega-diag-20261216-1816.json.gz`, `piega-diag-20261217-0908.json.gz`) erano allegati alla
 conversazione, non sono nel repository: in una conversazione nuova vanno riallegati o scaricati con
-`scripts/diag.sh` (serve l'accesso a Supabase, che dal cloud finora è stato rifiutato).
+`scripts/diag.sh` (serve l'accesso a Supabase, che dal cloud ora funziona).
 
 ## Cose aperte, in ordine
 
 1. **Decisione del proprietario**: portare il ramo su `main` (dopo l'e2e) o provarlo prima sul telefono.
 2. e2e + schermate; poi i passi di pubblicazione di `docs/OPERAZIONI.md`.
-3. Giri già sul server (compreso quello del 17/12) hanno ancora i valori vecchi: ricalcolarli dalla diagnostica
-   con il codice nuovo, salvando prima una copia (`ride_tracks_backup`).
-4. Il proprietario voleva i due giri **pubblici** per vederli da Esplora: non fatto (Supabase non raggiungibile
-   dal cloud). Se i giri sono suoi: menu ⋯ → Pubblico. Se sono di un altro utente, va chiesto a lui (sono percorsi
-   veri): meglio una condivisione mirata che renderli pubblici.
-5. Mappa: i tratti `ng` (senza GPS) non sono tratteggiati.
-6. La quota d'imbardata si applica solo se oltre 3 errori standard: sui due giri la prima iterazione l'ha
-   applicata al 16/12 (0,063), al 17/12 il ripasso parte da 0,041 dalla calibrazione. Da tenere d'occhio.
+3. ~~Ricalcolo dei giri dalla diagnostica~~: fatto il 17/12 per `0c710696`, `d492bacf`, `c8902c42` con
+   `scripts/ricalcola.mjs` (copie in `ride_tracks_backup`). Supabase dal cloud ora risponde. Resta `e8ca3420`
+   (16/12, Peppe): la diagnostica non è sul server, va reinviata dal telefono o riallegata.
+4. ~~Giri di Peppe pubblici~~: fatto (è un account di prova del proprietario).
+5. ~~Tratti `ng` tratteggiati~~: fatto, anche per i fix estrapolati dell'iPhone (in galleria non mancano i fix,
+   arrivano inventati), con voce in legenda.
+6. **Quota d'imbardata: decisione aperta.** Misurata sui tre giri (residuo in funzione della quota, `ITER=0`):
+   la stima non è stabile sullo stesso telefono (−6% e −17%), ha pendenza 0,5-0,9 invece di 1 (la piega
+   rifinita assorbe parte della correzione, quindi un passo di Newton corregge a metà) e la soglia dei 3 errori
+   standard ferma il secondo passo (Peppe: +4% applicato, punto fisso ~+8%). Con la piega "richiesta" `k` in
+   curva stabile l'accordo non cambia (rms 6,5-12,6° per ogni quota): pesa solo sui picchi delle rotonde.
+   Proposta: niente riporto della quota da un giro all'altro e dal vivo finché non è confermata da una prova
+   controllata (rotonda a velocità costante, raggio noto); a fine giro risolverla fino al punto fisso.
 7. Roadmap: fase 2 (cronometraggio, intermedi) richiede di rivedere la decisione "nessun circuito per ora".
 
 ## Trappole viste lavorando

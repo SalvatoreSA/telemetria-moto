@@ -886,7 +886,7 @@ export class Recorder {
     // prima di piazza Sannazaro: 75-90 km/h mentre si rallentava): con l'accelerometro si va avanti
     // da soli.
     const coast = !hadSpeed && c.accuracy > 10;
-    if (coast) Q.coast++;
+    if (coast) { Q.coast++; f.coast = 1; }
     if (gpsSpeed == null && !(coast && imu)) {
       // velocità dagli spostamenti. Da fermi il punto GPS "balla" di qualche metro: uno spostamento
       // dentro l'incertezza vale zero, e tra l'ultimo secondo e gli ultimi 4 si prende il minore
@@ -1309,6 +1309,9 @@ export class Recorder {
     // piega e G restano misurate, la posizione è stimata da velocità e rotta
     const blind = !fresh && this.sensorsActive && this.lastFix && now - this.lastFix.t < 120000;
     if (blind) { s.ng = 1; this.q.ng++; }
+    // posizione estrapolata dal telefono (fix "coast", vedi fix()): anche questa è stimata, sulla
+    // mappa va tratteggiata come i tratti senza GPS (non conta tra i campioni senza GPS della qualità)
+    else if (fresh && this.lastFix.coast) s.ng = 1;
     if (fresh || blind) { this.samples.push(s); this.buffer.push(s); a.dr = 0; a.dy = 0; }
     if (this.diag) this.diag.sample(s, now);
     const t1 = performance.now();

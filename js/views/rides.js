@@ -135,7 +135,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     const leg = legendControl(map);
     const legend = () => {
       const m = METRICS[metric], f = v => metric === 'g' ? fmt2(v) : fmtInt(v);
-      leg.set(`<b>${m.label}</b><i class="grad" style="background:${GRADIENT}"></i><span class="ends"><span>${f(tl.min)}</span><span>${f(tl.max)} ${m.unit}</span></span>`);
+      leg.set(`<b>${m.label}</b><i class="grad" style="background:${GRADIENT}"></i><span class="ends"><span>${f(tl.min)}</span><span>${f(tl.max)} ${m.unit}</span></span>${tl.blind ? '<span class="est">senza GPS: posizione stimata</span>' : ''}`);
     };
     legend();
     $$('#met button').forEach(b => b.onclick = () => {

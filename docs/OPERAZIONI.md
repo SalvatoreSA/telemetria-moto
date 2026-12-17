@@ -65,3 +65,7 @@ Sul sito vero: `SAFE=1 BASE=https://salvatoresa.github.io/telemetria-moto/ node 
 2. Scaricala dal backoffice (`#/admin` → Diagnostica) o con `./scripts/diag.sh` (elenco) e
    `./scripts/diag.sh <id> cartella`.
 3. `node test/replay.mjs file.json.gz` (opzioni `--csv`, `--da-zero` per imparare tutto da capo).
+4. Ricalcolo di un giro salvato quando migliora la fusione: `node scripts/ricalcola.mjs file.json.gz --sql giro.sql`
+   (stampa cosa cambia; l'SQL copia prima traccia e riga in `ride_tracks_backup`), poi si applica con il comando
+   "SQL molto lungo" qui sopra. Per rifare un ricalcolo già fatto: `--senza-copia` (la copia buona resta quella di prima).
+   La registrazione deve essere collegata al giro (`meta.rideId`).

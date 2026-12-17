@@ -366,6 +366,11 @@ for (const ios of [false, true]) {
   check(`${ios ? 'iPhone' : 'Android'}: galleria: punti estrapolati riconosciuti, velocità impossibile scartata`,
     q.gps.coast >= 12 && q.gps.rejected + 0 >= 0 && fin.filter(p => p.t >= 63000 && p.t < 68000).every(p => p.k === undefined || Math.abs(p.k) < 45),
     `${q.gps.coast} fix estrapolati, ${q.gps.rejected} velocità scartate, errore velocità in rotonda ${mean(spd).toFixed(1)} km/h`);
+  // posizione stimata in galleria: tratteggiata sulla mappa (ng), ma non contata tra i campioni senza GPS
+  const inT = fin.filter(p => p.t >= 46000 && p.t < 60000), outT = fin.filter(p => p.t < 44000 || p.t >= 70000);
+  check(`${ios ? 'iPhone' : 'Android'}: galleria: campioni coi punti estrapolati segnati come posizione stimata`,
+    inT.length > 100 && inT.every(p => p.ng) && !outT.some(p => p.ng) && q.blind === 0,
+    `${inT.filter(p => p.ng).length}/${inT.length} in galleria, ${outT.filter(p => p.ng).length} fuori, senza GPS ${q.blind}`);
 }
 
 // ---------------------------------------------------------------- GPS assente coi sensori attivi

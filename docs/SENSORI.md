@@ -54,7 +54,9 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
   (`vSig = 3 + precisione/4`); il primo fix preciso riparte la velocità. Fuori dai buchi si scarta solo un
   salto impossibile (oltre 1 G + 2 m/s dall'ultima velocità buona).
 - **Senza nessun fix** ma coi sensori attivi si registrano campioni per 2 minuti, segnati `ng: 1` (posizione
-  stimata da velocità e rotta). Sulla mappa non sono ancora tratteggiati.
+  stimata da velocità e rotta). Anche i campioni presi da un fix estrapolato ("coast") hanno `ng: 1`, ma non
+  contano tra i campioni senza GPS della qualità (`blind`). Sulla mappa i tratti `ng` sono tratteggiati,
+  con lo stesso colore (piega e G restano misurate), e la legenda dice "senza GPS: posizione stimata".
 - **Caso 17/12, piazza Sannazaro** (rotonda a 8:48 del file diagnostico): il cruscotto mostrava 47° (massimo
   46,5° su 3 campioni a 44 km/h), il giro salvato 35,2°. All'uscita della galleria il GPS ha dato 117,5 e
   97,5 km/h con precisione 23-30 m (rotonda fatta a circa 40: fix successivi 36-42 km/h con 8-9 m), e la

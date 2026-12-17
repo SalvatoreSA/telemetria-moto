@@ -62,7 +62,8 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 - **Registrazione interrotta**: se lo schermo si spegne o Piega va in secondo piano, il telefono
   smette di registrare. Al ritorno compare «Registrazione ferma per X s» (con vibrazione), e durante
   il giro c'è l'avviso «GPS perso da N s». Nel giro salvato le interruzioni sono segnalate e sulla
-  mappa il tratto mancante è tratteggiato in grigio; dopo un'interruzione la velocità non viene
+  mappa il tratto mancante è tratteggiato in grigio (in galleria, dove la posizione è stimata, il tratto
+  resta colorato ma tratteggiato); dopo un'interruzione la velocità non viene
   ricavata dal punto vecchio.
 - **Analisi**: mappa colorata per velocità, piega o G con legenda (sfondo OpenStreetMap scurito, senza
   chiavi; con una chiave CARTO in `js/config.js` si usa la mappa scura di CARTO); dettaglio di una curva alla volta (velocità, piega e frenata/gas ingranditi

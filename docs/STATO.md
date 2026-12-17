@@ -41,8 +41,12 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - A velocità alte (> 90 km/h) con molte vibrazioni una curva dolce può leggere troppo (caso 7:41 del 16/12: 14° contro ~5°).
 - Su iPhone la registrazione si ferma a schermo spento o app in secondo piano (limite del browser): l'app lo segnala.
 - Consumo misurato: ~8% di batteria in 36 minuti con diagnostica attiva (non urgente).
-- Il giro del 16/12 salvato sul server (`0c710696-…`) è ancora calcolato con la fusione precedente
-  (si può ricalcolare dalla diagnostica, con copia in `ride_tracks_backup`).
+- Giri ricalcolati con la fase 1 dalla diagnostica il 17/12 (`scripts/ricalcola.mjs`, copie in `ride_tracks_backup`):
+  `0c710696-…` (16/12 mattina), `d492bacf-…` (16/12 sera), `c8902c42-…` (17/12, piazza Sannazaro: massimo sx
+  35,3° → 31,1°). **Manca `e8ca3420-…`** (16/12, Peppe): la sua diagnostica non è sul server (era solo un file
+  allegato); per ricalcolarlo va reinviata dal telefono o riallegata. Le analisi AI di questi giri sono
+  di prima: si possono rifare (i dati sono cambiati).
+- I due giri di Peppe (account di prova) sono pubblici, visibili da Esplora.
 
 - Diagnostica del 16/12 sera (19:52): «inclina a destra» falliva per le vibrazioni del motore (corretto);
   i G del cruscotto ora hanno due decimali e il cerchio arriva a 1 G. Velocità max 188 km/h vera (non un
@@ -59,9 +63,11 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   strada che si chiude (l'app non lo distingue); i modelli gratuiti a volte sono prolissi o sbagliano qualche parola.
 
 - Rotonda di piazza Sannazaro (17/12, `c8902c42-…`): letta 47° dal vivo e 35,2° nel giro salvato, ma era
-  probabilmente tra 20 e 31° (velocità GPS sbagliata all'uscita della galleria). Il giro sul server è ancora quello vecchio:
-  si può ricalcolare dalla diagnostica (copia in `ride_tracks_backup`).
-- Campioni senza GPS (`ng`): sulla mappa non sono ancora tratteggiati.
+  probabilmente tra 20 e 31° (velocità GPS sbagliata all'uscita della galleria). Ricalcolato: 31,1°.
+- Quota d'imbardata nel rollio (fase 1): la stima non è stabile. Sullo stesso telefono −6% (16/12 mattina) e
+  −17% (16/12 sera); su quello di Peppe +4% applicato, ma il valore coerente coi dati sarebbe ~+8% (la stima si
+  ferma a metà: dopo il primo passo il residuo resta sotto i 3 errori standard). Cambia solo i picchi nelle
+  rotonde (1-4°), non la media in curva. Decisione aperta (vedi `docs/HANDOVER.md`).
 - Interfaccia della fase 1 (CSV, qualità dei dati, etichette) provata solo con i test di modulo: manca l'e2e.
 
 ## Idee non ancora decise

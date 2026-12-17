@@ -58,8 +58,9 @@ export function coloredTrack(map, pts, metric = 'speed', layer) {
   const vals = pts.map(get), sorted = [...vals].sort((a, b) => a - b);
   const min = sorted[Math.floor(sorted.length * 0.02)], max = sorted[Math.floor(sorted.length * 0.98)] || 1;
   const B = 24;
-  let cur = [[pts[0].la, pts[0].lo]], curB = null;
-  const flush = b => { if (cur.length > 1) L.polyline(cur, { color: colorAt(b / (B - 1)), weight: 5, opacity: 0.95, interactive: false }).addTo(layer); };
+  // tratti senza GPS (galleria: posizione stimata dai sensori, campioni ng): stesso colore, tratteggiati
+  let cur = [[pts[0].la, pts[0].lo]], curB = null, curNg = false;
+  const flush = b => { if (cur.length > 1) L.polyline(cur, { color: colorAt(b / (B - 1)), weight: 5, opacity: 0.95, interactive: false, ...(curNg ? { dashArray: '2 9', lineCap: 'butt' } : {}) }).addTo(layer); };
   for (let i = 1; i < pts.length; i++) {
     const b = Math.round(((vals[i] - min) / ((max - min) || 1)) * (B - 1));
     const bb = Math.max(0, Math.min(B - 1, b));
@@ -67,15 +68,18 @@ export function coloredTrack(map, pts, metric = 'speed', layer) {
     if (pts[i].t != null && pts[i].t - pts[i - 1].t >= 10000) {
       flush(curB);
       L.polyline([[pts[i - 1].la, pts[i - 1].lo], [pts[i].la, pts[i].lo]], { color: '#8a8a92', weight: 3, opacity: 0.9, dashArray: '4 8', interactive: false }).addTo(layer);
-      cur = [[pts[i].la, pts[i].lo]]; curB = bb;
+      cur = [[pts[i].la, pts[i].lo]]; curB = bb; curNg = !!pts[i].ng;
       continue;
     }
     if (curB === null) curB = bb;
+    // il tratto da i-1 a i è stimato se lo è il punto d'arrivo
+    const ng = !!pts[i].ng;
+    if (ng !== curNg) { flush(curB); cur = [cur[cur.length - 1]]; curNg = ng; }
     cur.push([pts[i].la, pts[i].lo]);
     if (bb !== curB) { flush(curB); cur = [[pts[i].la, pts[i].lo]]; curB = bb; }
   }
   flush(curB);
-  return { layer, min, max };
+  return { layer, min, max, blind: pts.some(p => p.ng) };
 }
 
 export function dotIcon(color, label) {
