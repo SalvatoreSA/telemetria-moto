@@ -72,7 +72,7 @@ export function replay(data, { fresh = false, keepRaw = false } = {}) {
     const quality = rec.quality();
     const raw = keepRaw ? { samples: structuredClone(rec.samples), state: rec.finishState() } : null;
     const samples = rec.finalize();
-    quality.leak = rec.quality().leak; quality.yaw_lean = rec.quality().yaw_lean;
+    quality.leak = rec.quality().leak; quality.yaw_lean = rec.quality().yaw_lean; quality.motion = rec.quality().motion;
     return { meta, rows, rec, trace, samples, crashes, events, learnedAt, quality, raw };
   } finally {
     if (prevNow) Object.defineProperty(performance, 'now', prevNow); else delete performance.now;

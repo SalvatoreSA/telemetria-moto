@@ -1,5 +1,5 @@
 // Prove della fusione dei sensori sul simulatore fisico (node test/sim-recorder.mjs): vedi sim-lib.mjs.
-import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, finishSamples, lastRefine, YAWLEAN, HEIGHT } from '../js/recorder.js';
+import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, finishSamples, lastRefine, YAWLEAN, HEIGHT, MOTION } from '../js/recorder.js';
 import { stats, curves } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
 import { replay, report } from './replay.mjs';
@@ -521,6 +521,51 @@ for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
   for (const s of steps.slice(5, 13)) run2.drive(...s);
   const e0 = run2.log.filter(p => p.t > t0).map(p => p.live - p.trueLean);
   check('telefono in alto: col supporto già noto, esse dal vivo migliori subito', r(e1) < 0.9 * r(e0) && keep.height === 1, `${r(e1).toFixed(2)}° (senza altezza nota ${r(e0).toFixed(2)}°)`);
+}
+
+// ---------------------------------------------------------------- velocità e posizione a fine giro
+// Smoother avanti-indietro su velocità (accelerometro + fix) e posizione (velocità, rotta dal
+// giroscopio allineata alla rotta GPS, fix), con il ritardo del GPS tolto (refineMotion).
+// Galleria: 16 s di fix estrapolati dal telefono (velocità costante) mentre la moto rallenta, poi due
+// fix sbagliati all'uscita. Strada: GPS in ritardo di 1 s (ritardo già imparato dai giri prima).
+{
+  const warm = [[6, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: 60 }], [3, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: -60 }], [4, { v: 60 / 3.6 }]];
+  const scen = (name, run) => {
+    const { drive, st } = run;
+    drive(4, { v: 0 }); for (const s of warm) drive(...s);
+    if (name === 'galleria') {
+      drive(8, { v: 100 / 3.6, accel: 3 });
+      const e0 = { x: st.x, y: st.y, v: st.v, psi: st.psi, T: clock.T };
+      const coast = s => { const dt = (clock.T - e0.T) / 1000, d = e0.v * dt;
+        return { latitude: s.lat0 + (e0.y + d * Math.cos(e0.psi)) / 111320, longitude: s.lon0 + (e0.x + d * Math.sin(e0.psi)) / (111320 * Math.cos(s.lat0 * RAD)), accuracy: 11 + 0.5 * dt, speed: null, heading: e0.psi / RAD, altitude: 120 }; };
+      drive(16, { v: 40 / 3.6, accel: 2.5, gps: coast });
+      let nOut = 0;
+      const exit = s => { const sp = [117.5, 97.5][nOut++]; if (sp == null) return undefined; return { latitude: s.lat0 + (s.y + 20) / 111320, longitude: s.lon0 + s.x / (111320 * Math.cos(s.lat0 * RAD)), accuracy: 29 - 6 * nOut, speed: sp / 3.6, heading: null, altitude: 120 }; };
+      drive(7, { v: 40 / 3.6, R: -25, gps: exit }); drive(6, { v: 40 / 3.6 });
+    } else for (const s of [[10, { v: 90 / 3.6, accel: 3 }], [8, { v: 30 / 3.6, accel: 6 }], [6, { v: 30 / 3.6, R: 20 }], [8, { v: 80 / 3.6, accel: 3.5 }], [10, { v: 80 / 3.6, R: -120 }], [6, { v: 0, accel: 5 }], [5, { v: 0 }], [10, { v: 70 / 3.6, accel: 4 }]]) drive(...s);
+  };
+  const r = a => Math.sqrt(mean(a.map(x => x * x)));
+  for (const [name, lag] of [['galleria', 0], ['strada', 1]]) {
+    const E = { con: { v: [], vl: [], p: [], pl: [], l: [] }, senza: { v: [], vl: [], p: [], pl: [], l: [] } };
+    for (const mode of ['con', 'senza']) for (let seed = 1; seed <= 2; seed++) for (const ios of [false, true]) {
+      MOTION.on = mode === 'con';
+      setSeed(seed * 5 + (ios ? 1 : 0)); clock.reset();
+      const run = makeRun({ ios, vibe: 'real', gpsLag: lag, course: true, mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+      scen(name, run);
+      run.rec.gpsLag.lag = lag;
+      const fin = run.rec.finalize(), idx = new Map(fin.map(p => [p.t, p])), { lat0, lon0 } = run.st, kx = 111320 * Math.cos(lat0 * RAD);
+      for (const q of run.log) { const p = idx.get(q.t); if (!p || q.t < 33000) continue;
+        const e = E[mode];
+        e.v.push(p.s - q.trueV * 3.6); e.vl.push(q.s - q.trueV * 3.6); e.l.push(p.l - q.trueLean);
+        e.p.push(Math.hypot((p.lo - lon0) * kx - q.trueX, (p.la - lat0) * 111320 - q.trueY));
+        e.pl.push(Math.hypot((q.lo - lon0) * kx - q.trueX, (q.la - lat0) * 111320 - q.trueY)); }
+    }
+    MOTION.on = true;
+    const c = E.con, f = x => r(x).toFixed(1);
+    check(`velocità e posizione a fine giro, ${name}: velocità più vicina al vero`, r(c.v) < 0.3 * r(c.vl), `rms ${f(c.v)} km/h (dal vivo ${f(c.vl)})`);
+    check(`velocità e posizione a fine giro, ${name}: posizione più vicina al vero`, r(c.p) < 0.4 * r(c.pl), `rms ${f(c.p)} m (dal vivo ${f(c.pl)})`);
+    check(`velocità e posizione a fine giro, ${name}: piega non peggiore`, r(c.l) < r(E.senza.l) + 0.05, `rms ${r(c.l).toFixed(2)}° (senza ${r(E.senza.l).toFixed(2)}°)`);
+  }
 }
 
 // ---------------------------------------------------------------- senza sensori di movimento (solo GPS)

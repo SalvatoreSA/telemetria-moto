@@ -13,11 +13,13 @@
 // quindi conta la media su molte curve, non la singola curva.
 // Variante "senza": la stessa fine giro senza togliere la quota d'imbardata (vedi refineLean).
 // NOYAW=1: senza la piega dalla rotazione in curva (YAWLEAN in recorder.js), per confrontare.
+// NOMOTION=1: senza la rifinitura di velocità e posizione a fine giro (MOTION in recorder.js).
 import fs from 'node:fs';
 import os from 'node:os';
 import { readDiag, replay } from './replay.mjs';
-import { finishSamples, YAWLEAN } from '../js/recorder.js';
+import { finishSamples, YAWLEAN, MOTION } from '../js/recorder.js';
 if (process.env.NOYAW) YAWLEAN.minRate = 1e9;
+if (process.env.NOMOTION) MOTION.on = false;
 
 const G = 9.81, RAD = Math.PI / 180, TS = 0.005;
 const args = process.argv.slice(2), ci = args.indexOf('--cache');

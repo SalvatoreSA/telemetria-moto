@@ -70,5 +70,7 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 - La piega ha due misure assolute nel filtro: A (velocità GPS × imbardata, accelerometro) e la rotazione in
   curva (`yawMeasure`, solo giroscopio). La seconda è molto sensibile a un errore fisso del giroscopio
   laterale e a finestre che mescolano destra e sinistra: vedi `docs/SENSORI.md` prima di toccarla.
+- A fine giro velocità e posizione si rifanno (`refineMotion`) **prima** della piega: usa i dati grezzi `dv`, `om`,
+  `hd`, `fx` dei campioni, che poi si tolgono. Ogni campo nuovo del campione grezzo va tolto in `finishSamples`.
 - La misura dell'accelerometro si corregge per il telefono in alto (`fitHeight`, `cal.height`): l'altezza va
   stimata col rollio del giroscopio, non con la derivata seconda della piega rifinita (troppo liscia, dà ~0).

@@ -65,6 +65,42 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
   (21-28°/s) e 36-45 km/h la curva richiede 20-31° (moto + pilota). In più il rollio integrato era sporcato
   dall'imbardata (sotto). Col codice nuovo il ripasso dà 31° a fine giro.
 
+## Velocità e posizione a fine giro (`refineMotion`, dic. 2026)
+
+Dal vivo velocità e posizione usano solo il passato: la velocità è l'accelerometro corretto a ogni fix, la
+posizione avanza con velocità e rotta e si riallinea al fix (che arriva in ritardo di circa 1 s). A fine giro
+si conosce anche il futuro, e `finishSamples` chiama `refineMotion` prima di `refineLean`:
+- **dati grezzi nei campioni** (tolti dopo la rifinitura): `dv` accelerazione integrata dall'ultimo campione
+  (m/s, verso grezzo), `om` imbardata media (°/s, verso grezzo), `hd` rotta dal vivo, `fx` i fix arrivati
+  (istante rispetto al campione, velocità, posizione, precisione, estrapolato, rotta del telefono).
+- **velocità**: Kalman + smoother RTS (`smoothRun`) a due stati, velocità e deriva dell'accelerazione
+  (pendenze, beccheggio); ogni fix va all'istante in cui è stato misurato (meno il ritardo `GpsLag`, salvato
+  nello stato di fine giro). Fix estrapolati senza velocità; precisione nell'incertezza; un giro di scarto dei
+  fix oltre 4σ (e 1,5 m/s) dalla stima con tutto il resto. Prima del primo fix con velocità e dopo l'ultimo resta
+  quella dal vivo (16/12: telefono in mano alla partenza, l'accelerometro da solo inventava 15 km/h e 35° di piega).
+- **φk e G laterale**: φk si ricalcola con la velocità nuova, tenendo lo scarto fra la media lettura per lettura
+  e quella del campione (al massimo 3°: se la velocità dal vivo è saltata a metà campione per un fix sbagliato,
+  lo scarto viene da lì). `kv` (incertezza) e `gx` si rifanno.
+- **rotta**: imbardata integrata dal giroscopio più uno scarto che cambia piano, allineato alle rotte date dal
+  telefono (anche loro spostate all'istante di misura). Quella dal vivo si riallinea alla rotta GPS, cioè a
+  quella di un secondo prima: in curva il percorso andava largo. Il simulatore dà la rotta con `course: true`
+  (i telefoni veri la danno nel 92-99% dei fix).
+- **posizione**: percorso stimato (velocità rifinita e rotta) più uno scarto lento per asse, corretto dai fix
+  (precisione², ×4 se estrapolati); i fix fuori di 20 m e 4σ si scartano. In galleria il percorso si raccorda
+  tra l'ultimo fix prima e il primo dopo.
+
+Risultati. Simulatore (4 giri, vibrazioni vere): galleria velocità rms 28,8 → 1,6 km/h, posizione 69 → 3,3 m,
+piega 2,12 → 1,98°; strada con GPS in ritardo di 1 s, velocità 8,6 → 0,6 km/h, posizione 18,5 → 1,5 m, piega
+invariata. Giri veri: la lunghezza del percorso dalle posizioni torna con quella dalla velocità (9,9 → 6,5 km
+contro 6,4 km di odometro; 29,1 → 23,2 contro 23,0; 23,1 → 22,0 contro 21,9: dal vivo i riallineamenti davano
+salti fino a migliaia di km/h); rotonda di piazza Sannazaro velocità media 64 → 41 km/h (vera circa 40), piega
+tenuta 29 → 30°; massimi del giro entro 1°. Confronto con OpenStreetMap (`valida-osm.mjs`, `NOMOTION=1` per
+confrontare): 36 curve riconosciute invece di 27 (posizioni più vicine alle strade), errore rms 3,4 → 3,1°.
+Limite: nei buchi lunghi senza fix (16/12, 31 s) la velocità è quella dell'accelerometro raccordata ai due
+estremi: media 93 km/h contro 82 dal vivo, ma la distanza tra i fix dice almeno 104. Usare anche la
+posizione nella velocità è del filtro unico (punto successivo). Niente aggancio alle strade (map matching):
+servirebbe la rete a fine giro e le regole d'uso dei server OSM.
+
 ## Piega dalla rotazione in curva (`yawMeasure`, dic. 2026)
 
 Seconda misura assoluta della piega, nel filtro insieme ad A. In curva la moto gira attorno alla verticale;
@@ -161,7 +197,8 @@ dove però la velocità all'uscita della galleria è incerta.
 Salvata nel giro (`quality` nella traccia, vedi `docs/DATI.md`) e nel resoconto di `test/replay.mjs`:
 letture dei sensori al secondo (tempo attivo, pause oltre 5 s escluse), intervallo dichiarato dal browser,
 buchi oltre 50 ms, fix al secondo, ripetuti, precisione 50%/95%, fix senza velocità, estrapolati, velocità
-scartate, età del fix all'arrivo, ritardo stimato, quota d'imbardata, campioni senza GPS. `replay.mjs`
+scartate, età del fix all'arrivo, ritardo stimato, quota d'imbardata, campioni senza GPS, rifinitura di
+velocità e posizione (`motion`: fix usati e scartati, tratti con la rotta rifinita). `replay.mjs`
 stampa anche le prove da fermi (tratti di 20 s sotto 1 km/h): dispersione del GPS, velocità falsa, piega
 sul cruscotto con deviazione standard.
 
@@ -215,9 +252,9 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 ## Come verificare una modifica
 
-1. `npm test` → `test/sim-recorder.mjs` (203 controlli: Android/iPhone, supporti storti, sterzo,
+1. `npm test` → `test/sim-recorder.mjs` (209 controlli: Android/iPhone, supporti storti, sterzo,
    cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente,
-   imbardata nel rollio) + `test/track-tests.mjs` (30).
+   imbardata nel rollio, velocità e posizione a fine giro) + `test/track-tests.mjs` (30).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi
    `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`. Stampa versi imparati, piega,
    urti, curve, passi di calibrazione e consumi.

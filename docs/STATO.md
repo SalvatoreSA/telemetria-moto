@@ -47,6 +47,13 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   Salvatore, 0,71 m su quello di Peppe) e tenuta nella calibrazione per il giro dopo. Nelle esse del simulatore
   −25% di errore a fine giro; sui giri veri, dove il rollio è lento, il cruscotto si avvicina del 3-7% alla
   piega rifinita.
+- **Velocità e posizione a fine giro (17/12/2026)**: smoother avanti-indietro con accelerometro, giroscopio e
+  fix spostati all'istante di misura (`refineMotion` in `js/recorder.js`, `docs/SENSORI.md`). Simulatore: in
+  galleria velocità rms 28,8 → 1,6 km/h e posizione 69 → 3 m; col GPS in ritardo posizione 18 → 1,5 m. Giri
+  veri: niente più salti di posizione (lunghezza del percorso uguale a quella dalla velocità, prima fino a +50%),
+  rotonda di piazza Sannazaro 64 → 41 km/h di media; piega quasi invariata. Solo per i giri registrati da qui
+  in poi (servono i fix grezzi nei campioni). Manca: aggancio alle strade (map matching) e posizione usata nella
+  velocità nei buchi lunghi (filtro unico).
 
 ## Rimandato (deciso dal proprietario)
 
