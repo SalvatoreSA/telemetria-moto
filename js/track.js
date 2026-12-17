@@ -73,6 +73,30 @@ function robustMax(arr, win) {
   return best;
 }
 
+// Piega tenuta: il valore più alto mantenuto per almeno HOLD_MS (minimo nella finestra, massimo
+// tra le finestre). La piega stimata ha un errore di ±2-4° che cambia lentamente (correlato per
+// 1-2 s, più ampio ad alta velocità): il massimo istantaneo pesca proprio il momento in cui
+// l'errore è in su. Nel simulatore con le vibrazioni vere (dic. 2026) il picco di curva su 0,3 s
+// usciva +1,5° sul vero (+3,3° nelle curve veloci e dolci); su 0,5 s +0,8° (+2,5°), senza
+// peggiorare le curve brevi, le esse e le rotonde. Oltre (1 s) le rotonde scendono sotto il vero.
+// vals[i] già col segno giusto (verso la curva); i campioni separati da un buco non fanno finestra.
+export const HOLD_MS = 500;
+export function heldMax(samples, val, i0 = 0, i1 = samples.length - 1) {
+  let best = -Infinity, at = -1;
+  for (let i = i0; i <= i1; i++) {
+    let m = val(samples[i], i), k = i;
+    while (k < i1 && samples[k].t - samples[i].t < HOLD_MS) {
+      if (samples[k + 1].t - samples[k].t >= 3000) break;
+      k++; m = Math.min(m, val(samples[k], k));
+    }
+    if (samples[k].t - samples[i].t < HOLD_MS) continue;   // finestra incompleta (fine tratto o buco)
+    if (m > best) { best = m; at = (i + k) >> 1; }
+  }
+  // tratto più corto della finestra: il minimo di tutto il tratto
+  if (at < 0 && i1 >= i0) { best = Infinity; for (let i = i0; i <= i1; i++) best = Math.min(best, val(samples[i], i)); at = (i0 + i1) >> 1; }
+  return { v: at < 0 ? 0 : best, at };
+}
+
 export function stats(samples) {
   const n = samples.length;
   const st = {
@@ -97,9 +121,10 @@ export function stats(samples) {
   // a 10 campioni/s una finestra di 3 = 0,3 s: elimina i salti dovuti al rumore
   const W = 3;
   st.max_speed = robustMax(samples.map(p => p.s), W);
-  // piega solo in marcia: da fermi si vede l'inclinazione della moto (cavalletto, piede a terra)
-  st.max_lean_right = robustMax(samples.map(p => p.s > 10 ? Math.max(0, p.l) : 0), W);
-  st.max_lean_left = robustMax(samples.map(p => p.s > 10 ? Math.max(0, -p.l) : 0), W);
+  // piega solo in marcia (da fermi si vede l'inclinazione della moto: cavalletto, piede a terra),
+  // tenuta per almeno mezzo secondo (vedi heldMax)
+  st.max_lean_right = Math.max(0, heldMax(samples, p => p.s > 10 ? p.l : 0).v);
+  st.max_lean_left = Math.max(0, heldMax(samples, p => p.s > 10 ? -p.l : 0).v);
   st.max_g_lat = robustMax(samples.map(p => Math.abs(p.gx)), W);
   st.max_g_brake = robustMax(samples.map(p => Math.max(0, -p.gy)), W);
   st.max_g_accel = robustMax(samples.map(p => Math.max(0, p.gy)), W);
@@ -223,11 +248,11 @@ export function curves(samples, { minLean = 12, minSec = 1.5 } = {}) {
   for (const r of merged) {
     const { i0, i1, dir } = r;
     if ((samples[i1].t - samples[i0].t) / 1000 < minSec) continue;
-    let apex = i0, peak = 0, vMin = Infinity, gLat = 0;
+    // piega della curva: quella tenuta per almeno mezzo secondo (vedi heldMax); corda a metà finestra
+    const held = heldMax(samples, (p, q) => dir * raw[q], i0, i1);
+    const peak = Math.max(0, held.v), apex = held.at;
+    let vMin = Infinity, gLat = 0;
     for (let k = i0; k <= i1; k++) {
-      // massimo robusto: il minimo su tre campioni vicini (niente picchi isolati)
-      const v = Math.min(...[k - 1, k, k + 1].filter(q => q >= i0 && q <= i1).map(q => dir * raw[q]));
-      if (v > peak) { peak = v; apex = k; }
       vMin = Math.min(vMin, samples[k].s);
       gLat = Math.max(gLat, Math.abs(samples[k].gx));
     }
@@ -406,7 +431,7 @@ export function matchTracks(A, B, { step = 10, near = 20, minLen = 300 } = {}) {
       }
     }
     const iA0 = PA[a0].i, iA1 = Math.min(A.length - 1, PA[a1].i + 1), iB0 = PB[b0].i, iB1 = Math.min(B.length - 1, PB[b1].i + 1);
-    const maxLean = (S, i0, i1) => { let m = 0; for (let i = i0; i <= i1; i++) if (S[i].s > 10) m = Math.max(m, Math.abs(S[i].l)); return m; };
+    const maxLean = (S, i0, i1) => Math.max(0, heldMax(S, p => p.s > 10 ? p.l : 0, i0, i1).v, heldMax(S, p => p.s > 10 ? -p.l : 0, i0, i1).v);
     const tA = (PA[a1].t - PA[a0].t) / 1000, tB = (PB[b1].t - PB[b0].t) / 1000, len = PA[a1].d - PA[a0].d;
     // pezzi di circa 100 m: chi ha guadagnato tempo in ognuno (per colorare la mappa)
     const pieces = [];

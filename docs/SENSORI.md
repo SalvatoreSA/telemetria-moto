@@ -133,8 +133,15 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
   11 (50-90), 18 (> 90); accelerometro 1,2-3 m/s² per asse. Si integra quasi come rumore bianco.
   Nel simulatore: opzione `vibe: 'real'` (giroscopio `7 + 0,1·kmh`, accelerometro `1,2 + 0,015·kmh`).
 - Il GPS (1 Hz) sottostima la piega di ~5° in curva: **non si usa per la piega**.
-- Il **massimo** di piega di una curva esce ~2° più alto (massimo di una stima rumorosa); la media no.
-  Documentato, non corretto.
+- Il **massimo** di piega usciva più alto del vero (massimo di una stima rumorosa); la media no. Da dic. 2026
+  il massimo è la **piega tenuta almeno 0,5 s** (`heldMax`, `HOLD_MS` in `js/track.js`): massimo del giro, picco
+  di ogni curva, confronto fra giri. Nel simulatore con `vibe: 'real'` (288 curve, 5 tipi): l'errore della piega
+  è ±2-4° e cambia lentamente (correlazione 0,6 a 1 s, 0,2-0,4 a 2 s), quindi una finestra corta lo filtra poco.
+  Picco su 0,3 s: +1,5° medio (curve veloci e dolci a 110 km/h +3,3°); su 0,5 s: +0,8° (+2,5°), RMS 3,0° → 2,8°;
+  su 1 s le rotonde scendono a −1,6°. Sui tre giri con diagnostica il massimo del giro cala di 0-1,5°
+  (16/12 mattina 28,4/27,2 → 27,7/27,0; 16/12 sera 26,1/28,6 → 25,1/27,1; 17/12 29,4/27,1 → 28,1/26,5).
+  L'eccesso che resta è l'errore della piega: si riduce solo migliorando la stima (prova
+  «piega massima di curva» in `test/sim-recorder.mjs`).
 - Limite noto: curva a 97 km/h (7:41) letta 14° contro ~5° di giroscopio e GPS: alta velocità + vibrazioni.
 - Esito del filtro attuale sul giro vero: versi imparati a 2:38 / 2:52; differenza dal vivo-finale
   RMS 1,07°; rumore sui rettilinei ~3,2°; massimi 29,6° sx / 27,6° dx (dal vivo 28,8° / 28,3°;

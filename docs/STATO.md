@@ -34,6 +34,11 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   `test/valida-osm.mjs` (piega contro la fisica col raggio delle strade di OpenStreetMap). Documento dell'audit
   (privato del proprietario, punteggio, piano, protocollo di validazione): https://claude.ai/artifact/L1EFcWvNLKdjq68ZMJaDzE
 
+- **Piega massima tenuta 0,5 s (17/12/2026)**: massimo del giro, picco di ogni curva e confronto fra giri
+  con la stessa regola (`heldMax` in `js/track.js`); eccesso medio sul vero da +1,5° a +0,8° nel simulatore.
+  Primo passo del piano: poi piega dall'imbardata scomposta, telefono in alto nelle esse, rifinitura di
+  velocità e posizione a fine giro, filtro unico.
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).
@@ -41,7 +46,9 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 
 ## Limiti noti
 
-- Massimo di piega per curva ~+2° col rumore vero (la media in curva è giusta).
+- Massimo di piega (tenuta 0,5 s, dic. 2026) ancora ~+0,8° sul vero col rumore vero, +2,5° nelle curve veloci e
+  dolci: è l'errore della piega stessa. I giri salvati prima conservano il massimo vecchio nella lista
+  (colonne `max_lean_*`) finché non si ricalcolano; curve e confronti usano già il nuovo.
 - A velocità alte (> 90 km/h) con molte vibrazioni una curva dolce può leggere troppo (caso 7:41 del 16/12: 14° contro ~5°).
 - Su iPhone la registrazione si ferma a schermo spento o app in secondo piano (limite del browser): l'app lo segnala.
 - Consumo misurato: ~8% di batteria in 36 minuti con diagnostica attiva (non urgente).

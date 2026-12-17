@@ -1,6 +1,6 @@
 // Prove della fusione dei sensori sul simulatore fisico (node test/sim-recorder.mjs): vedi sim-lib.mjs.
 import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, lastRefine } from '../js/recorder.js';
-import { stats } from '../js/track.js';
+import { stats, curves } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
 import { replay, report } from './replay.mjs';
 import { makeRun, clock, setSeed, G, RAD, dot, add, sc, cross, gauss, rnd, deviceAxes } from './sim-lib.mjs';
@@ -423,6 +423,39 @@ for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
   const ok = lk === 0 ? Math.abs(rf.leak) < 0.03 : Math.abs(Math.abs(rf.leak) - Math.abs(lk)) < 0.03;
   check(`${ios ? 'iPhone' : 'Android'}: imbardata nel rollio ${Math.round(lk * 100)}%: quota trovata e tolta a fine giro`, ok && Math.abs(err) < 2.5,
     `quota ${rf.leak}${rf.first ? ` (residuo iniziale ${rf.first.s} ± ${rf.first.se}${rf.steps ? `, ${rf.steps} passi` : ''}${rf.failed ? ', non risolta' : ''})` : ''}, piega in curva ${err > 0 ? '+' : ''}${err.toFixed(1)}° sul vero`);
+}
+
+// ---------------------------------------------------------------- piega massima (tenuta mezzo secondo)
+// Con le vibrazioni vere la piega stimata ha un errore di qualche grado che cambia lentamente: il
+// massimo istantaneo di una curva usciva in media +1,5° sul vero (+3,3° nelle curve veloci e
+// dolci). Con la piega tenuta almeno 0,5 s (heldMax in track.js) l'eccesso deve calare di almeno
+// mezzo grado sulle curve lunghe e veloci, e nelle curve brevi e rotonde non scendere sotto il vero
+// di più di un grado. L'eccesso che resta è l'errore della piega stessa, non del massimo.
+{
+  const warm = [[6, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: 60 }], [3, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: -60 }], [4, { v: 60 / 3.6 }]];
+  const groups = {
+    'curve lunghe e veloci': [[12, { v: 60 / 3.6, R: 80 }], [4, { v: 60 / 3.6 }], [12, { v: 60 / 3.6, R: -80 }], [4, { v: 110 / 3.6 }], [15, { v: 110 / 3.6, R: 400 }], [5, { v: 110 / 3.6 }], [15, { v: 110 / 3.6, R: -400 }]],
+    'curve brevi e rotonde': [[2, { v: 70 / 3.6, R: 70 }], [3, { v: 70 / 3.6 }], [2, { v: 70 / 3.6, R: -70 }], [3, { v: 50 / 3.6 }], [6, { v: 35 / 3.6, R: 20 }], [5, { v: 50 / 3.6 }], [6, { v: 35 / 3.6, R: -20 }]],
+  };
+  for (const [name, steps] of Object.entries(groups)) {
+    const d = [], old = [];
+    for (let seed = 1; seed <= 4; seed++) for (const ios of [false, true]) {
+      setSeed(seed * 7 + (ios ? 3 : 0)); clock.reset();
+      const run = makeRun({ ios, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+      run.drive(4, { v: 0 }); for (const s of [...warm, ...steps]) run.drive(...s); run.drive(4, { v: 60 / 3.6 });
+      const fin = run.rec.finalize(), tr = new Map(run.log.map(p => [p.t, p.trueLean]));
+      for (const c of curves(fin)) {
+        const T = fin.slice(c.i0, c.i1 + 1).map(p => tr.get(p.t)).filter(x => x != null);
+        if (T.length <= (c.i1 - c.i0) * 0.9) continue;
+        const top = Math.max(...T.map(x => c.dir * x)), L = fin.slice(c.i0, c.i1 + 1).map(p => c.dir * p.l);
+        d.push(c.lean - top);
+        old.push(Math.max(...L.map((x, i) => Math.min(x, L[i - 1] ?? x, L[i + 1] ?? x))) - top);   // prima: minimo su 3 campioni
+      }
+    }
+    const m = mean(d), mo = mean(old), sg = x => `${x >= 0 ? '+' : ''}${x.toFixed(2)}°`;
+    const ok = name.startsWith('curve lunghe') ? m < 2.2 && mo - m >= 0.5 : m > -1 && m < 1;
+    check(`piega massima di curva, ${name}: più vicina a quella vera`, d.length >= 30 && ok, `${d.length} curve, scarto medio ${sg(m)} (prima ${sg(mo)})`);
+  }
 }
 
 // ---------------------------------------------------------------- senza sensori di movimento (solo GPS)

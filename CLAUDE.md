@@ -64,4 +64,6 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 - Nel registratore Android e iPhone hanno convenzioni opposte su assi e segni: si **imparano dai dati**
   (mai dal nome del dispositivo). Ogni modifica alla fusione va provata col simulatore con
   `vibe: 'real'` e col ripasso del giro vero (`docs/SENSORI.md`).
-- Il massimo di piega per curva è ~2° più alto del vero con le vibrazioni reali: è noto e documentato.
+- Il massimo di piega (del giro, di ogni curva, del confronto) è la **piega tenuta almeno 0,5 s** (`heldMax` in
+  `js/track.js`): col rumore vero resta in media ~+0,8° sul vero (+2,5° nelle curve veloci e dolci), che è
+  l'errore della piega stessa. Non usare il massimo istantaneo di `l`.

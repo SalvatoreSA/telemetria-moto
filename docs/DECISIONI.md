@@ -34,7 +34,7 @@ Le più recenti in fondo.
 | Versi e assi imparati dai dati con test statistico | Android e iPhone hanno convenzioni opposte; con vibrazioni vere i voti singoli sono rumore. |
 | Kalman con pesi dal rumore misurato (dic. 2026) | Soluzione generale per "quanto fidarsi di giroscopio e accelerometro" in ogni situazione (curve lente brevi, curve veloci con vibrazioni), invece di soglie a mano. |
 | GPS non usato per la piega | Sottostima di ~5° in curva (1 punto al secondo). |
-| Massimo di piega per curva non corretto per il +2° del rumore | Correggerlo richiederebbe ipotesi sul rumore di ogni giro; documentato. |
+| Massimo di piega = piega tenuta almeno 0,5 s, senza togliere un rumore stimato (dic. 2026) | Toglie metà dell'eccesso del massimo senza ipotesi sul rumore di ogni giro. Provati anche 1 s (le rotonde scendono sotto il vero) e «massimo − rumore misurato sui rettilinei» (il rumore sui rettilinei è più alto di quello in curva: correggeva troppo, 2-4° sotto il vero). |
 | Diagnostica facoltativa con dati grezzi, ultime 5 per persona sul server | Analizzare giri veri senza appesantire il database. |
 | Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
 | Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |
