@@ -21,7 +21,8 @@ async function hold(page, sel) {
 // telefono; il giroscopio dà alpha, beta, gamma attorno a x, y, z come i telefoni veri)
 const SENSORS = () => {
   window.__sim = { yaw: 0 };
-  setInterval(() => window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+  // come i browser veri: a pagina nascosta niente eventi dei sensori
+  setInterval(() => document.visibilityState !== 'hidden' && window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
     accelerationIncludingGravity: { x: 0, y: 9.81, z: 0 }, acceleration: { x: 0, y: 0, z: 0 },
     rotationRate: { alpha: 0, beta: window.__sim.yaw, gamma: 0 }, interval: 20 })), 20);
 };
@@ -207,6 +208,17 @@ const SENSORS = () => {
   await page.click('.sheet [data-close]'); await page.waitForTimeout(300);
   const gpx = require('fs').readFileSync(await dl.path(), 'utf8');
   ok('giro: esportazione GPX', dl.suggestedFilename().endsWith('.gpx') && (gpx.match(/<trkpt /g) || []).length > 40 && (gpx.match(/<trkseg>/g) || []).length === 2, `${dl.suggestedFilename()}, ${(gpx.match(/<trkpt /g) || []).length} punti`);
+  // CSV di tutti i canali e qualità dei dati (fase 1), nel menu ⋯
+  const [dc] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#moreBtn').then(() => page.click('#csvBtn'))]);
+  const csvTxt = require('fs').readFileSync(await dc.path(), 'utf8').replace(/^\ufeff/, ''), csvRows = csvTxt.trim().split(/\r\n/);
+  ok('giro: esportazione CSV', dc.suggestedFilename().endsWith('.csv') && /^ora;t_s;lat;lon;velocita_kmh;piega_deg/.test(csvRows[0]) && csvRows.length > 100 && csvRows.slice(1).every(r => r.split(';').length === csvRows[0].split(';').length),
+    `${dc.suggestedFilename()}, ${csvRows.length - 1} righe, ${csvRows[0].split(';').length} colonne`);
+  const qd = await page.$('.sheet details');
+  if (qd) { await page.click('.sheet details summary'); await page.waitForTimeout(200); }
+  const qTxt = qd ? (await qd.textContent()).replace(/\s+/g, ' ') : '';
+  ok('giro: qualità dei dati nel menu', /letture al secondo/.test(qTxt) && /posizioni al secondo/.test(qTxt) && /G laterale è calcolata/.test(qTxt), qTxt.slice(0, 120));
+  await shot('07d-ride-more');
+  await page.click('.sheet [data-close]'); await page.waitForTimeout(300);
   // confronto con un altro giro sullo stesso cerchio, più lento
   const otherId = await page.evaluate(async () => {
     const api = await import('./js/api.js');

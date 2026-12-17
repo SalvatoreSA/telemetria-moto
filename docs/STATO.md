@@ -29,6 +29,10 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   preciso; campioni senza GPS registrati per 2 minuti; quota d'imbardata nel rollio stimata a fine giro;
   esportazione CSV di tutti i canali; G laterale indicata come calcolata; diagnostica attiva di serie (v2, con
   istante del fix e intervallo dei sensori); resoconto di `replay.mjs` con qualità e prove da fermi.
+  Poi: tratti senza GPS (galleria, posizione stimata) tratteggiati sulla mappa; quota d'imbardata solo per il
+  giro, fino al punto fisso; `scripts/ricalcola.mjs` (ricalcolo dei giri salvati dalla diagnostica) e
+  `test/valida-osm.mjs` (piega contro la fisica col raggio delle strade di OpenStreetMap). Documento dell'audit
+  (privato del proprietario, punteggio, piano, protocollo di validazione): https://claude.ai/artifact/L1EFcWvNLKdjq68ZMJaDzE
 
 ## Rimandato (deciso dal proprietario)
 
@@ -68,7 +72,6 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   il 17/12), quindi ora vale solo per il giro (punto fisso a fine giro, niente riporto né correzione dal vivo).
   Verificata con le strade di OpenStreetMap su 27 curve: non peggiora nulla, ma i dati esterni non distinguono
   il valore esatto (sposta la media in curva di 0,2-0,3°). Pesa sui picchi: piazza Sannazaro 31,1° → 29,4°.
-- Interfaccia della fase 1 (CSV, qualità dei dati, etichette) provata solo con i test di modulo: manca l'e2e.
 
 ## Idee non ancora decise
 

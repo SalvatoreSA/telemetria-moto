@@ -142,11 +142,28 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 ## Come verificare una modifica
 
-1. `npm test` → `test/sim-recorder.mjs` (188 controlli: Android/iPhone, supporti storti, sterzo,
-   cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente) + `test/track-tests.mjs` (30).
+1. `npm test` → `test/sim-recorder.mjs` (196 controlli: Android/iPhone, supporti storti, sterzo,
+   cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente,
+   imbardata nel rollio) + `test/track-tests.mjs` (30).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi
    `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`. Stampa versi imparati, piega,
    urti, curve, passi di calibrazione e consumi.
 3. Confronti di precisione su più semi: `test/sim-lib.mjs` (`makeRun({ vibe: 'real', ... })`).
-4. Ricalcolare un giro già salvato con la fusione nuova: prima copia in `ride_tracks_backup`, poi
-   aggiornare `ride_tracks` e i massimi in `rides` (va riassunto al proprietario).
+4. Piega contro la fisica con le strade vere: `NODE_USE_ENV_PROXY=1 node test/valida-osm.mjs file.json.gz …`
+   (raggio delle curve da OpenStreetMap, vedi "Rollio sporcato dall'imbardata").
+5. Ricalcolare un giro già salvato con la fusione nuova: `node scripts/ricalcola.mjs file.json.gz --sql giro.sql`
+   (copia prima in `ride_tracks_backup`, vedi `docs/OPERAZIONI.md`; va riassunto al proprietario).
+
+## Trappole viste lavorando (fase 1, dic. 2026)
+
+- Integrare l'accelerometro da solo per più di qualche secondo è inutile sul manubrio: in 20 s di galleria la
+  velocità andava a 3,6 km/h. Per questo la velocità si tiene e se ne tiene l'incertezza.
+- Un controllo stretto sulla velocità GPS (scartare se lontana dalla stima) scarta troppi fix buoni: la stima
+  dell'accelerometro deriva. Restano solo regole fisiche (fix estrapolati, salti impossibili, ripresa).
+- In node non c'è `localStorage`: calibrazione e ritardo GPS non passano tra un test e l'altro (voluto).
+- `test/replay.mjs` non imposta `p0`: i tempi dei campioni seguono `Date.now()` come prima.
+- Una prova con `vibe: 'real'` senza `probe` può non imparare il verso del rollio: usare `probe` come nei test esistenti.
+- Le prove del simulatore condividono il generatore di numeri casuali: una prova senza `setSeed` cambia esito se
+  se ne aggiunge una prima (è successo alla prova "solo GPS"). Ogni prova nuova con `setSeed`.
+- Nell'e2e i sensori finti si fermano a pagina nascosta, come nei browser veri: altrimenti il registratore
+  continua coi campioni senza GPS e l'interruzione non risulta.
