@@ -81,5 +81,15 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
    `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`. Stampa versi imparati, piega,
    urti, curve, passi di calibrazione e consumi.
 3. Confronti di precisione su più semi: `test/sim-lib.mjs` (`makeRun({ vibe: 'real', ... })`).
-4. Ricalcolare un giro già salvato con la fusione nuova: prima copia in `ride_tracks_backup`, poi
+4. Confronto con un riferimento esterno: `node test/riferimento.mjs dati.csv [--rumore]` (formato del
+   CSV e opzioni in testa al file). Converte sensori, GPS e piega vera di un altro strumento in una
+   registrazione diagnostica, la ripassa nel registratore e dà scarto, RMS, ritardo, errore per
+   velocità e massimi per curva, dal vivo e a fine giro. `--rumore` aggiunge le vibrazioni del
+   telefono vero ai dati puliti di un'IMU di precisione. `--prova` usa un giro sintetico con piega
+   nota (è in `npm test`): senza rumore RMS 0,05°, col rumore del telefono ~2,1° a fine giro, massimi
+   delle curve entro ~1°.
+   Candidato: dataset VIROLO++ (Honda CBF1000 in pista a La Ferté-Gaucher, GPS RTK, Recherche Data
+   Gouv, DOI 10.57745/33XGMP, licenza Etalab 2.0). Il 17/12/2026 il sito era in manutenzione: formato
+   dei file e origine del rollio di riferimento ancora da verificare.
+5. Ricalcolare un giro già salvato con la fusione nuova: prima copia in `ride_tracks_backup`, poi
    aggiornare `ride_tracks` e i massimi in `rides` (va riassunto al proprietario).

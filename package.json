@@ -5,7 +5,7 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "test": "node test/sim-recorder.mjs && node test/track-tests.mjs",
+    "test": "node test/sim-recorder.mjs && node test/track-tests.mjs && node test/riferimento.mjs --prova > /dev/null && echo riferimento esterno: prova superata",
     "test:backend": "node test/backend.mjs",
     "test:e2e": "node test/e2e.cjs"
   },

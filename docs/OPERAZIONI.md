@@ -18,11 +18,12 @@ Prima cosa da fare: leggere `CLAUDE.md`, poi `docs/STATO.md`, poi il documento d
 
 | Comando | Cosa prova | Quando |
 |---|---|---|
-| `npm test` | simulatore sensori (178) + tracce (17) | sempre |
+| `npm test` | simulatore sensori (178) + tracce (17) + convertitore del riferimento esterno (giro sintetico) | sempre |
 | `NODE_USE_ENV_PROXY=1 node test/backend.mjs` | regole di accesso e funzioni sul backend vero (crea utenti `zz_…`) | se cambi database o `api.js` |
 | `SAFE=1 node test/e2e.cjs` | l'app intera nel browser: telefono (con tacche iPhone simulate), orizzontale, PC, admin con `ADMIN_SQL=1` | se cambi l'interfaccia |
 | `node test/perf.cjs` | reattività su telefono lento simulato | se cambi caricamenti, grafici, mappa |
 | `node test/replay.mjs file.json.gz` | ripassa un giro vero nel registratore | se cambi i sensori |
+| `node test/riferimento.mjs dati.csv` | piega confrontata con un riferimento esterno (dataset, IMU di precisione) | se cambi i sensori |
 
 E2E locale: prima `python3 -m http.server 8080 --bind 127.0.0.1` (in sottofondo), poi
 `SAFE=1 ADMIN_SQL=1 SHOTS=/percorso/cartella node test/e2e.cjs` e guarda le schermate.

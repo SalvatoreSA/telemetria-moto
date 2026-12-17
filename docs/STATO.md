@@ -31,6 +31,9 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 ## Limiti noti
 
 - Massimo di piega per curva ~+2° col rumore vero (la media in curva è giusta).
+- Precisione della piega mai confrontata con uno strumento vero: c'è il confronto pronto
+  (`test/riferimento.mjs`), manca il dato. Candidato il dataset VIROLO++ (sito in manutenzione il 17/12);
+  in alternativa un riferimento nostro (GoPro o secondo telefono fissato al telaio).
 - A velocità alte (> 90 km/h) con molte vibrazioni una curva dolce può leggere troppo (caso 7:41 del 16/12: 14° contro ~5°).
 - Su iPhone la registrazione si ferma a schermo spento o app in secondo piano (limite del browser): l'app lo segnala.
 - Consumo misurato: ~8% di batteria in 36 minuti con diagnostica attiva (non urgente).
