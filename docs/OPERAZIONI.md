@@ -5,7 +5,8 @@
 Serve una sessione di Claude Code (meglio nel cloud) con:
 - il repository `SalvatoreSA/telemetria-moto` (permesso di push su `main`);
 - rete verso: `salvatoresa.github.io`, `cipomofjapihjneruiqg.supabase.co`, `api.supabase.com`,
-  `tile.openstreetmap.org` e `*.basemaps.cartocdn.com` (mappe nelle prove), più npm;
+  `tile.openstreetmap.org` e `*.basemaps.cartocdn.com` (mappe nelle prove), `api.openstreetmap.org`
+  (verifica della piega con le strade vere, `test/valida-osm.mjs`), più npm;
 - un **segreto di rete per `api.supabase.com`** (token personale di Supabase) salvato nell'ambiente:
   il proxy lo aggiunge da solo. Per questo gli script usano `Authorization: Bearer proxy-injected`
   e la CLI un token finto in `SUPABASE_ACCESS_TOKEN` (`sbp_` seguito da 40 zeri: il proxy lo sostituisce).
@@ -23,6 +24,7 @@ Prima cosa da fare: leggere `CLAUDE.md`, poi `docs/STATO.md`, poi il documento d
 | `SAFE=1 node test/e2e.cjs` | l'app intera nel browser: telefono (con tacche iPhone simulate), orizzontale, PC, admin con `ADMIN_SQL=1` | se cambi l'interfaccia |
 | `node test/perf.cjs` | reattività su telefono lento simulato | se cambi caricamenti, grafici, mappa |
 | `node test/replay.mjs file.json.gz` | ripassa un giro vero nel registratore | se cambi i sensori |
+| `NODE_USE_ENV_PROXY=1 node test/valida-osm.mjs file.json.gz …` | piega nelle curve contro la fisica, col raggio delle strade di OpenStreetMap | se cambi la piega rifinita |
 
 E2E locale: prima `python3 -m http.server 8080 --bind 127.0.0.1` (in sottofondo), poi
 `SAFE=1 ADMIN_SQL=1 SHOTS=/percorso/cartella node test/e2e.cjs` e guarda le schermate.

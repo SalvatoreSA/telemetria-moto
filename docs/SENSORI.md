@@ -69,9 +69,26 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
 Su finestre di 3 s il rollio integrato meno la piega rifinita è proporzionale all'imbardata: 5,9% (IC95
 4,8-7,0%) il 16/12 e 4,9% (3,4-6,4%) il 17/12, come un asse "avanti" del telefono inclinato di circa 3° su
 quello di rollio vero. In una rotonda (120° di imbardata) fa 6° di piega finta che il filtro dal vivo toglie
-solo dopo. `refineLean` stima la quota (`fitLeak`, finestre non sovrapposte sopra 15 km/h) e la toglie solo se
-è oltre 3 errori standard, fino a due giri; il valore va in `cal.rollLeak` e dal giro dopo il registratore la
-toglie anche dal vivo (`this.roll = wf − leak·wu`). I campioni salvano `dy` (imbardata grezza) accanto a `dr`.
+solo dopo. `refineLean` stima la quota (`fitLeak`, finestre non sovrapposte sopra 15 km/h); se il residuo senza
+correzione è oltre 3 errori standard, `solveLeak` cerca il punto fisso (residuo nullo) con le secanti: la piega
+rifinita assorbe parte della correzione (il residuo scende di 0,5-0,9 per unità di quota, non di 1), quindi un
+solo passo correggeva a metà. Se il punto fisso non c'è o esce da ±0,2 non si toglie nulla. I campioni salvano
+`dy` (imbardata grezza) accanto a `dr`; `quality.leak` salva quota, residuo iniziale e passi.
+
+**Solo per il giro, mai riportata (decisione del 17/12/2026).** Sui giri veri la quota cambia da giro a giro
+anche sullo stesso telefono (−6% e −17% il 16/12, Peppe +8% il 17/12): riportarla al giro dopo e toglierla dal
+vivo, come faceva la prima versione (`cal.rollLeak`), avrebbe applicato il valore di un altro giro. Le
+calibrazioni vecchie con `rollLeak` lo ignorano. Prova nel simulatore: opzione `leak` di `makeRun`.
+
+**Verifica con dati esterni** (`test/valida-osm.mjs`, 17/12): 27 curve strette dei tre giri con diagnostica,
+raggio dalla geometria delle strade di OpenStreetMap, piega fisica `atan(v²/gR)` con e senza la sezione della
+gomma (Cossalter: `+ asin(t·sin φ/(h − t))`, t = 0,08 m, h = 0,55 m). Piega misurata: +1,6° sulla formula di
+base e −1,1° su quella con la gomma (rms ~3°, dovuto soprattutto alla corsia: il raggio di OSM è quello della
+mezzeria); senza quota +1,4° e −1,3°. Nelle 7 curve oltre 150° di imbardata: 0,0° con la quota, −0,3° senza.
+La quota sposta la piega media in curva di 0,2-0,3°, sotto quello che i dati esterni possono distinguere: la
+verifica conferma che toglierla non peggiora nulla, non il valore esatto. Pesa sui picchi delle curve lunghe
+(piazza Sannazaro: massimo 31,1° → 29,4°). Unica rotonda segnata in OSM nei tre giri: piazza Sannazaro (R 24 m),
+dove però la velocità all'uscita della galleria è incerta.
 
 ## Qualità dei dati (`Recorder.quality()`)
 

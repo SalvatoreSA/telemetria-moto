@@ -68,7 +68,7 @@ function deviceAxes(psi, phi, mount, delta = 0) {
 const H = 1.0;   // altezza del telefono da terra (m)
 // side: telefono spostato di lato rispetto al centro della moto (m, + a destra)
 export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0, diag = false, noSpeed = false,
-  order = 'xyz', gyroOrder = null, steer = false, probe = null, vibe = null, gpsLag = 0 } = {}) {
+  order = 'xyz', gyroOrder = null, steer = false, probe = null, vibe = null, gpsLag = 0, leak = 0 } = {}) {
   const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0, P: [] };
   const crashes = [];
   const sgn = ios ? -1 : 1;
@@ -146,7 +146,8 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
       st.P.push(P); if (st.P.length > 3) st.P.shift();
       const aKin = st.P.length === 3 ? st.P[2].map((x, i) => (x - 2 * st.P[1][i] + st.P[0][i]) / (dt * dt))
         : add(sc(axes.f, aLong), sc(axes.rh, st.v * st.psiDot));
-      const omega = add([0, 0, -st.psiDot], sc(axes.f, phiDot), sc(axes.sAx, -deltaDot));
+      // leak: quota d'imbardata che finisce nel rollio misurato (vedi refineLean), come sui telefoni veri
+      const omega = add([0, 0, -st.psiDot], sc(axes.f, phiDot - leak * st.psiDot), sc(axes.sAx, -deltaDot));
       const kmh = st.v * 3.6, quiet = lie || st.phoneOff;
       const vib = lie ? 0.03 : st.phoneOff ? 0.2 : vibe === 'real' ? 1.2 + 0.015 * kmh : st.v > 0.5 ? 0.5 : 0.3;
       const gN = quiet ? 0.1 : vibe === 'real' ? 7 + 0.1 * kmh : 0.8;

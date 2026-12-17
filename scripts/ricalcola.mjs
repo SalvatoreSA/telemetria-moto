@@ -33,7 +33,7 @@ for (const k of cols) if (String(old[k]) !== String(st[k])) console.log(`  ${k}:
 const cv = curves(samples);
 console.log(`  curve: ${cv.length}; le 5 più piegate: ${[...cv].sort((a, b) => b.lean - a.lean).slice(0, 5).map(c => `${c.dir > 0 ? 'dx' : 'sx'} ${c.lean.toFixed(1)}°`).join(', ')}`);
 const lg = res.quality.gps.lag, lk = res.quality.leak;
-console.log(`  ritardo GPS ${lg.lag} s (${lg.from}) · quota d'imbardata ${lk?.used ?? '–'}${lk?.fit ? ` (residuo ${lk.fit.s} ± ${lk.fit.se}${lk.fit.ok ? ', applicato' : ''})` : ''}`);
+console.log(`  ritardo GPS ${lg.lag} s (${lg.from}) · quota d'imbardata ${lk?.used ?? '–'}${lk?.first ? ` (residuo senza correzione ${lk.first.s} ± ${lk.first.se}${lk.failed ? ', punto fisso non trovato' : lk.steps ? `, ${lk.steps} passi` : ', non netto'})` : ''}`);
 
 const si = args.indexOf('--sql');
 if (si >= 0) {

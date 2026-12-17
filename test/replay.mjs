@@ -22,7 +22,8 @@ export function readDiag(file) {
 }
 
 // Rigioca le righe nel registratore. Restituisce lo stato a ogni campione e il giro finale.
-export function replay(data, { fresh = false } = {}) {
+// keepRaw: restituisce anche i campioni grezzi e lo stato di fine giro (per rifare la fine giro con altre scelte)
+export function replay(data, { fresh = false, keepRaw = false } = {}) {
   const meta = data.meta;
   const rows = data.chunks.flat();
   const prevNow = Object.getOwnPropertyDescriptor(performance, 'now'), prevDate = Date.now;
@@ -69,9 +70,10 @@ export function replay(data, { fresh = false } = {}) {
       } else if (r[0] === 3) events.push({ t: r[1], kind: r[2], data: r[3] });
     }
     const quality = rec.quality();
+    const raw = keepRaw ? { samples: structuredClone(rec.samples), state: rec.finishState() } : null;
     const samples = rec.finalize();
     quality.leak = rec.quality().leak;
-    return { meta, rows, rec, trace, samples, crashes, events, learnedAt, quality };
+    return { meta, rows, rec, trace, samples, crashes, events, learnedAt, quality, raw };
   } finally {
     if (prevNow) Object.defineProperty(performance, 'now', prevNow); else delete performance.now;
     Date.now = prevDate;
@@ -186,7 +188,8 @@ export function report(res) {
     say(`  GPS: ${q.gps.hz} fix/s, ${q.gps.dup} ripetuti, precisione ${q.gps.acc50} m / ${q.gps.acc95} m (95%), ${q.gps.no_speed} senza velocità, ${q.gps.coast} estrapolati (galleria), ${q.gps.rejected} velocità scartate${q.gps.ts_age_ms != null ? `, età del fix all'arrivo ${q.gps.ts_age_ms} ms` : ''}`);
     const lg = q.gps.lag;
     say(`  ritardo della velocità GPS: ${lg.lag} s (${lg.from || 'non stimato'}${lg.r != null ? `, correlazione ${lg.r} contro ${lg.r0} senza ritardo, ${lg.n} coppie` : ''})`);
-    if (q.leak) say(`  quota d'imbardata nel rollio usata a fine giro: ${q.leak.used}${q.leak.fit ? ` · residuo ${q.leak.fit.s} ± ${q.leak.fit.se} su ${q.leak.fit.n} finestre di 3 s${q.leak.fit.ok ? ' (applicato)' : ' (non netto)'}` : ''}`);
+    if (q.leak) { const L = q.leak, f0 = L.first;
+      say(`  quota d'imbardata nel rollio usata a fine giro: ${L.used}${f0 ? ` · residuo senza correzione ${f0.s} ± ${f0.se} su ${f0.n} finestre di 3 s${!f0.ok ? ' (non netto)' : L.failed ? ' (punto fisso non trovato, non applicata)' : ` → ${L.fit.s} ± ${L.fit.se} dopo ${L.steps} passi`}` : ''}`); }
     if (q.blind) say(`  campioni senza GPS (posizione stimata): ${q.blind}`);
   }
   // prove da fermi (protocollo di validazione): tratti di almeno 20 s sotto 1 km/h

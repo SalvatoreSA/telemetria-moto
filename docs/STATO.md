@@ -43,7 +43,7 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Consumo misurato: ~8% di batteria in 36 minuti con diagnostica attiva (non urgente).
 - Giri ricalcolati con la fase 1 dalla diagnostica il 17/12 (`scripts/ricalcola.mjs`, copie in `ride_tracks_backup`):
   `0c710696-…` (16/12 mattina), `d492bacf-…` (16/12 sera), `c8902c42-…` (17/12, piazza Sannazaro: massimo sx
-  35,3° → 31,1°). **Manca `e8ca3420-…`** (16/12, Peppe): la sua diagnostica non è sul server (era solo un file
+  35,3° → 29,4°). **Manca `e8ca3420-…`** (16/12, Peppe): la sua diagnostica non è sul server (era solo un file
   allegato); per ricalcolarlo va reinviata dal telefono o riallegata. Le analisi AI di questi giri sono
   di prima: si possono rifare (i dati sono cambiati).
 - I due giri di Peppe (account di prova) sono pubblici, visibili da Esplora.
@@ -63,11 +63,11 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   strada che si chiude (l'app non lo distingue); i modelli gratuiti a volte sono prolissi o sbagliano qualche parola.
 
 - Rotonda di piazza Sannazaro (17/12, `c8902c42-…`): letta 47° dal vivo e 35,2° nel giro salvato, ma era
-  probabilmente tra 20 e 31° (velocità GPS sbagliata all'uscita della galleria). Ricalcolato: 31,1°.
-- Quota d'imbardata nel rollio (fase 1): la stima non è stabile. Sullo stesso telefono −6% (16/12 mattina) e
-  −17% (16/12 sera); su quello di Peppe +4% applicato, ma il valore coerente coi dati sarebbe ~+8% (la stima si
-  ferma a metà: dopo il primo passo il residuo resta sotto i 3 errori standard). Cambia solo i picchi nelle
-  rotonde (1-4°), non la media in curva. Decisione aperta (vedi `docs/HANDOVER.md`).
+  probabilmente tra 20 e 31° (velocità GPS sbagliata all'uscita della galleria). Ricalcolato: 29,4°.
+- Quota d'imbardata nel rollio: cambia da giro a giro anche sullo stesso telefono (−6% e −17% il 16/12, +8% Peppe
+  il 17/12), quindi ora vale solo per il giro (punto fisso a fine giro, niente riporto né correzione dal vivo).
+  Verificata con le strade di OpenStreetMap su 27 curve: non peggiora nulla, ma i dati esterni non distinguono
+  il valore esatto (sposta la media in curva di 0,2-0,3°). Pesa sui picchi: piazza Sannazaro 31,1° → 29,4°.
 - Interfaccia della fase 1 (CSV, qualità dei dati, etichette) provata solo con i test di modulo: manca l'e2e.
 
 ## Idee non ancora decise

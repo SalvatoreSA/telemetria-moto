@@ -38,3 +38,4 @@ Le più recenti in fondo.
 | Diagnostica facoltativa con dati grezzi, ultime 5 per persona sul server | Analizzare giri veri senza appesantire il database. |
 | Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
 | Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |
+| Quota d'imbardata nel rollio solo per il giro, mai riportata né usata dal vivo | 17/12/2026: cambia da giro a giro sullo stesso telefono; verificata con le strade di OpenStreetMap invece che con una prova in moto. |

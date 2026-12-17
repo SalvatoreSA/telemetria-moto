@@ -82,8 +82,7 @@ export function calibrationFrom(mean, previous) {
   const same = previous && previous.up && previous.fwd && dot(previous.up, up) > 0.8 && dot(previous.fwd, fwd) > 0.8;
   let fwdAdj = null;
   if (same && previous.fwdAdj) { const fa = sub(previous.fwdAdj, scale(up, dot(previous.fwdAdj, up))); if (norm(fa) > 0.5) fwdAdj = unit(fa); }
-  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj, steer: same ? previous.steer ?? null : null,
-    rollLeak: same && Number.isFinite(previous.rollLeak) ? previous.rollLeak : null };
+  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj, steer: same ? previous.steer ?? null : null };
 }
 
 // Calibrazione: moto dritta e ferma per qualche secondo. Le vibrazioni del motore acceso
@@ -576,13 +575,13 @@ export class LeanKF {
 
 // Fine giro sui campioni: raddrizza quelli presi con un verso poi rivelatosi sbagliato e ricalcola
 // la piega su tutto il giro (refineLean) con i versi definitivi.
-export function finishSamples(samples, { yaw = 1, long = 1, roll = 0, mountOff = 0, steer = false, leak = 0 } = {}) {
+export function finishSamples(samples, { yaw = 1, long = 1, roll = 0, mountOff = 0, steer = false, leak = 0, solve = true } = {}) {
   for (const p of samples) {
     if (p.ys !== undefined) { if (p.ys && p.ys !== yaw) { p.l = -p.l; p.gx = -p.gx; if (p.w != null) p.w = -p.w; } delete p.ys; }
     if (p.ls !== undefined) { if (p.ls && p.ls !== long) p.gy = -p.gy; delete p.ls; }
     delete p.u;
   }
-  return refineLean(samples, { yaw, roll, mountOff, steer, leak });
+  return refineLean(samples, { yaw, roll, mountOff, steer, leak, solve });
 }
 
 // Giro interrotto (telefono spento, pagina chiusa) salvato senza riprenderlo: i campioni salvati sul
@@ -608,10 +607,15 @@ export function finishStored(samples, cal = loadCalibration()) {
 // rollio vero: supporto, forcella, telefono sullo sterzo). In una rotonda (120° di imbardata) sono 6°
 // di piega in più che il filtro dal vivo corregge solo dopo l'uscita. A fine giro la quota si stima
 // dai dati (dr − leak·dy contro la piega rifinita) e si toglie solo se è netta (oltre 3 errori
-// standard); il valore resta nella calibrazione e il registratore la toglie anche dal vivo.
+// standard). La piega rifinita assorbe parte della correzione (il residuo scende di 0,5-0,9 per ogni
+// unità di quota, non di 1), quindi la quota si cerca fino al punto in cui il residuo si annulla
+// (metodo delle secanti, il residuo è lineare nella quota). Vale solo per il giro: sullo stesso
+// telefono è venuta −6% e −17% in due giri dello stesso giorno, quindi non si riporta al giro dopo
+// né si usa dal vivo.
 let LAST_REFINE = null;
 export const lastRefine = () => LAST_REFINE;
-export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = false, leak = 0 } = {}) {
+// solve: false tiene la quota data (per le verifiche: test/valida-osm.mjs)
+export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = false, leak = 0, solve = true } = {}) {
   const raw = p => p.kr !== undefined;
   const st = samples.filter(p => raw(p) && p.st).map(p => p.or);
   const mo = st.length >= 50 ? median(st) : mountOff;
@@ -629,16 +633,7 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = f
   const run = lk => { for (const [a, b] of segs) smoothSegment(samples, a, b, roll, lk); };
   run(leak);
   LAST_REFINE = { leak, fit: null };
-  if (roll && samples.some(p => p.dy !== undefined)) {
-    for (let it = 0; it < 2; it++) {
-      const f = fitLeak(samples, segs, roll, leak);
-      LAST_REFINE = { leak, fit: f };
-      if (!f || !f.ok) break;
-      leak = clamp(leak + f.s, -0.2, 0.2);
-      LAST_REFINE = { leak, fit: f };
-      run(leak);
-    }
-  }
+  if (solve && roll && samples.some(p => p.dy !== undefined)) LAST_REFINE = solveLeak(samples, segs, roll, leak, run);
   for (const p of samples) {
     // piega "richiesta" con la velocità troppo incerta (σ oltre 5°): non si salva
     if (p.k !== undefined) p.k = p.kv > 25 ? undefined : Math.round(p.k * 10) / 10;
@@ -649,6 +644,29 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = f
     delete p.kr; delete p.tr; delete p.gq; delete p.or; delete p.vb; delete p.dr; delete p.dy; delete p.kv; delete p.sw; delete p.st; delete p.A;
   }
   return samples;
+}
+// Punto fisso della quota: parte dal residuo misurato con la quota data; se è netto, secanti fino a
+// residuo trascurabile (meno di mezzo errore standard). Se il residuo non scende al crescere della
+// quota, o il punto fisso esce da ±0,2 (asse inclinato più di ~11°: non è un supporto), si torna alla
+// quota di partenza.
+function solveLeak(S, segs, roll, L0, run) {
+  const f0 = fitLeak(S, segs, roll, L0);
+  if (!f0 || !f0.ok) return { leak: L0, fit: f0, first: f0 };
+  let La = L0, ra = f0.s, Lb = clamp(L0 + f0.s, -0.2, 0.2), f = null, steps = 0;
+  for (; steps < 6; steps++) {
+    run(Lb);
+    f = fitLeak(S, segs, roll, Lb);
+    if (!f) break;
+    if (Math.abs(f.s) < f.se / 2) break;
+    const slope = (f.s - ra) / (Lb - La);
+    if (!(slope < -0.2)) { f = null; break; }
+    const Lc = Lb - f.s / slope;
+    if (Math.abs(Lc) > 0.2) { f = null; break; }
+    La = Lb; ra = f.s; Lb = Lc;
+  }
+  if (!f || Math.abs(f.s) > 2 * f.se) { run(L0); return { leak: L0, fit: f0, first: f0, failed: true }; }
+  const r = v => Math.round(v * 1e4) / 1e4;
+  return { leak: r(Lb), fit: f, first: f0, steps: steps + 1 };
 }
 // quota di imbardata finita nel rollio, su finestre di 3 s (30 campioni) che non si sovrappongono,
 // in marcia (sopra 15 km/h): y = Σ(dr − leak·dy) − roll·Δl, x = Σdy, y ≈ s·x
@@ -722,8 +740,6 @@ export class Recorder {
     // telefono sullo sterzo: già noto per questo supporto, o da scoprire da fermi (vedi steerCheck)
     // (finché l'ordine degli assi non è deciso si tiene il conto per entrambi)
     this.steerOn = !!this.cal?.steer; this.steerAcc = { xyz: { n: 0, u: 0, f: 0 }, zxy: { n: 0, u: 0, f: 0 } }; this._sw = {}; this.steerTilt = 0;
-    // quota di imbardata che finisce nel rollio (vedi refineLean), imparata nei giri precedenti
-    this.leak = this.cal && Number.isFinite(this.cal.rollLeak) ? clamp(this.cal.rollLeak, -0.2, 0.2) : 0;
     // ritardo del GPS (vedi GpsLag) e storia recente di velocità, posizione e accelerazione
     // integrata, per confrontare ogni fix con lo stato di quando è stato misurato
     this.gpsLag = new GpsLag(loadGpsLag());
@@ -784,7 +800,7 @@ export class Recorder {
       imu: { n: Q.imu, hz: dur ? r1(Q.imu / dur) : null, interval: Q.interval, gaps: Q.imuGap, lost_s: r1(Q.imuLostMs / 1000), max_ms: Math.round(Q.imuMaxMs) },
       gps: { n: Q.fix, hz: dur ? Math.round(Q.fix / dur * 100) / 100 : null, dup: Q.dup, acc50: r1(pct(Q.acc, 0.5)), acc95: r1(pct(Q.acc, 0.95)), no_speed: Q.noSpeed, coast: Q.coast,
         rejected: Q.rejected, ts_age_ms: Q.tsAge.length ? Math.round(pct(Q.tsAge, 0.5)) : null, lag: this.gpsLag.summary() },
-      blind: Q.ng, leak: rf ? { used: rf.leak, fit: rf.fit } : null,
+      blind: Q.ng, leak: rf ? { used: rf.leak, fit: rf.fit, first: rf.first ?? null, steps: rf.steps ?? 0, failed: !!rf.failed } : null,
     };
   }
 
@@ -792,17 +808,11 @@ export class Recorder {
   // piega viene ricalcolata su tutta la registrazione con i versi definitivi.
   // stato che serve alla fine giro (versi, errore di montaggio, sterzo)
   finishState() {
-    return { yaw: this.sYaw.value, long: this.sLong.value, roll: this.sRoll.known ? this.sRoll.value : 0, mountOff: this.mountOff, steer: this.steerOn, leak: this.leak };
+    return { yaw: this.sYaw.value, long: this.sLong.value, roll: this.sRoll.known ? this.sRoll.value : 0, mountOff: this.mountOff, steer: this.steerOn };
   }
   finalize() {
     try { localStorage.removeItem(FIN_KEY); } catch {}
     const out = finishSamples(this.samples, this.finishState());
-    // quota d'imbardata nel rollio stimata a fine giro: vale per i giri dopo (stesso supporto)
-    const rf = lastRefine();
-    if (this.cal && rf && rf.fit && rf.fit.ok && rf.leak !== this.leak) {
-      this.cal.rollLeak = Math.round(rf.leak * 1e4) / 1e4;
-      try { saveCalibration(this.cal); } catch {}
-    }
     return out;
   }
 
@@ -1076,8 +1086,8 @@ export class Recorder {
       // rumore (la piega vera cambia poco in 1/60 s); serve a pesare il giroscopio (vedi gq)
       if (this._wfPrev != null && dt < 0.05) { const d = (wf - this._wfPrev) / RAD; this.acc.rn += d * d; this.acc.rc++; this.acc.md += dt; }
       this._wfPrev = wf;
-      // rollio senza la quota di imbardata finita nell'asse "avanti" (vedi refineLean)
-      this.roll = wf - this.leak * wu;
+      // (la quota d'imbardata finita nel rollio si toglie solo a fine giro, vedi refineLean)
+      this.roll = wf;
       this._wfRaw = wf; this._wuRaw = wu;
       this._omegaAvg += this.omega; this._omegaN++;
       this._yawInt += this.omega * dt;

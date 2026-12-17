@@ -1,5 +1,5 @@
 // Prove della fusione dei sensori sul simulatore fisico (node test/sim-recorder.mjs): vedi sim-lib.mjs.
-import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored } from '../js/recorder.js';
+import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, lastRefine } from '../js/recorder.js';
 import { stats } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
 import { replay, report } from './replay.mjs';
@@ -407,9 +407,29 @@ for (const ios of [false, true]) {
     `ritardo ${lg.lag} s (r ${lg.r}, senza ritardo ${lg.r0}), errore velocità ${errV.toFixed(1)} km/h, piega in curva ${errL.toFixed(1)}°`);
 }
 
+// ---------------------------------------------------------------- imbardata nel rollio
+// Una parte dell'imbardata finisce nel rollio misurato (16-17/12: da −17% a +8% secondo il giro). A fine
+// giro la quota va trovata fino al punto fisso e tolta; senza quota non va inventata. Rotonde a 35 km/h
+// e curve a 60: nelle rotonde la quota pesa di più (tanta imbardata).
+for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
+  clock.reset(); setSeed(21);
+  const { rec, drive, log } = makeRun({ ios, vibe: 'real', leak: lk, mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+  drive(4, { v: 0 });
+  for (const [sec, o] of warm) drive(sec, o);
+  for (let i = 0; i < 10; i++) { drive(5, { v: 35 / 3.6, accel: 3 }); drive(9, { v: 35 / 3.6, R: i % 2 ? 18 : -18 }); drive(5, { v: 60 / 3.6, accel: 3 }); drive(6, { v: 60 / 3.6, R: i % 2 ? -70 : 70 }); }
+  const fin = rec.finalize(), idx = new Map(fin.map(p => [p.t, p])), rf = lastRefine();
+  const ring = log.filter(p => p.t > 40000 && Math.abs(p.trueLean) > 20);
+  const err = mean(ring.map(p => Math.abs(idx.get(p.t)?.l ?? NaN) - Math.abs(p.trueLean)));
+  const ok = lk === 0 ? Math.abs(rf.leak) < 0.03 : Math.abs(Math.abs(rf.leak) - Math.abs(lk)) < 0.03;
+  check(`${ios ? 'iPhone' : 'Android'}: imbardata nel rollio ${Math.round(lk * 100)}%: quota trovata e tolta a fine giro`, ok && Math.abs(err) < 2.5,
+    `quota ${rf.leak}${rf.first ? ` (residuo iniziale ${rf.first.s} ± ${rf.first.se}${rf.steps ? `, ${rf.steps} passi` : ''}${rf.failed ? ', non risolta' : ''})` : ''}, piega in curva ${err > 0 ? '+' : ''}${err.toFixed(1)}° sul vero`);
+}
+
 // ---------------------------------------------------------------- senza sensori di movimento (solo GPS)
+// (seme fisso: senza sensori, da fermi l'iPhone non dà velocità e quella dagli spostamenti dipende dal
+// rumore simulato, indipendente fix per fix; sui giri veri, con i sensori, da fermi resta 0)
 for (const ios of [false, true]) {
-  clock.reset();
+  clock.reset(); setSeed(4);
   const { rec, drive } = makeRun({ ios, sensors: false });
   drive(6, { v: 50 / 3.6, accel: 3 }); drive(10, { v: 50 / 3.6, R: 60 }); drive(6, { v: 0, accel: 4 });
   const smp = rec.finalize();

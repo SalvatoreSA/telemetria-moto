@@ -58,14 +58,13 @@ conversazione, non sono nel repository: in una conversazione nuova vanno rialleg
 4. ~~Giri di Peppe pubblici~~: fatto (è un account di prova del proprietario).
 5. ~~Tratti `ng` tratteggiati~~: fatto, anche per i fix estrapolati dell'iPhone (in galleria non mancano i fix,
    arrivano inventati), con voce in legenda.
-6. **Quota d'imbardata: decisione aperta.** Misurata sui tre giri (residuo in funzione della quota, `ITER=0`):
+6. ~~Quota d'imbardata~~: decisa e fatta il 17/12 (solo per il giro, punto fisso, verifica con OSM: vedi
+   `docs/SENSORI.md`). Dati che hanno portato alla decisione (residuo in funzione della quota sui tre giri):
    la stima non è stabile sullo stesso telefono (−6% e −17%), ha pendenza 0,5-0,9 invece di 1 (la piega
    rifinita assorbe parte della correzione, quindi un passo di Newton corregge a metà) e la soglia dei 3 errori
    standard ferma il secondo passo (Peppe: +4% applicato, punto fisso ~+8%). Con la piega "richiesta" `k` in
    curva stabile l'accordo non cambia (rms 6,5-12,6° per ogni quota): pesa solo sui picchi delle rotonde.
-   Proposta: niente riporto della quota da un giro all'altro e dal vivo finché non è confermata da una prova
-   controllata (rotonda a velocità costante, raggio noto); a fine giro risolverla fino al punto fisso.
-7. Roadmap: fase 2 (cronometraggio, intermedi) richiede di rivedere la decisione "nessun circuito per ora".
+7. ~~Roadmap fase 2 (cronometraggio, intermedi)~~: non interessa al proprietario (17/12).
 
 ## Trappole viste lavorando
 
