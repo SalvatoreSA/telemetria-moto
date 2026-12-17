@@ -635,8 +635,10 @@ export function finishSamples(samples, { yaw = 1, long = 1, roll = 0, mountOff =
 // - la deriva dell'accelerometro (pendenze, beccheggio) si stima e si toglie;
 // - il percorso in galleria si raccorda tra l'ultimo fix prima e il primo dopo, senza salti.
 // Con la velocità nuova si ricalcolano φk (kr, e la sua incertezza kv) e la G laterale.
+// rollio 3D (vedi motion e docs/SENSORI.md); NO3D=1 nei test e negli script lo spegne per i confronti
+export const LEAN3D = { on: !globalThis.process?.env?.NO3D };   // per i confronti nei test
 export const MOTION = { on: true };   // per i confronti nei test
-const MV = { qa: 0.3, qb: 0.002, qFree: 2, gap: 3000, qo: 0.3, qov: 0.03, qh: 0.5 };
+const MV = { qa: 0.3, qb: 0.002, qFree: 2, gap: 3000, qo: 0.3, qov: 0.03, qh: 0.5, gapS: 6 };
 function segmentsBy(S, gap) {
   const out = []; let a = 0;
   for (let k = 1; k <= S.length; k++) if (k === S.length || S[k].t - S[k - 1].t >= gap) { out.push([a, k - 1]); a = k; }
@@ -653,7 +655,7 @@ function fixesOf(S, a, b, lag) {
   }
   return out;
 }
-// Kalman + RTS generico a n stati (2 al massimo qui): step(k) dà F, Q, u; meas(k) dà le misure
+// Kalman + RTS generico a n stati: step(k) dà F, Q, u; meas(k) dà le misure
 function smoothRun(n, x0, P0, len, step, meas) {
   const X = [], PP = [], Xp = [], Pp = [], Fs = [];
   let x = x0.slice(), P = P0.map(r => r.slice());
@@ -674,7 +676,17 @@ function smoothRun(n, x0, P0, len, step, meas) {
     }
     X[k] = x.slice(); PP[k] = P.map(r => r.slice());
   }
-  const inv = A => n === 1 ? [[1 / A[0][0]]] : (() => { const d = A[0][0] * A[1][1] - A[0][1] * A[1][0] || 1e-12; return [[A[1][1] / d, -A[0][1] / d], [-A[1][0] / d, A[0][0] / d]]; })();
+  // inversa (Gauss-Jordan; matrici piccole e simmetriche definite positive)
+  const inv = A => {
+    const m = A.map((r, i) => [...r, ...r.map((_, j) => +(i === j))]);
+    for (let c = 0; c < n; c++) {
+      let piv = c; for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[piv][c])) piv = r;
+      [m[c], m[piv]] = [m[piv], m[c]];
+      const d = m[c][c] || 1e-12; for (let j = 0; j < 2 * n; j++) m[c][j] /= d;
+      for (let r = 0; r < n; r++) if (r !== c) { const f = m[r][c]; if (f) for (let j = 0; j < 2 * n; j++) m[r][j] -= f * m[c][j]; }
+    }
+    return m.map(r => r.slice(n));
+  };
   const xs = X.map(r => r.slice()), Ps = PP.map(r => r.map(q => q.slice()));
   for (let k = len - 2; k >= 0; k--) {
     const C = mm(mm(PP[k], tr(Fs[k + 1])), inv(Pp[k + 1]));
@@ -689,7 +701,7 @@ function smoothRun(n, x0, P0, len, step, meas) {
 let LAST_MOTION = null;
 export const lastMotion = () => LAST_MOTION;
 export function refineMotion(S, { yaw = 1, long = 1, lag = 1 } = {}) {
-  const info = { fixes: 0, dropped: 0, segs: 0, pos: 0, head: 0 };
+  const info = { fixes: 0, dropped: 0, segs: 0, pos: 0, head: 0, gaps: 0 };
   LAST_MOTION = info;
   if (!S.some(p => p.fx)) return S;
   for (const [a, b] of segmentsBy(S, MV.gap)) {
@@ -697,23 +709,59 @@ export function refineMotion(S, { yaw = 1, long = 1, lag = 1 } = {}) {
     if (len < 5 || !F.length) continue;
     info.segs++;
     const T = k => (S[a + k].t - S[a + k - 1].t) / 1000;
-    // ---- velocità: stato [v, deriva dell'accelerazione]
+    // ---- rotta: imbardata integrata dal giroscopio più uno scarto che cambia piano (deriva), allineato
+    // alle rotte del GPS spostate all'istante di misura. Quella dal vivo si riallinea alla rotta GPS
+    // a ogni fix, cioè a quella di un secondo prima: in curva il percorso stimato andava largo.
+    const hs = F.filter(f => f.h != null && f.v != null && f.v > 4);
+    let HD = null;
+    if (hs.length >= 3) {   // senza imbardata misurata (sensori non ancora attivi) si conta 0
+      const I = [0]; for (let k = 1; k < len; k++) I.push(I[k - 1] + yaw * (S[a + k].om ?? 0) * T(k));
+      let prev = null;
+      for (const f of hs) { let z = f.h - I[f.j - a]; if (prev != null) z = prev + ((((z - prev) % 360) + 540) % 360 - 180); f.z = prev = z; }
+      const at = new Map(); for (const f of hs) (at.get(f.j - a) || at.set(f.j - a, []).get(f.j - a)).push(f);
+      const r = smoothRun(1, [hs[0].z], [[1e4]], len, k => ({ F: [[1]], Q: [[MV.qh * T(k)]], u: null }),
+        k => (at.get(k) || []).map(f => ({ z: f.z, R: (2 + 40 / f.v) ** 2 })));
+      HD = I.map((v, k) => v + r.xs[k][0]); info.head++;
+    }
+    const hdAt = k => HD ? HD[k] : S[a + k].hd;
+    // ---- velocità: stato [v, deriva dell'accelerazione, strada percorsa]
     const sp = F.filter(f => f.v != null && f.v >= 0 && !f.coast).map(f => ({ ...f, R: (0.25 + 0.03 * f.acc) ** 2 * (f.acc > 15 ? 4 : 1), ok: true }));
     if (sp.length >= 2) {
       const at = new Map(); for (const f of sp) { const k = f.j - a; (at.get(k) || at.set(k, []).get(k)).push(f); }
       const step = k => {
         const p = S[a + k], t = T(k), dv = p.dv;
         return dv !== undefined
-          ? { F: [[1, -t], [0, 1]], Q: [[MV.qa * t, 0], [0, MV.qb * t]], u: [long * dv, 0] }
-          : { F: [[1, 0], [0, 1]], Q: [[MV.qFree * t, 0], [0, MV.qb * t]], u: null };
+          ? { F: [[1, -t, 0], [0, 1, 0], [t, 0, 1]], Q: [[MV.qa * t, 0, 0], [0, MV.qb * t, 0], [0, 0, 0.01 * t]], u: [long * dv, 0, 0] }
+          : { F: [[1, 0, 0], [0, 1, 0], [t, 0, 1]], Q: [[MV.qFree * t, 0, 0], [0, MV.qb * t, 0], [0, 0, 0.01 * t]], u: null };
       };
-      const meas = k => (at.get(k) || []).filter(f => f.ok).map(f => ({ z: f.v, R: f.R }));
-      const v0 = sp[0].v;
-      let r = smoothRun(2, [v0, 0], [[25, 0], [0, 0.25]], len, step, meas);
+      let gapM = new Map();
+      const meas = k => [...(at.get(k) || []).filter(f => f.ok).map(f => ({ z: f.v, R: f.R })), ...(gapM.get(k) || [])];
+      const v0 = sp[0].v, x0 = [v0, 0, 0], P0 = [[25, 0, 0], [0, 0.25, 0], [0, 0, 1]];
+      let r = smoothRun(3, x0, P0, len, step, meas);
       // fix sbagliati: oltre 4σ (e 1,5 m/s) dalla stima che usa tutto il resto
       let bad = 0;
       for (const f of sp) { const k = f.j - a, d = f.v - r.xs[k][0]; if (Math.abs(d) > 1.5 && d * d > 16 * (f.R + r.Ps[k][0][0])) { f.ok = false; bad++; } }
-      if (bad) r = smoothRun(2, [v0, 0], [[25, 0], [0, 0.25]], len, step, meas);
+      if (bad) r = smoothRun(3, x0, P0, len, step, meas);
+      // buchi lunghi tra due velocità buone: la strada fatta nel buco la dicono le due posizioni (la
+      // corda divisa per quanto è dritto il percorso, dalla rotta), e corregge la velocità integrata
+      // dall'accelerometro (16/12: 31 s senza fix, 93 km/h di media stimati, almeno 104 dalla distanza)
+      const okF = sp.filter(f => f.ok && f.acc <= 15 && isFinite(f.la));
+      for (let i = 1; i < okF.length; i++) {
+        const A = okF[i - 1], B = okF[i], kA = A.j - a, kB = B.j - a;
+        if ((S[B.j].t - S[A.j].t) < MV.gapS * 1000 || kB <= kA) continue;
+        let arc = 0, cx = 0, cy = 0, ok = true;
+        for (let k = kA + 1; k <= kB; k++) {
+          const h0 = hdAt(k - 1), h1 = hdAt(k); if (h0 == null || h1 == null) { ok = false; break; }
+          const st = Math.max(0, r.xs[k][0]) * T(k), h = (h0 + (((h1 - h0 + 540) % 360) - 180) / 2) * RAD;
+          arc += st; cx += st * Math.sin(h); cy += st * Math.cos(h);
+        }
+        const chord = Math.hypot((B.lo - A.lo) * 111320 * Math.cos(A.la * RAD), (B.la - A.la) * 111320);
+        if (!ok || arc < 50 || chord < 50) continue;
+        const L = chord * arc / Math.max(Math.hypot(cx, cy), 1);
+        (gapM.get(kB) || gapM.set(kB, []).get(kB)).push({ z: r.xs[kA][2] + L, R: A.acc ** 2 + B.acc ** 2 + (0.03 * L) ** 2, h: 2 });
+        info.gaps = (info.gaps || 0) + 1;
+      }
+      if (gapM.size) r = smoothRun(3, x0, P0, len, step, meas);
       info.fixes += sp.length; info.dropped += bad;
       // prima del primo fix e dopo l'ultimo l'accelerazione integrata da sola non vale (telefono in
       // mano alla partenza, moto ferma): lì resta la velocità dal vivo
@@ -744,20 +792,6 @@ export function refineMotion(S, { yaw = 1, long = 1, lag = 1 } = {}) {
     // ---- posizione: percorso stimato (velocità e rotta) più uno scarto che si muove piano, corretto dai fix
     if (!S.slice(a, b + 1).some(p => p.hd != null)) continue;
     const la0 = S[a].la, lo0 = S[a].lo, ky = 111320, kx = 111320 * Math.cos(la0 * RAD);
-    // rotta: imbardata integrata dal giroscopio più uno scarto che cambia piano (deriva), allineato
-    // alle rotte del GPS spostate all'istante di misura. Quella dal vivo si riallinea alla rotta GPS
-    // a ogni fix, cioè a quella di un secondo prima: in curva il percorso stimato andava largo.
-    const hs = F.filter(f => f.h != null && f.v != null && f.v > 4);
-    let HD = null;
-    if (hs.length >= 3) {   // senza imbardata misurata (sensori non ancora attivi) si conta 0
-      const I = [0]; for (let k = 1; k < len; k++) I.push(I[k - 1] + yaw * (S[a + k].om ?? 0) * T(k));
-      let prev = null;
-      for (const f of hs) { let z = f.h - I[f.j - a]; if (prev != null) z = prev + ((((z - prev) % 360) + 540) % 360 - 180); f.z = prev = z; }
-      const at = new Map(); for (const f of hs) (at.get(f.j - a) || at.set(f.j - a, []).get(f.j - a)).push(f);
-      const r = smoothRun(1, [hs[0].z], [[1e4]], len, k => ({ F: [[1]], Q: [[MV.qh * T(k)]], u: null }),
-        k => (at.get(k) || []).map(f => ({ z: f.z, R: (2 + 40 / f.v) ** 2 })));
-      HD = I.map((v, k) => v + r.xs[k][0]); info.head++;
-    }
     const D = [[0, 0]];
     for (let k = 1; k < len; k++) {
       const p = S[a + k], q = S[a + k - 1], st = (p.s + q.s) / 2 / 3.6 * T(k);
@@ -1361,6 +1395,12 @@ export class Recorder {
     // accelerazione lineare lungo l'asse di marcia
     const lin = (e.acceleration && e.acceleration.x != null) ? [e.acceleration.x, e.acceleration.y, e.acceleration.z]
       : sub(a, scale(cal.up, cal.g0));
+    // verticale vera negli assi del telefono: la gravità stimata dal telefono (a − accelerazione senza gravità)
+    if (e.acceleration && e.acceleration.x != null) {
+      const gz = sub(a, lin), n = norm(gz);
+      if (n > 5) { const u = scale(gz, 1 / n); this._gz = this._gz ? unit(add(this._gz, scale(sub(u, this._gz), lp(dt, 0.15)))) : u; }
+    }
+    let wfU;
     const along = clamp(dot(lin, this.fwd), -15, 15);
     this._linSum = add(this._linSum, lin); this._linN++;
     this.along += (along - this.along) * lp(dt, 0.1);
@@ -1399,13 +1439,29 @@ export class Recorder {
       this._wlPrev = wl;
       this.acc.ky += wu / RAD * dt; this.acc.kl += wl / RAD * dt;
       // (la quota d'imbardata finita nel rollio si toglie solo a fine giro, vedi refineLean)
-      this.roll = wf;
+      // Rollio 3D: derivata della piega atan2(z·lat, z·su) con z la verticale vera negli assi del
+      // telefono (ż = z × ω): ω_avanti − z1·(ω_su·z3 + ω_lat·z2)/(z2² + z3²). Il secondo termine è
+      // l'imbardata che entra nel giroscopio "avanti" quando quell'asse non è orizzontale (salita,
+      // discesa, assetto): era la quota d'imbardata dei giri veri (6-17%). z1 dalla gravità del
+      // telefono; la piega nel termine d'imbardata è quella del filtro, come per omega.
+      let u = wf;
+      if (LEAN3D.on && this._gz) {
+        const z1 = clamp(dot(this._gz, this.fwd), -0.5, 0.5), c = Math.sqrt(1 - z1 * z1);
+        if (this.sYaw.known) {
+          const phi = (this.lean - this.mountOff) * RAD;
+          u = wf - z1 * (Math.cos(phi) * wu + Math.sin(phi) * wl) / c;
+        } else {
+          const z2 = dot(this._gz, this.lat), z3 = dot(this._gz, cal.up), d = z2 * z2 + z3 * z3;
+          if (d > 0.25) u = wf - z1 * (wu * z3 + wl * z2) / d;
+        }
+      }
+      this.roll = u; wfU = u;
       // accelerazione del rollio filtrata come la forza laterale (vedi fitHeight): derivata del
       // rollio passato nello stesso filtro (per un filtro del primo ordine y' = (x − y) / τ)
       if (this._rLP == null) this._rLP = wf;
       this.acc.ra += (wf - this._rLP) / 0.15; this.acc.ran++;
       this._rLP += (wf - this._rLP) * lp(dt, 0.15);
-      this._wfRaw = wf; this._wuRaw = wu; this._wlRaw = wl;
+      this._wfRaw = wfU; this._wuRaw = wu; this._wlRaw = wl;
       this._omegaAvg += this.omega; this._omegaN++;
       this._yawInt += this.omega * dt;
       this.steerCheck(this.gyro.order, wu, wf, wl, dt, now, halted);

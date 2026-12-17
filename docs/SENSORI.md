@@ -96,9 +96,10 @@ contro 6,4 km di odometro; 29,1 → 23,2 contro 23,0; 23,1 → 22,0 contro 21,9:
 salti fino a migliaia di km/h); rotonda di piazza Sannazaro velocità media 64 → 41 km/h (vera circa 40), piega
 tenuta 29 → 30°; massimi del giro entro 1°. Confronto con OpenStreetMap (`valida-osm.mjs`, `NOMOTION=1` per
 confrontare): 36 curve riconosciute invece di 27 (posizioni più vicine alle strade), errore rms 3,4 → 3,1°.
-Limite: nei buchi lunghi senza fix (16/12, 31 s) la velocità è quella dell'accelerometro raccordata ai due
-estremi: media 93 km/h contro 82 dal vivo, ma la distanza tra i fix dice almeno 104. Usare anche la
-posizione nella velocità è del filtro unico (punto successivo). Niente aggancio alle strade (map matching):
+**Buchi lunghi** (6 s o più tra due velocità buone, posizioni entro 15 m): lo smoother ha un terzo stato,
+la strada percorsa, e la strada fatta nel buco la dicono le due posizioni (corda × arco/corda dalla rotta),
+con errore √(prec.² + prec.² + (3% L)²). 16/12, 31 s senza fix: media 82 km/h dal vivo, 93 con l'accelerometro
+solo, 97 col vincolo (la distanza dice 104: resta un compromesso con l'accelerometro, scarto 39 m su 33). Niente aggancio alle strade (map matching):
 servirebbe la rete a fine giro e le regole d'uso dei server OSM.
 
 ## Piega dalla rotazione in curva (`yawMeasure`, dic. 2026)
@@ -165,6 +166,31 @@ rollio, `h·φ̇²` sull'asse "su", è di secondo ordine e non si corregge.)
   OpenStreetMap invariate (la spinta c'è solo quando la piega cambia).
 - Qualità del giro: `quality.height` (`h`, `se`, `n`, `used`). Prove «telefono in alto» in `test/sim-recorder.mjs`
   (`HEIGHT.on = false` per confrontare).
+
+## Rollio 3D (`LEAN3D`, dic. 2026)
+
+**Causa della quota d'imbardata** (sotto): il rollio dal vivo era il giroscopio attorno all'asse "avanti"
+della calibrazione. Se quell'asse non è orizzontale (salita, discesa, assetto della moto diverso da quello
+della calibrazione, asse stimato un po' storto) sente anche l'imbardata: con la verticale vera z negli assi
+(avanti, laterale, su) = (z1, z2, z3), la derivata della piega atan2(z2, z3) è
+`ω_avanti − z1 · (ω_su·z3 + ω_lat·z2) / (z2² + z3²)`, e il secondo termine è proprio la quota (z1 ≈ seno della
+pendenza: 5% di quota con 3° di inclinazione). Ora `motion()` usa questa derivata:
+- z1 dalla gravità stimata dal telefono (`accelerationIncludingGravity − acceleration`), filtrata 0,15 s;
+- la piega nel termine d'imbardata è quella del filtro (come per `omega`); prima che il verso
+  dell'imbardata sia noto si usa la gravità del telefono intera;
+- senza `acceleration` (browser che non la dà) il rollio resta quello di prima.
+Il resto (filtro della piega, `dr` nei campioni, quota a fine giro) non cambia: la quota del giro diventa
+quasi sempre non significativa e non si toglie.
+
+Giri veri (quota stimata a fine giro prima → dopo): Peppe 17/12 +10% → −2% (non usata), Salvatore 16/12
+sera −17% → +3%, mattina −6% → +2% (non usata). Piazza Sannazaro: cruscotto 42,5° → 30,8° (rifinita 29°).
+Cruscotto contro piega rifinita, rms: 3,07 → 2,02°, 2,34 → 2,18°, 1,44 → 1,37°. OpenStreetMap: senza quota
+la piega contro la fisica passa da −1,4 ± 3,2° a −1,0 ± 3,0°, come prima con la quota. Simulatore (opzione
+`pitch` di `drive`, moto inclinata rispetto alla calibrazione): con 5° rotonde dal vivo 4,2 → 2,9°, esse
+4,8 → 3,3°, a fine giro un po' meglio; curve veloci +0,1° (rumore). Anche senza pendenza le esse dal vivo
+migliorano (11,7 → 6,3° nella prova del telefono in alto), perché l'asse "avanti" stimato non è perfetto.
+Provato e scartato: la stessa correzione sull'imbardata attorno alla verticale (`omega`): peggio nel
+simulatore e massimi dei giri veri spostati di 3°.
 
 ## Rollio sporcato dall'imbardata (`leak`, dic. 2026)
 
@@ -252,9 +278,9 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 ## Come verificare una modifica
 
-1. `npm test` → `test/sim-recorder.mjs` (209 controlli: Android/iPhone, supporti storti, sterzo,
+1. `npm test` → `test/sim-recorder.mjs` (212 controlli: Android/iPhone, supporti storti, sterzo,
    cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente,
-   imbardata nel rollio, velocità e posizione a fine giro) + `test/track-tests.mjs` (30).
+   imbardata nel rollio, rollio 3D in pendenza, velocità e posizione a fine giro) + `test/track-tests.mjs` (30).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi
    `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`. Stampa versi imparati, piega,
    urti, curve, passi di calibrazione e consumi.

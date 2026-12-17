@@ -52,8 +52,13 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   galleria velocità rms 28,8 → 1,6 km/h e posizione 69 → 3 m; col GPS in ritardo posizione 18 → 1,5 m. Giri
   veri: niente più salti di posizione (lunghezza del percorso uguale a quella dalla velocità, prima fino a +50%),
   rotonda di piazza Sannazaro 64 → 41 km/h di media; piega quasi invariata. Solo per i giri registrati da qui
-  in poi (servono i fix grezzi nei campioni). Manca: aggancio alle strade (map matching) e posizione usata nella
-  velocità nei buchi lunghi (filtro unico).
+  in poi (servono i fix grezzi nei campioni). Manca: aggancio alle strade (map matching).
+- **Rollio 3D e strada nei buchi GPS (17/12/2026)**: il rollio dal vivo è la derivata della piega calcolata con
+  la verticale vera (gravità del telefono), non più il giroscopio sull'asse "avanti": in salita e discesa
+  l'imbardata non entra più nella piega. Piazza Sannazaro: cruscotto 42,5° → 30,8° (rifinita 29°); quota
+  d'imbardata dei giri da 6-17% a 2-3% (quasi sempre non usata). A fine giro nei buchi lunghi del GPS la
+  velocità tiene conto della distanza tra i fix prima e dopo. È la parte del "filtro unico" che i dati hanno
+  mostrato utile: un filtro unico completo (assetto 3D, velocità e posizione insieme) non è stato fatto.
 
 ## Rimandato (deciso dal proprietario)
 

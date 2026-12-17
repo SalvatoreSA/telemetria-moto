@@ -14,6 +14,7 @@
 // Variante "senza": la stessa fine giro senza togliere la quota d'imbardata (vedi refineLean).
 // NOYAW=1: senza la piega dalla rotazione in curva (YAWLEAN in recorder.js), per confrontare.
 // NOMOTION=1: senza la rifinitura di velocità e posizione a fine giro (MOTION in recorder.js).
+// NO3D=1: col rollio di prima, senza la verticale vera (LEAN3D in recorder.js).
 import fs from 'node:fs';
 import os from 'node:os';
 import { readDiag, replay } from './replay.mjs';

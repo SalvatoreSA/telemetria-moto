@@ -38,10 +38,12 @@ const gauss = s => s * Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Ma
 // Assi del telefono nel mondo (x est, y nord, z su) per rotta psi, piega phi, montaggio e
 // angolo di sterzo delta (+ = ruota anteriore verso destra, solo col telefono sullo sterzo).
 const RAKE = 24 * RAD, WHEELBASE = 1.4;
-function deviceAxes(psi, phi, mount, delta = 0) {
-  const f = [Math.sin(psi), Math.cos(psi), 0];          // avanti
+function deviceAxes(psi, phi, mount, delta = 0, pitch = 0) {
+  // pitch: moto inclinata col muso in su (salita, assetto) rispetto alla calibrazione: la piega
+  // si fa attorno all'asse di marcia inclinato, l'imbardata attorno alla verticale
+  const f = [Math.sin(psi) * Math.cos(pitch), Math.cos(psi) * Math.cos(pitch), Math.sin(pitch)];   // avanti
   const rh = [Math.cos(psi), -Math.sin(psi), 0];        // destra orizzontale
-  const z = [0, 0, 1];
+  const z = cross(rh, f);                               // "su" della moto dritta
   const u = add(sc(z, Math.cos(phi)), sc(rh, Math.sin(phi)));   // "su" della moto
   const r = add(sc(rh, Math.cos(phi)), sc(z, -Math.sin(phi)));  // destra della moto
   const th = mount.tilt;   // schermo inclinato verso l'alto
@@ -62,7 +64,7 @@ function deviceAxes(psi, phi, mount, delta = 0) {
     const rot = v => add(sc(v, c), sc(cross(sAx, v), s), sc(sAx, dot(sAx, v) * (1 - c)));
     [x, y, zd] = [rot(x), rot(y), rot(zd)];
   }
-  return { x, y, z: zd, f, rh, sAx };
+  return { x, y, z: zd, f, rh, sAx, u0: z };
 }
 
 const H = 1.0;   // altezza del telefono da terra (m)
@@ -108,7 +110,7 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
   // gps(st): posizione da dare al posto di quella vera (null = nessun fix), per gallerie e fix sbagliati
   // gpsLag (in makeRun): il GPS riporta posizione e velocità di gpsLag secondi prima, come i telefoni veri
   const past = [];
-  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0, pause = false, bars = 0, gps = null }) {
+  function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0, pause = false, bars = 0, gps = null, pitch = 0 }) {
     const dt = 1 / 60;
     const steps = Math.round(seconds * 60);
     for (let k = 0; k < steps; k++) {
@@ -127,6 +129,7 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
       // la piega della moto segue quella voluta con un minimo di inerzia
       st.hang = (st.hang || 0) + (hang - (st.hang || 0)) * (1 - Math.exp(-dt / 0.5));
       st.tilt = (st.tilt || 0) + (tilt * RAD - (st.tilt || 0)) * (1 - Math.exp(-dt / 0.4));
+      st.pitch = (st.pitch || 0) + (pitch * RAD - (st.pitch || 0)) * (1 - Math.exp(-dt / 1));
       let phi = phiK * (1 + st.hang) + st.tilt;
       if (lie) { st.lyingSide += (lie * 85 * RAD - st.lyingSide) * (1 - Math.exp(-dt / 0.3)); phi = st.lyingSide; }
       const phiDot = (phi - st.lastPhi) / dt; st.lastPhi = phi;
@@ -137,11 +140,11 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
       const dPrev = st.delta || 0;
       st.delta = dPrev + (dTarget - dPrev) * (1 - Math.exp(-dt / 0.25));
       const deltaDot = (st.delta - dPrev) / dt;
-      let axes = deviceAxes(st.psi, phi, mount, st.delta);
+      let axes = deviceAxes(st.psi, phi, mount, st.delta, st.pitch);
       if (phoneOff || st.phoneOff) { st.phoneOff = true; axes = { ...deviceAxes(st.psi, 0, { tilt: 80 * RAD }), f: axes.f, rh: axes.rh }; }
       // accelerazione vera del telefono: derivata seconda della sua posizione (contatto + H·su)
-      const up = add(sc([0, 0, 1], Math.cos(phi)), sc(axes.rh, Math.sin(phi)));
-      const right = add(sc(axes.rh, Math.cos(phi)), sc([0, 0, 1], -Math.sin(phi)));
+      const up = add(sc(axes.u0, Math.cos(phi)), sc(axes.rh, Math.sin(phi)));
+      const right = add(sc(axes.rh, Math.cos(phi)), sc(axes.u0, -Math.sin(phi)));
       const P = add([st.x, st.y, 0], sc(up, H), sc(right, side));
       st.P.push(P); if (st.P.length > 3) st.P.shift();
       const aKin = st.P.length === 3 ? st.P[2].map((x, i) => (x - 2 * st.P[1][i] + st.P[0][i]) / (dt * dt))

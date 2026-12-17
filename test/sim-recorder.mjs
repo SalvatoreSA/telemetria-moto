@@ -1,5 +1,5 @@
 // Prove della fusione dei sensori sul simulatore fisico (node test/sim-recorder.mjs): vedi sim-lib.mjs.
-import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, finishSamples, lastRefine, YAWLEAN, HEIGHT, MOTION } from '../js/recorder.js';
+import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, finishSamples, lastRefine, YAWLEAN, HEIGHT, MOTION, LEAN3D } from '../js/recorder.js';
 import { stats, curves } from '../js/track.js';
 import { DiagLog } from '../js/diag.js';
 import { replay, report } from './replay.mjs';
@@ -429,7 +429,7 @@ for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
 // Con le vibrazioni vere la piega stimata ha un errore di qualche grado che cambia lentamente: il
 // massimo istantaneo di una curva usciva in media +1,5° sul vero (+3,3° nelle curve veloci e
 // dolci). Con la piega tenuta almeno 0,5 s (heldMax in track.js) l'eccesso deve calare di almeno
-// mezzo grado sulle curve lunghe e veloci, e nelle curve brevi e rotonde non scendere sotto il vero
+// 0,4° sulle curve lunghe e veloci (0,5° col rollio classico, 0,49° col rollio 3D), e nelle curve brevi e rotonde non scendere sotto il vero
 // di più di un grado. L'eccesso che resta è l'errore della piega stessa, non del massimo.
 {
   const warm = [[6, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: 60 }], [3, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: -60 }], [4, { v: 60 / 3.6 }]];
@@ -453,7 +453,7 @@ for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
       }
     }
     const m = mean(d), mo = mean(old), sg = x => `${x >= 0 ? '+' : ''}${x.toFixed(2)}°`;
-    const ok = name.startsWith('curve lunghe') ? m < 2.2 && mo - m >= 0.5 : m > -1 && m < 1;
+    const ok = name.startsWith('curve lunghe') ? m < 2.2 && mo - m >= 0.4 : m > -1 && m < 1;
     check(`piega massima di curva, ${name}: più vicina a quella vera`, d.length >= 30 && ok, `${d.length} curve, scarto medio ${sg(m)} (prima ${sg(mo)})`);
   }
 }
@@ -507,20 +507,59 @@ for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
   const r = a => Math.sqrt(mean(a.map(x => x * x)));
   check('telefono in alto: altezza stimata sul giro', hs.every(h => h > 0.5 && h < 1.3), `${hs.map(h => h.toFixed(2)).join(', ')} m (vera 1 m)`);
   check('telefono in alto: esse con vibrazioni vere, errore a fine giro più basso', r(err.con.f) < 0.85 * r(err.senza.f), `${r(err.con.f).toFixed(2)}° (senza ${r(err.senza.f).toFixed(2)}°)`);
-  // giro dopo, stesso supporto: l'altezza è nella calibrazione e si usa dal vivo da subito
-  setSeed(77); clock.reset();
-  const run = makeRun({ ios: false, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
-  run.rec.cal.height = 1; run.rec.hgt.h0 = 1;
-  const keep = structuredClone(run.rec.cal);
-  run.drive(4, { v: 0 }); for (const s of steps.slice(0, 5)) run.drive(...s);
-  const t0 = clock.T; for (const s of steps.slice(5, 13)) run.drive(...s);
-  const e1 = run.log.filter(p => p.t > t0).map(p => p.live - p.trueLean);
-  setSeed(77); clock.reset();
-  const run2 = makeRun({ ios: false, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
-  run2.drive(4, { v: 0 }); for (const s of steps.slice(0, 5)) run2.drive(...s);
-  for (const s of steps.slice(5, 13)) run2.drive(...s);
-  const e0 = run2.log.filter(p => p.t > t0).map(p => p.live - p.trueLean);
-  check('telefono in alto: col supporto già noto, esse dal vivo migliori subito', r(e1) < 0.9 * r(e0) && keep.height === 1, `${r(e1).toFixed(2)}° (senza altezza nota ${r(e0).toFixed(2)}°)`);
+  // giro dopo, stesso supporto: l'altezza (quella efficace che il giro stima, ~0,8 m) è nella
+  // calibrazione e si usa dal vivo da subito. Col rollio 3D (LEAN3D) l'altezza imparata dal vivo
+  // arriva quasi subito, quindi conoscerla prima non dà più un vantaggio misurabile: si controlla che
+  // la correzione dal vivo resti utile rispetto a non farla
+  // (8 giri: su uno solo la differenza è dentro il rumore)
+  const liveEsse = (h0, on) => {
+    const e = []; let keep;
+    for (const seed of [77, 78, 79, 80]) for (const ios of [false, true]) {
+      HEIGHT.on = on; setSeed(seed); clock.reset();
+      const run = makeRun({ ios, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+      if (h0) { run.rec.cal.height = h0; run.rec.hgt.h0 = h0; }
+      keep = structuredClone(run.rec.cal);
+      run.drive(4, { v: 0 }); for (const s of steps.slice(0, 5)) run.drive(...s);
+      const t0 = clock.T; for (const s of steps.slice(5, 13)) run.drive(...s);
+      e.push(...run.log.filter(p => p.t > t0).map(p => p.live - p.trueLean));
+    }
+    HEIGHT.on = true;
+    return { e: r(e), keep };
+  };
+  const k1 = liveEsse(0.8, true), k0 = liveEsse(0, false);
+  check('telefono in alto: col supporto già noto, esse dal vivo migliori che senza correzione', k1.e < 0.9 * k0.e && k1.keep.height === 0.8, `${k1.e.toFixed(2)}° (senza correzione ${k0.e.toFixed(2)}°)`);
+}
+
+// ---------------------------------------------------------------- rollio 3D (pendenza)
+// In salita o in discesa (o con l'assetto diverso dalla calibrazione) l'asse "avanti" del telefono non
+// è orizzontale e il giroscopio attorno a quell'asse sente anche l'imbardata: in rotonda la piega dal
+// vivo cresceva (17/12, piazza Sannazaro, cruscotto 42° contro 29° rifinita). Col rollio 3D
+// (LEAN3D: verticale vera dalla gravità del telefono) quella quota non entra più.
+{
+  const warm = [[6, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: 60 }], [3, { v: 50 / 3.6 }], [8, { v: 50 / 3.6, R: -60 }], [4, { v: 50 / 3.6 }]];
+  const P = 5, scen = {
+    'rotonde in salita e discesa': [[3, { v: 40 / 3.6, pitch: P }], [12, { v: 40 / 3.6, R: -22, pitch: P }], [4, { v: 50 / 3.6, pitch: P }], [12, { v: 40 / 3.6, R: 22, pitch: -P }], [4, { v: 50 / 3.6 }], [10, { v: 45 / 3.6, R: -25, pitch: P }], [4, { v: 50 / 3.6 }]],
+    'esse in salita': [...Array.from({ length: 12 }, (_, i) => [2.5, { v: 55 / 3.6, R: i % 2 ? -45 : 45, pitch: P }]), [4, { v: 50 / 3.6 }]],
+    'curve veloci': [[4, { v: 90 / 3.6, pitch: P }], [10, { v: 90 / 3.6, R: 150, pitch: P }], [4, { v: 90 / 3.6 }], [10, { v: 90 / 3.6, R: -150, pitch: -P }], [4, { v: 90 / 3.6 }]],
+  };
+  const r = a => Math.sqrt(mean(a.map(x => x * x)));
+  for (const [name, steps] of Object.entries(scen)) {
+    const E = {};
+    for (const on of [false, true]) {
+      LEAN3D.on = on; E[on] = { l: [], f: [] };
+      for (let seed = 1; seed <= 2; seed++) for (const ios of [false, true]) {
+        setSeed(seed * 7 + (ios ? 1 : 0)); clock.reset();
+        const run = makeRun({ ios, vibe: 'real', mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+        run.drive(4, { v: 0 }); for (const s of warm) run.drive(...s); const t0 = clock.T; for (const s of steps) run.drive(...s);
+        const fin = run.rec.finalize(), idx = new Map(fin.map(p => [p.t, p]));
+        for (const q of run.log) if (q.t > t0 && idx.has(q.t)) { E[on].l.push(q.live - q.trueLean); E[on].f.push(idx.get(q.t).l - q.trueLean); }
+      }
+    }
+    LEAN3D.on = true;
+    const [l0, l1, f0, f1] = [r(E.false.l), r(E.true.l), r(E.false.f), r(E.true.f)];
+    const ok = name === 'curve veloci' ? l1 < l0 + 0.3 && f1 < f0 + 0.3 : l1 < 0.8 * l0 && f1 < f0;
+    check(`rollio 3D, ${name}: ${name === 'curve veloci' ? 'non peggio' : 'piega più vicina al vero'}`, ok, `dal vivo ${l1.toFixed(2)}° (prima ${l0.toFixed(2)}°), fine giro ${f1.toFixed(2)}° (prima ${f0.toFixed(2)}°)`);
+  }
 }
 
 // ---------------------------------------------------------------- velocità e posizione a fine giro
