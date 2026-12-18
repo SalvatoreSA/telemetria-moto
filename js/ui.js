@@ -166,16 +166,28 @@ export const I = {
 // Segno di Piega: scala graduata, ago e tacca rossa del massimo (generato da scripts/icone.mjs)
 export const LOGO = `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#17181c" stroke="#2a2c32"/><line x1="12.95" y1="33" x2="19.01" y2="36.5" stroke="#eceef1" stroke-width="2.4"/><line x1="15.15" y1="29.86" x2="18.21" y2="32.43" stroke="#8d9099" stroke-width="1.6"/><line x1="17.86" y1="27.15" x2="20.43" y2="30.21" stroke="#8d9099" stroke-width="1.6"/><line x1="21" y1="24.95" x2="24.5" y2="31.01" stroke="#eceef1" stroke-width="2.4"/><line x1="24.48" y1="23.33" x2="25.84" y2="27.09" stroke="#8d9099" stroke-width="1.6"/><line x1="28.18" y1="22.33" x2="28.87" y2="26.27" stroke="#8d9099" stroke-width="1.6"/><line x1="32" y1="22" x2="32" y2="29" stroke="#eceef1" stroke-width="2.4"/><line x1="35.82" y1="22.33" x2="35.13" y2="26.27" stroke="#8d9099" stroke-width="1.6"/><line x1="39.52" y1="23.33" x2="38.16" y2="27.09" stroke="#8d9099" stroke-width="1.6"/><line x1="43" y1="24.95" x2="39.5" y2="31.01" stroke="#eceef1" stroke-width="2.4"/><line x1="46.14" y1="27.15" x2="43.57" y2="30.21" stroke="#8d9099" stroke-width="1.6"/><line x1="48.85" y1="29.86" x2="45.79" y2="32.43" stroke="#8d9099" stroke-width="1.6"/><line x1="51.05" y1="33" x2="44.99" y2="36.5" stroke="#eceef1" stroke-width="2.4"/><line x1="14.81" y1="27.97" x2="9.69" y2="23.2" stroke="#ff2a3d" stroke-width="3.6"/><line x1="32" y1="44" x2="19.07" y2="27.45" stroke="#eceef1" stroke-width="3.8"/><circle cx="32" cy="44" r="3.6" fill="#eceef1"/></svg>`;
 
+// Andamento dei massimi di piega degli ultimi giri (dal più vecchio al più recente): una tacca per
+// giro, l'ultimo in nero, il migliore con la tacca rossa del massimo. Scala dal minimo al massimo
+// dei valori, così si vede anche il grado in più.
+export function leanTrend(vals) {
+  const W = 270, H = 56, n = vals.length, lo = Math.min(...vals) - 3, hi = Math.max(...vals), best = vals.lastIndexOf(hi);
+  const step = W / Math.max(n, 10);
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${vals.map((v, k) => {
+    const h = 6 + (v - lo) / Math.max(1, hi - lo) * (H - 12), x = (k + 0.5) * step;
+    return `<rect x="${(x - 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="4" height="${h.toFixed(1)}" fill="${k === n - 1 ? 'var(--text)' : '#b9b9b3'}"/>${k === best ? `<rect x="${(x - 7).toFixed(1)}" y="${(H - h - 5).toFixed(1)}" width="14" height="3" fill="var(--max)"/>` : ''}`;
+  }).join('')}</svg>`;
+}
+
 // Firma dell'identità: la scala della piega da 60° a sinistra a 60° a destra, con i due massimi
 // (sinistra e destra) segnati in rosso. Il rosso (--max) si usa solo per il massimo raggiunto.
 export function leanStrip(l, r, { label = '' } = {}) {
   const W = 240, H = 22, x = a => +((a + 60) / 120 * (W - 4) + 2).toFixed(1);
   const L = Math.min(60, Math.max(0, +l || 0)), Rr = Math.min(60, Math.max(0, +r || 0));
   let s = '';
-  for (let a = -60; a <= 60; a += 10) s += `<line x1="${x(a)}" x2="${x(a)}" y1="${a ? (a % 30 ? 10 : 7) : 3}" y2="${H - 5}" stroke="${a ? '#3a3d44' : '#8d9099'}" stroke-width="${a ? 1 : 1.6}"/>`;
-  if (L) s += `<rect x="${x(-L)}" y="11" width="${x(0) - x(-L)}" height="3" fill="var(--left)"/><line x1="${x(-L)}" x2="${x(-L)}" y1="1" y2="${H - 1}" stroke="var(--max)" stroke-width="2.4"/>`;
-  if (Rr) s += `<rect x="${x(0)}" y="11" width="${x(Rr) - x(0)}" height="3" fill="var(--right)"/><line x1="${x(Rr)}" x2="${x(Rr)}" y1="1" y2="${H - 1}" stroke="var(--max)" stroke-width="2.4"/>`;
-  return `<svg class="strip" viewBox="0 0 ${W} ${H}" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${s}</svg>`;
+  for (let a = -60; a <= 60; a += 10) s += `<line x1="${x(a)}" x2="${x(a)}" y1="${a ? (a % 30 ? 10 : 7) : 3}" y2="${H - 5}" stroke="${a ? (a % 30 ? '#c4c4be' : '#8f9196') : 'var(--text)'}" stroke-width="${a ? 1 : 1.6}" vector-effect="non-scaling-stroke"/>`;
+  if (L) s += `<rect x="${x(-L)}" y="11" width="${x(0) - x(-L)}" height="3" fill="var(--left)"/><line x1="${x(-L)}" x2="${x(-L)}" y1="1" y2="${H - 1}" stroke="var(--max)" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
+  if (Rr) s += `<rect x="${x(0)}" y="11" width="${x(Rr) - x(0)}" height="3" fill="var(--right)"/><line x1="${x(Rr)}" x2="${x(Rr)}" y1="1" y2="${H - 1}" stroke="var(--max)" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
+  return `<svg class="strip" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${s}</svg>`;
 }
 
 // Computer: nessun puntatore "a dito" e nessun punto di tocco. Si guardano le capacità dello

@@ -148,7 +148,7 @@ export async function viewSession(app, { params: [sid] }) {
   // allarmi aperti di questa uscita
   const showAlerts = async () => {
     const data = await api.sessionAlerts(sid).catch(() => []);
-    $('#alerts').innerHTML = data.map(a => `<a class="banner" href="#/allarme/${a.id}" style="display:block;margin-bottom:8px;background:rgba(255,107,107,.15);border-color:var(--bad);color:#ffd0d0;text-decoration:none"><b>⚠️ Possibile caduta: ${esc(nameOf(a.user_id))}</b> · ${ago(a.created_at)} · tocca per i dettagli</a>`).join('');
+    $('#alerts').innerHTML = data.map(a => `<a class="banner alert" href="#/allarme/${a.id}" style="display:block;margin-bottom:8px;text-decoration:none"><b>⚠️ Possibile caduta: ${esc(nameOf(a.user_id))}</b> · ${ago(a.created_at)} · tocca per i dettagli</a>`).join('');
   };
   showAlerts();
 

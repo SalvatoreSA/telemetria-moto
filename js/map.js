@@ -1,18 +1,18 @@
 // Mappe con Leaflet: traccia colorata per velocità, piega o G.
 import { CARTO_KEY } from './config.js';
 
-// Sfondo: con la chiave di CARTO la sua mappa scura; senza, OpenStreetMap standard scurita con un
-// filtro CSS (classe tiles-dark). Niente "detectRetina" su OpenStreetMap: quadruplicherebbe le tile
+// Sfondo: con la chiave di CARTO la sua mappa chiara; senza, OpenStreetMap standard. Tutte e due in
+// bianco e nero con un filtro CSS (classe tiles; invertita nel cruscotto, che è nero). Niente "detectRetina" su OpenStreetMap: quadruplicherebbe le tile
 // chieste a un servizio gratuito. crossOrigin: le tile arrivano leggibili e il service worker può
 // tenerle in cache senza il peso delle risposte "opache".
 // target="_blank": nell'app aggiunta alla Home non c'è il tasto Indietro del browser, e un link
 // aperto lì dentro farebbe perdere l'app
 const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 export const BASEMAP = CARTO_KEY
-  ? { url: `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(CARTO_KEY)}`, credit: 'OpenStreetMap, CARTO',
-      opts: { attribution: OSM + ' &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>', subdomains: 'abcd', maxZoom: 20, detectRetina: true } }
+  ? { url: `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(CARTO_KEY)}`, credit: 'OpenStreetMap, CARTO',
+      opts: { attribution: OSM + ' &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>', subdomains: 'abcd', maxZoom: 20, detectRetina: true, className: 'tiles' } }
   : { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', credit: 'OpenStreetMap',
-      opts: { attribution: OSM, maxZoom: 19, className: 'tiles-dark' } };
+      opts: { attribution: OSM, maxZoom: 19, className: 'tiles' } };
 
 export function makeMap(el, opts = {}) {
   const m = L.map(el, { zoomControl: false, attributionControl: true, preferCanvas: true, ...opts });
@@ -22,7 +22,8 @@ export function makeMap(el, opts = {}) {
 }
 
 // scala colori: blu → verde → giallo → arancio → rosso
-const STOPS = [[0, [79, 180, 255]], [0.35, [111, 224, 160]], [0.6, [255, 214, 74]], [0.8, [255, 140, 40]], [1, [255, 60, 60]]];
+// (toni scuri abbastanza da leggersi sulla mappa chiara; il rosso in cima è quello del massimo)
+const STOPS = [[0, [31, 111, 224]], [0.35, [18, 163, 107]], [0.6, [222, 166, 0]], [0.8, [232, 106, 0]], [1, [255, 42, 61]]];
 export function colorAt(t) {
   t = Math.max(0, Math.min(1, t));
   for (let i = 1; i < STOPS.length; i++) {
@@ -31,7 +32,7 @@ export function colorAt(t) {
       return `rgb(${c0.map((v, j) => Math.round(v + (c1[j] - v) * k)).join(',')})`;
     }
   }
-  return 'rgb(255,60,60)';
+  return 'rgb(255,42,61)';
 }
 // sfumatura CSS con gli stessi colori della traccia, per la legenda
 export const GRADIENT = `linear-gradient(90deg, ${STOPS.map(([t, c]) => `rgb(${c.join(',')}) ${t * 100}%`).join(', ')})`;
@@ -88,4 +89,4 @@ export function dotIcon(color, label) {
     html: `<div class="marker-dot" style="background:${color}"></div>${label ? `<div class="rider-label" style="position:absolute;left:20px;top:-2px">${label}</div>` : ''}`,
   });
 }
-export const RIDER_COLORS = ['#ff5a1f', '#4fb4ff', '#b7f34a', '#ffc24a', '#d38cff', '#6fe0a0', '#ff7fa6', '#5cc9d4'];
+export const RIDER_COLORS = ['#1f6fe0', '#e86a00', '#12a36b', '#8b5cf6', '#d6409f', '#0e9bb5', '#b88a00', '#5b6470'];

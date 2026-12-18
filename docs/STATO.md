@@ -66,6 +66,10 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   nella home e in ogni giro; pulsante "tieni premuto", caricamenti e avanzamenti a tacche; via le animazioni
   che rimbalzano. Manca: "di quanto sei migliorato" sulle singole curve (serve il confronto tra giri sulla
   stessa curva), riga descrittiva in altre lingue.
+  Poi (18/12) **direzione A**: pagine come foglio di misura chiaro (niente riquadri, righe e righelli, numeri
+  enormi, carta millimetrata, mappa in bianco e nero), cruscotto e allarme neri. Home col massimo a sinistra e
+  a destra e l'andamento degli ultimi 10 giri; intestazione del giro coi due massimi; giri in righe da tabella;
+  cruscotto verticale con la scala in alto a tutta larghezza.
 
 ## Rimandato (deciso dal proprietario)
 

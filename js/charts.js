@@ -88,7 +88,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel,
     if (ymax - ymin < 1e-6) ymax = ymin + 1;
     const X = v => L + (v / xmax) * pw, Y = v => T + ph - ((v - ymin) / (ymax - ymin)) * ph;
     const muted = css('--muted');
-    if (band) { c.fillStyle = 'rgba(255,255,255,.06)'; c.fillRect(X(band[0]), T, X(band[1]) - X(band[0]), ph); }
+    if (band) { c.fillStyle = 'rgba(0,0,0,.05)'; c.fillRect(X(band[0]), T, X(band[1]) - X(band[0]), ph); }
     c.font = '11px Archivo, system-ui'; c.fillStyle = muted; c.strokeStyle = css('--line'); c.lineWidth = 1;
     const ticks = 4;
     for (let k = 0; k <= ticks; k++) {
@@ -185,11 +185,11 @@ export function ggChart(box, samples, max = 1.5) {
     const lt = Math.log(1 + top);
     for (const [key, v] of cnt) {
       const ix = Math.round(key / 4096), iy = key - ix * 4096;
-      c.fillStyle = `rgba(236,238,241,${(0.12 + 0.88 * Math.log(1 + v) / lt).toFixed(2)})`;
+      c.fillStyle = `rgba(17,18,20,${(0.12 + 0.88 * Math.log(1 + v) / lt).toFixed(2)})`;
       c.fillRect(cx + ix * cell - cell / 2, cy - iy * cell - cell / 2, cell, cell);
     }
     c.lineJoin = 'round';
-    if (refEnv) { c.strokeStyle = '#ffd64a'; c.lineWidth = 1.5; c.setLineDash([4, 4]); envPath(c, refEnv, cx, cy, r); c.setLineDash([]); }
+    if (refEnv) { c.strokeStyle = '#7c4dff'; c.lineWidth = 1.5; c.setLineDash([4, 4]); envPath(c, refEnv, cx, cy, r); c.setLineDash([]); }
     c.strokeStyle = css('--max'); c.lineWidth = 2; envPath(c, prof.env, cx, cy, r);
     c.lineWidth = 1;
     place();

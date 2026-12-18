@@ -16,9 +16,10 @@ const BRAKE_G = 0.35;
 export function rideItem(r, { showOwner } = {}) {
   const sub = [fmtDate(r.started_at), r.place, showOwner && (r.profiles?.display_name || r.owner_name), r.groups?.name].filter(Boolean).map(esc).join(' · ');
   // i due massimi del giro sulla scala della piega (firma dell'identità, leanStrip in ui.js)
+  // riga da tabella: titolo e data, poi i due massimi ai lati della scala della piega
   const L = r.max_lean_left || 0, R = r.max_lean_right || 0, lean = Math.max(L, R, r.max_lean || 0);
-  const piega = L || R ? `<b style="color:var(--left)">${fmtInt(L)}°</b> sx · <b style="color:var(--right)">${fmtInt(R)}°</b> dx` : `piega ${fmtInt(lean)}°`;
-  return `<a class="item" href="#/giro/${r.id}"><div class="grow"><div class="t">${esc(r.title)}${r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</div><div class="s">${sub}</div><div class="s">${fmtDur(r.duration_s)} · max ${fmtInt(r.max_speed)} km/h · ${piega}</div>${L || R ? leanStrip(L, R) : ''}</div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></a>`;
+  const info = `${fmtKm(r.distance_m)} km · ${fmtDur(r.duration_s)} · max ${fmtInt(r.max_speed)} km/h${L || R ? '' : ` · piega ${fmtInt(lean)}°`}`;
+  return `<a class="item ride" href="#/giro/${r.id}"><div class="grow"><div class="rt"><span class="t">${esc(r.title)}${r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</span></div><div class="s">${sub}</div><div class="s">${info}</div>${L || R ? `<div class="rl" role="img" aria-label="Piega massima ${fmtInt(L)}° a sinistra, ${fmtInt(R)}° a destra"><b class="l">${fmtInt(L)}°</b>${leanStrip(L, R)}<b class="r">${fmtInt(R)}°</b></div>` : ''}</div></a>`;
 }
 
 export async function viewRides(app) {
@@ -75,12 +76,12 @@ function renderRide(app, { ride, track, pending, shared }) {
   app.innerHTML = `<div class="page">
     <div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1 id="ttl">${esc(ride.title)}</h1>${own && !pending ? `<button class="btn icon ghost" id="shareBtn" aria-label="Condividi">${I.share}</button>` : ''}${samples.length >= 2 || (own && !pending) ? `<button class="btn icon ghost" id="moreBtn" aria-label="Altre azioni">${I.more}</button>` : ''}</div>
     <p class="muted small" style="margin-top:-4px">${[fmtDate(ride.started_at), ride.place, ride.profiles?.display_name, ride.groups?.name ? 'Gruppo ' + ride.groups.name : null].filter(Boolean).map(esc).join(' · ')}${pending ? ' · <b>sul telefono, non ancora caricato</b>' : ''}</p>
+    ${ride.max_lean_left || ride.max_lean_right ? `<div class="rhead paper"><div class="two"><div class="l"><small>max sx</small><b>${fmt1(ride.max_lean_left)}°</b></div><div class="r"><small>max dx</small><b>${fmt1(ride.max_lean_right)}°</b></div></div>${leanStrip(ride.max_lean_left, ride.max_lean_right)}</div>` : ''}
     <div class="stats" style="margin:12px 0">
       <div class="stat"><b class="cu">${fmtKm(ride.distance_m)}<small>km</small></b><span>Distanza</span></div>
       <div class="stat"><b>${fmtDur(ride.moving_s || ride.duration_s)}</b><span>In movimento</span></div>
       <div class="stat"><b class="cu">${fmtInt(ride.avg_speed)}<small>km/h</small></b><span>Media</span></div>
       <div class="stat"><b class="cu">${fmtInt(ride.max_speed)}<small>km/h</small></b><span>Velocità max</span></div>
-      <div class="stat lr"><b><span class="l">${fmtInt(ride.max_lean_left)}°</span><small>sx</small> <span class="r">${fmtInt(ride.max_lean_right)}°</span><small>dx</small></b><span>Piega max</span></div>
       <div class="stat g"><b class="cu">${fmt2(ride.max_g_brake)}</b><span>G frenata max</span></div>
     </div>
     ${body != null ? `<p class="small muted body-note"><b class="${Math.abs(body) < 1.5 ? 'mid' : body > 0 ? 'in' : 'out'}">${body >= 0 ? '+' : '−'}${fmt1(Math.abs(body))}°</b> ${Math.abs(body) < 1.5 ? 'Nelle curve la moto ha piegato quanto richiesto dalla curva: corpo in linea con la moto.' : body > 0 ? 'Nelle curve la moto ha piegato meno di quanto richiesto dalla curva: il corpo stava dentro.' : 'Nelle curve la moto ha piegato più di quanto richiesto dalla curva: corpo fuori, o gomme larghe.'}</p>` : ''}
@@ -90,7 +91,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     <div class="seg" id="met">${Object.entries(METRICS).map(([k, m]) => `<button data-m="${k}" class="${k === metric ? 'on' : ''}">${m.label}</button>`).join('')}</div>
     <div class="rgrid"><div class="rcol1">
     <div class="map" id="map" style="margin-top:8px"></div>
-    <div class="legend" id="leg" style="margin-top:6px"><span><i class="round" style="background:#6fe0a0"></i>partenza</span><span><i class="round" style="background:#ff6b6b"></i>arrivo</span><span><i class="round" style="background:#fff"></i>punto scelto</span><span id="cmpMapLeg"></span></div>
+    <div class="legend" id="leg" style="margin-top:6px"><span><i class="round" style="background:#6fe0a0"></i>partenza</span><span><i class="round" style="background:#ff6b6b"></i>arrivo</span><span><i class="round" style="background:#111214"></i>punto scelto</span><span id="cmpMapLeg"></span></div>
     <div class="readout" id="ro"></div>
     </div><div class="rcol2">
     <div id="cvD"><h3>Curva</h3><p class="small muted">Cerco le curve…</p></div>
@@ -133,7 +134,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     const cmpLayer = L.layerGroup().addTo(map);
     L.marker([samples[0].la, samples[0].lo], { icon: dotIcon('#6fe0a0') }).addTo(map);
     L.marker([samples[samples.length - 1].la, samples[samples.length - 1].lo], { icon: dotIcon('#ff6b6b') }).addTo(map);
-    const cursorMk = L.marker([samples[0].la, samples[0].lo], { icon: dotIcon('#fff'), zIndexOffset: 1000 }).addTo(map);
+    const cursorMk = L.marker([samples[0].la, samples[0].lo], { icon: dotIcon('#111214'), zIndexOffset: 1000 }).addTo(map);
     const leg = legendControl(map);
     const legend = () => {
       const m = METRICS[metric], f = v => metric === 'g' ? fmt2(v) : fmtInt(v);
@@ -176,15 +177,15 @@ function renderRide(app, { ride, track, pending, shared }) {
         <p class="small" id="cvTxt" style="margin:4px 0 8px">${esc(parts.join(', ').replace(/^./, m => m.toUpperCase()))}.</p>
         <div class="chart" id="cvS"></div>
         <div class="chart" id="cvL" style="margin-top:6px"></div>
-        <div class="legend"><span><i style="background:#eceef1"></i>velocità</span><span><i style="background:#4da3ff"></i>piega</span><span><i style="background:#9a9da5"></i>G ×100 (sotto: rallentamento)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>`;
+        <div class="legend"><span><i style="background:#111214"></i>velocità</span><span><i style="background:#1f6fe0"></i>piega</span><span><i style="background:#9a9da5"></i>G ×100 (sotto: rallentamento)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>`;
       detail.forEach(d => d.destroy());
       dOff = i0;
       const band = [samples[c.i0].t - win[0].t, samples[c.i1].t - win[0].t];
       const on = j => setCursor(i0 + j), xl = `${fmtS(x[x.length - 1] / 1000)} s`;
       detail = [
-        lineChart($('#cvS'), { x, band, xLabel: xl, yLabel: 'km/h', onCursor: on, series: [{ y: win.map(p => p.s), color: '#eceef1' }] }),
+        lineChart($('#cvS'), { x, band, xLabel: xl, yLabel: 'km/h', onCursor: on, series: [{ y: win.map(p => p.s), color: '#111214' }] }),
         lineChart($('#cvL'), { x, band, xLabel: xl, yLabel: '° / G×100', symmetric: true, onCursor: on, series: [
-          { y: win.map(p => p.gy * 100), color: '#9a9da5', width: 1.3 }, { y: win.map(p => Math.abs(p.l)), color: '#4da3ff' }] }),
+          { y: win.map(p => p.gy * 100), color: '#9a9da5', width: 1.3 }, { y: win.map(p => Math.abs(p.l)), color: '#1f6fe0' }] }),
       ];
       $('#cvPrev').onclick = () => showCurve(dSel - 1, { fly: true });
       $('#cvNext').onclick = () => showCurve(dSel + 1, { fly: true });
@@ -209,7 +210,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     const mk = () => {
       charts.forEach(c => c.destroy()); charts.length = 0;
       if (cmp && cmp.m.stretches.length) charts.push(lineChart($('#cD'), { x: cum, yLabel: 's', symmetric: true, onCursor: setCursor, series: [
-        { y: Array.from(cmp.m.gainA), color: '#ffd64a' }] }));
+        { y: Array.from(cmp.m.gainA), color: '#7c4dff' }] }));
     };
     mk();
     setCursor(0);
@@ -266,13 +267,13 @@ function renderRide(app, { ride, track, pending, shared }) {
       const m = matchTracks(samples, s2);
       cmp = { samples: s2, ride: t.ride, m };
       cmpLayer.clearLayers();
-      L.polyline(thin(s2, 2000).map(p => [p.la, p.lo]), { color: '#ffd64a', weight: 3, opacity: 0.6, dashArray: '6 6', interactive: false }).addTo(cmpLayer);
+      L.polyline(thin(s2, 2000).map(p => [p.la, p.lo]), { color: '#7c4dff', weight: 3, opacity: 0.6, dashArray: '6 6', interactive: false }).addTo(cmpLayer);
       // tratti in comune: alone verde dove questo giro guadagna tempo, rosso dove ne perde
       for (const st of m.stretches) for (const pc of st.pieces)
         L.polyline(pc.pts, { color: pc.gain > 0.3 ? '#6fe0a0' : pc.gain < -0.3 ? '#ff6b6b' : '#8a8a92', weight: 12, opacity: 0.45, interactive: false }).addTo(cmpLayer).bringToBack();
       const who = t.ride.owner_id !== ride.owner_id && t.ride.profiles?.display_name ? t.ride.profiles.display_name : fmtDate(t.ride.started_at, false);
-      $('#cmpLeg').innerHTML = `<i style="background:rgba(255,214,74,.8)"></i>confronto: ${esc(t.ride.title)} (${esc(who)})`;
-      $('#cmpMapLeg').innerHTML = `<i style="background:#ffd64a"></i>confronto (tratteggiato)${m.stretches.length ? ' · <i style="background:#6fe0a0"></i>qui guadagni · <i style="background:#ff6b6b"></i>qui perdi' : ''}`;
+      $('#cmpLeg').innerHTML = `<i style="background:rgba(124,77,255,.8)"></i>confronto: ${esc(t.ride.title)} (${esc(who)})`;
+      $('#cmpMapLeg').innerHTML = `<i style="background:#7c4dff"></i>confronto (tratteggiato)${m.stretches.length ? ' · <i style="background:#6fe0a0"></i>qui guadagni · <i style="background:#ff6b6b"></i>qui perdi' : ''}`;
       const tot = m.stretches.reduce((a, st) => a + st.len, 0);
       $('#cmpBox').innerHTML = !m.stretches.length
         ? '<p class="banner" style="margin-top:10px">Nessun tratto in comune: i due giri non passano dalle stesse strade nello stesso verso.</p>'
@@ -288,7 +289,7 @@ function renderRide(app, { ride, track, pending, shared }) {
       });
       $('#cmpD').hidden = !m.stretches.length;
       gg.setRef(s2);
-      $('#ggCmpLeg').innerHTML = '<i style="background:#ffd64a"></i>confronto';
+      $('#ggCmpLeg').innerHTML = '<i style="background:#7c4dff"></i>confronto';
       mk(); setCursor(0);
       $('#cmpBtn').textContent = 'Cambia giro da confrontare';
       if (!m.stretches.length) toast('Nessun tratto in comune con quel giro.');

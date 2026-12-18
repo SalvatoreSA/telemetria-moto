@@ -193,8 +193,8 @@ const SENSORS = () => {
   await page.waitForSelector('#map', { timeout: 20000 });
   await page.waitForTimeout(2500);
   await shot('07-ride'); await shot('08-ride-full', true);
-  const stats = await page.$$eval('.stat', els => els.map(e => e.innerText.replace(/\n/g, ' ')));
-  ok('statistiche del giro', stats.some(s => /Piega max/.test(s) && /(19|2[0-6])°\s*dx/.test(s)), JSON.stringify(stats.slice(0, 6)));
+  const stats = await page.$$eval('.stat, .rhead', els => els.map(e => e.innerText.replace(/\n/g, ' ')));
+  ok('statistiche del giro', stats.some(s => /max dx\s*(19|2[0-6])[,0-9]*°/.test(s)), JSON.stringify(stats.slice(0, 6)));
   const rideUrl = page.url();
   // interruzione, curve, GPX
   ok('giro: l\'interruzione è segnalata', /Registrazione interrotta una volta/.test(await page.textContent('body')));

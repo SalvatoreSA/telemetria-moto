@@ -65,7 +65,10 @@ GitHub Pages serve i file così come sono (nessuna build).
   (timer, mappe, canali realtime). Il router la chiama quando si cambia pagina.
 - Testi utente e commenti in italiano, frasi semplici. Numeri con i formattatori di `ui.js`.
 - Identità (`docs/DECISIONI.md`): colori e raggi solo dalle variabili in cima a `css/app.css`; `--max` (rosso)
-  solo per il massimo raggiunto. Numeri col carattere `--display`: nelle scorciatoie `font:` serve la parola
+  solo per il massimo raggiunto. Le pagine sono un foglio chiaro; `.dash` e `.alarm` ridefiniscono le stesse
+  variabili in scuro (blocco "strumento"), quindi un componente usato in tutti e due prende i colori giusti
+  se usa solo le variabili. Niente riquadri: sezioni con `h3` (riga sopra), elenchi `.list`/`.item` a righe,
+  `.paper` per la carta millimetrata. Mappa: classe `tiles` (bianco e nero, invertita nel cruscotto). Numeri col carattere `--display`: nelle scorciatoie `font:` serve la parola
   `extra-condensed` (la scorciatoia azzera la larghezza). Le icone si rifanno con `node scripts/icone.mjs`
   (poi incolla il segno stampato in `LOGO`).
 - Animazioni solo in `@media (prefers-reduced-motion: no-preference)`.

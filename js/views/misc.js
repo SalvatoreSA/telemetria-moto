@@ -1,7 +1,7 @@
 // Home, accesso, avvisi, impostazioni, allarme, segui un amico.
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmtDur, ago, staleText, I, LOGO, countUp, leanStrip } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmtDur, ago, staleText, I, LOGO, countUp, leanStrip, leanTrend } from '../ui.js';
 import { listDiag, deleteDiag, diagBlob, diagName, blobToBase64Parts } from '../diag.js';
 import { idb } from '../idb.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
@@ -22,20 +22,28 @@ export async function viewHome(app) {
   const total = rides.reduce((s, r) => s + r.distance_m, 0);
   const real = rides.filter(realRide);
   const maxL = Math.max(0, ...rides.map(r => r.max_lean_left || 0)), maxR = Math.max(0, ...rides.map(r => r.max_lean_right || 0));
+  // un grado alla volta: il massimo di ogni giro vero (ultimi 10) e il confronto dell'ultimo col meglio di prima
+  const lean = r => Math.max(r.max_lean_left || 0, r.max_lean_right || 0);
+  const trend = real.slice(0, 10).map(lean).reverse();
+  const lastL = trend.length ? trend[trend.length - 1] : 0, before = real.slice(1).map(lean), prevBest = before.length ? Math.max(...before) : 0;
+  const trendTxt = !before.length ? '' : lastL > prevBest
+    ? `<b class="rec">Nuovo massimo: +${fmtInt(lastL - prevBest)}° sul precedente</b>`
+    : `Ultimo giro <b>${fmtInt(lastL)}°</b> · il tuo massimo ${fmtInt(prevBest)}°`;
   app.innerHTML = `<div class="page">
-    <div class="top"><div class="brand">${LOGO}<b>Piega</b></div><a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
+    <div class="top"><div class="brand">${LOGO}<b>Piega</b></div>${rides.length ? `<span class="small muted">${rides.length} ${rides.length === 1 ? 'giro' : 'giri'} · ${fmtKm(total)} km</span>` : ''}<a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
     ${!standalone() ? `<p class="banner info">${isIOS ? 'Per le notifiche e per usarla a tutto schermo, aggiungi Piega alla Home: tocca Condividi in Safari, poi «Aggiungi alla schermata Home».' : 'Installa Piega sul telefono: dal menu del browser scegli «Installa app» o «Aggiungi a schermata Home».'}</p>` : ''}
     ${hasCode ? '' : '<a class="banner" href="#/impostazioni" style="display:block;margin-top:8px;text-decoration:none">Crea il tuo <b>codice di recupero</b>: senza, se dimentichi la password non puoi più entrare. Tocca qui.</a>'}
     ${invites.map(i => `<div class="banner" style="margin-top:8px">${esc(i.profiles?.display_name || 'Qualcuno')} ti ha invitato nel gruppo <b>${esc(i.groups?.name)}</b>. <span class="row" style="margin-top:8px"><button class="btn sm primary" data-acc="${i.id}">Entra</button><button class="btn sm" data-dec="${i.id}">No, grazie</button></span></div>`).join('')}
     ${active.map(s => `<a class="item" href="#/uscita/${s.id}" style="margin-top:8px;border-color:var(--accent)"><div class="grow"><span class="pill live">Uscita in corso</span><div class="t" style="margin-top:4px">${esc(s.name)}</div><div class="s">${esc(s.groups?.name)} · iniziata ${ago(s.started_at)}</div></div><span class="btn sm primary" data-rec="${s.id}">Unisciti</span></a>`).join('')}
-    <div class="hero" style="margin-top:12px">
-      <p class="muted" style="margin:0">Ciao ${esc(me.profile?.display_name || '')}</p>
-      <div class="big${rides.length ? ' cu' : ''}">${rides.length ? `${fmtKm(total)} km` : 'Pronto?'}</div>
-      ${rides.length ? `<p class="muted" style="margin:4px 0 0">${rides.length} ${rides.length === 1 ? 'giro' : 'giri'}</p>
-      ${leanStrip(maxL, maxR, { label: `Piega massima: ${fmtInt(maxL)}° a sinistra, ${fmtInt(maxR)}° a destra` })}
-      <div class="stripv" aria-hidden="true"><span style="color:var(--left)">${fmtInt(maxL)}°<small>max sx</small></span><span style="color:var(--right)"><small>max dx</small>${fmtInt(maxR)}°</span></div>` : '<p class="muted" style="margin:4px 0 16px">Fissa il telefono al manubrio e registra il primo giro.</p>'}
-      <a class="btn primary go" href="#/registra">Inizia un giro</a>
+    <div class="hero paper">
+      ${rides.length ? `<div class="lbl">La tua piega massima</div>
+      <div class="two" role="img" aria-label="Piega massima: ${fmtInt(maxL)}° a sinistra, ${fmtInt(maxR)}° a destra"><b class="l">${fmtInt(maxL)}°</b><b class="r">${fmtInt(maxR)}°</b></div>
+      <div class="sides" aria-hidden="true"><span>sinistra</span><span>destra</span></div>
+      ${leanStrip(maxL, maxR)}` : `<div class="lbl">Ciao ${esc(me.profile?.display_name || '')}</div><div class="big">Pronto?</div>
+      <p class="muted" style="margin:6px 0 0">Fissa il telefono al manubrio e registra il primo giro.</p>`}
     </div>
+    ${trend.length >= 2 ? `<div class="trend"><div class="tl"><span>Ultimi ${trend.length} giri · massimo per giro</span></div>${leanTrend(trend)}<div class="tl"><span></span><span>${trendTxt}</span></div></div>` : ''}
+    <a class="btn primary go" href="#/registra" style="margin-top:14px">Inizia un giro <i aria-hidden="true">›</i></a>
     ${real.length >= 3 ? '<div id="aiHome" style="margin-top:12px"></div>' : rides.length ? `<p class="small muted" style="margin:12px 2px 0">Il tuo coach AI arriva dopo 3 giri veri (oltre 1 km): ${real.length ? `ne hai ${real.length}` : 'per ora nessuno'}.</p>` : ''}
     ${pending.length ? `<p class="banner" style="margin-top:12px">${pending.length} ${pending.length === 1 ? 'giro da caricare' : 'giri da caricare'}: partono da soli appena c'è rete.</p>` : ''}
     <h3>Ultimi giri</h3>
