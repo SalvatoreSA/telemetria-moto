@@ -1,13 +1,13 @@
 // Registrazione: preparazione, cruscotto di guida, allarme caduta, salvataggio.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, confirmBox, share, fmtKm, fmtDur, fmt1, fmt2, fmtInt, staleText, STALE_S, I, isComputer } from '../ui.js';
+import { $, esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, staleText, STALE_S, I, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { Recorder, finishStored, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
-import { leanGaugeSVG, setLeanGauge, setLeanMax, follower } from '../charts.js';
+import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { idb } from '../idb.js';
 import { cumulative, dist, bearing } from '../track.js';
-import { makeMap, dotIcon, RIDER_COLORS } from '../map.js';
+import { RIDER_COLORS } from '../map.js';
 import { startDiag, linkDiag } from '../diag.js';
 
 const PREFS = 'piega_rec_prefs';
@@ -227,7 +227,7 @@ export function holdOrientation(dash) {
 // Notifica di allarme arrivata mentre si guida (per esempio da chi ti ha scelto tra le persone
 // da avvisare): si mostra sul cruscotto, che copre il resto dell'app.
 export async function dashNotice(n) {
-  const dash = document.querySelector('.dash'), box = dash && dash.querySelector('#dnote');
+  const dash = document.querySelector('.dash:not(.follow)'), box = dash && dash.querySelector('#dnote');
   if (!box) return false;
   // allarme di un compagno dell'uscita: lo mostra già la vista del gruppo (una volta sola)
   const id = (n.url || '').split('/').pop();
@@ -246,22 +246,10 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   const followToken = shareLive ? prevToken || crypto.randomUUID() : null;
   const dash = document.createElement('div');
   dash.className = 'dash' + (session ? ' has-grp' : '');
-  dash.innerHTML = `
-    <div class="bar"><span><i class="dot" id="gpsDot"></i><span id="gpsTxt">Cerco GPS…</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden title="Sensori di movimento non attivi o telefono non calibrato: niente piega, forze G e rilevamento caduta">Solo GPS</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span></div>
-    ${session ? `<div class="seg dseg" id="dseg"><button data-v="inst" class="on">Strumenti</button><button data-v="grp">Gruppo <b id="grpN"></b></button></div>` : ''}
-    <div class="dalert" id="dalert" hidden></div>
-    <div class="dalert" id="dnote" hidden></div>
-    <div class="speed"><b id="spd">0</b><span>km/h</span></div>
-    <div class="side">
-      <div class="lean"><div class="mx l"><small>Max sx</small><span id="mxL">0°</span></div>${leanGaugeSVG()}<div class="mx r"><small>Max dx</small><span id="mxR">0°</span></div></div>
-      <div class="lower">
-        <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#2a2c32" stroke-width="2"/><circle cx="55" cy="55" r="25" fill="none" stroke="#2a2c32" stroke-width="2"/><line x1="5" y1="55" x2="105" y2="55" stroke="#2a2c32"/><line x1="55" y1="5" x2="55" y2="105" stroke="#2a2c32"/><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
-        <div class="info"><div><b id="dst">0,0</b><span>km</span></div><div><b id="gnow">0,00</b><span>G</span></div><div><b id="vmax">0</b><span>km/h max</span></div><div><b id="gmax">0,00</b><span>G lat. calc.</span></div></div>
-      </div>
-    </div>
-    ${session ? '<div class="gpanel" id="gpanel" hidden><div class="dmap" id="dmap"></div><div class="glist" id="glist"><p class="small muted">Cerco i compagni…</p></div></div>' : ''}
-    ${followToken ? `<button class="btn sm" id="shareLink">${I.share} Manda il link della posizione</button>` : ''}
-    <button class="hold" id="stop"><i></i><span>Tieni premuto per fermare</span></button>`;
+  dash.innerHTML = cockpitHTML({
+    bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">Cerco GPS…</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden title="Sensori di movimento non attivi o telefono non calibrato: niente piega, forze G e rilevamento caduta">Solo GPS</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span>`,
+    acts: `${followToken ? `<button class="btn sm" id="shareLink">${I.share} Link</button>` : ''}<button class="hold" id="stop"><i></i><span>Tieni premuto per fermare</span></button>`,
+  });
   document.body.appendChild(dash);
   const releaseOrient = holdOrientation(dash);
   if (!(await keepAwake())) toast(isIOS ? 'Lo schermo potrebbe spegnersi: imposta Blocco automatico su Mai.' : 'Lo schermo potrebbe spegnersi: allunga lo spegnimento automatico nelle impostazioni.', 6000);
@@ -288,8 +276,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   }
   document.addEventListener('visibilitychange', onVis);
 
-  let gdot = null; // pallino del cerchio G, mosso dalla stessa molla dell'ago
-  let yawKnown = false, maxL = 0, maxR = 0, vmax = 0, gmax = 0, distM = 0, last = null, lastLive = 0, lastLivePos = null, gyroGen = 0;
+  let yawKnown = false, maxL = 0, maxR = 0, vmax = 0, gmax = 0, distM = 0, last = null, lastLive = 0, lastLivePos = null, gyroGen = 0, lastMap = -1e9, lastFeed = 0, feedBuf = [];
   // massimi come a fine giro (stats in track.js): valore tenuto per 3 campioni di fila (0,3 s),
   // piega solo sopra i 10 km/h. Un picco di un solo campione non è una piega
   const recent = [];
@@ -301,11 +288,10 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     maxR = Math.max(maxR, Math.min(...recent.map(p => Math.max(0, p.l))));
     gmax = Math.max(gmax, Math.min(...recent.map(p => p.g)));
   };
-  // elementi del cruscotto trovati una volta; i testi si toccano solo quando cambiano (10 volte
-  // al secondo, riscrivere un testo uguale costa comunque un nuovo calcolo della pagina)
-  const els = new Map();
-  const el = id => { let e = els.get(id); if (!e || !e.isConnected) els.set(id, e = dash.querySelector('#' + id)); return e; };
-  const txt = (id, v) => { const e = el(id); if (e && e._v !== v) { e._v = v; e.textContent = v; } };
+  // valori del cruscotto, mappa (sempre: la forma della strada davanti) e, con il link, chi ti segue
+  const ui = cockpitUI(dash), el = ui.el;
+  const road = roadMap(dash.querySelector('#road'));
+  const feed = followToken ? api.cockpitFeed(followToken) : null;
   // registrazione diagnostica: copia dei dati grezzi (calibrazione letta adesso, prima che il
   // registratore la aggiorni)
   const diagLog = diag ? await startDiag({ crash, resumed: !!resume, group: !!session, cal: loadCalibration(), gyro: loadGyroOrder() }).catch(() => null) : null;
@@ -318,22 +304,24 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       if (!yawKnown && r.sYaw.known) { yawKnown = true; if (r.sYaw.value === -1) [maxL, maxR] = [maxR, maxL]; recent.length = 0; }
       // ordine degli assi del giroscopio corretto durante il giro: piega e G di prima erano sbagliate
       if (r.gyroGen !== gyroGen) { gyroGen = r.gyroGen; maxL = maxR = gmax = 0; recent.length = 0; yawKnown = r.sYaw.known; }
-      txt('spd', String(Math.round(s.s)));
-      setLeanGauge(dash, r.liveLean());  // anche da fermi; i massimi usano s.l (da 10 km/h)
+      const lean = r.liveLean();  // anche da fermi; i massimi usano s.l (da 10 km/h)
+      ui.frame(s.s, lean, s.gx, s.gy);
       peaks(s, 1);
-      txt('mxL', Math.round(maxL) + '°'); txt('mxR', Math.round(maxR) + '°');
-      setLeanMax(dash, maxL, maxR);
-      vmax = Math.max(vmax, s.s); txt('vmax', String(Math.round(vmax)));
-      // due decimali: su strada i G stanno quasi sempre tra 0,1 e 0,6, con un decimale sembravano fermi
-      txt('gmax', fmt2(gmax));
-      txt('gnow', fmt2(Math.hypot(s.gx, s.gy)));
-      // cerchio esterno 1 G, interno 0,5 G (prima 1,5 G: su strada il pallino si muoveva appena)
-      const gx = Math.max(-1, Math.min(1, s.gx)), gy = Math.max(-1, Math.min(1, s.gy));
-      if (!gdot) { const d = el('gdot'); gdot = follower(([x, y]) => { d.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; }); }
-      gdot.set([gx * 50, -gy * 50]);
+      vmax = Math.max(vmax, s.s);
+      ui.stats({ maxL, maxR, vmax, gmax, dist: distM });
+      ui.clock(s.t / 1000);
+      // mappa: una volta al secondo (il GPS non va più veloce)
+      if (s.t - lastMap >= 1000) { lastMap = s.t; road.me(s.la, s.lo, r.heading, s.s); }
       grp && grp.me(s, r);
-      txt('dst', fmtKm(distM));
-      txt('clock', fmtDur(s.t / 1000));
+      // chi segue il link vede il cruscotto: 10 istanti al secondo, mandati a pacchetti ogni secondo
+      if (feed) {
+        feedBuf.push([Math.round(s.t), Math.round(lean * 10) / 10, Math.round(s.s), Math.round(s.gx * 100) / 100, Math.round(s.gy * 100) / 100]);
+        if (s.t - lastFeed >= 1000) {
+          lastFeed = s.t;
+          if (feed.watchers) feed.send({ b: feedBuf, mx: [Math.round(maxL * 10) / 10, Math.round(maxR * 10) / 10], vm: Math.round(vmax), gm: Math.round(gmax * 100) / 100, d: Math.round(distM), la: s.la, lo: s.lo, hd: r.heading == null ? null : Math.round(r.heading), ok: !!(r.sensorsActive && r.cal) });
+          feedBuf = [];
+        }
+      }
       el('gpsOnly').hidden = r.sensorsActive && !!r.cal;
       // posizione live: ogni 10 s durante le uscite, ogni 15 s in solitaria
       const now = Date.now();
@@ -354,7 +342,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     onCrash: () => crashAlarm({ rec, session, notifyIds, followToken }),
   });
   // compagni dell'uscita: dove sono, quanto distano, allarmi
-  const grp = session ? groupTracker(dash, session) : null;
+  const grp = session ? groupTracker(dash, session, road) : null;
   dash._grp = grp;
   await rec.start(resume);
   if (resume && rec.samples.length) {
@@ -399,6 +387,8 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     clearInterval(heart);
     const { t0, samples, quality } = await rec.stop();
     grp && grp.stop();
+    road.stop();
+    feed && feed.stop();
     releaseAwake();
     releaseOrient();
     document.removeEventListener('visibilitychange', onVis);
@@ -409,11 +399,12 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
 }
 
 // --------------------------------------------------------------- compagni durante il giro
-function groupTracker(dash, session) {
+// Sulla mappa del cruscotto (la stessa di quando si va da soli) e, sopra la mappa, i più vicini
+// con distanza e freccia rispetto a dove stai andando.
+function groupTracker(dash, session, road) {
   const q = sel => dash.querySelector(sel);
-  let members = [], rows = [], alerts = [], mine = null, heading = null, view = 'inst';
-  let map = null, meMk = null, touched = 0, lastDraw = 0;
-  const mk = {}, colorOf = {}, warned = new Set(), quiet = new Set();
+  let members = [], rows = [], alerts = [], mine = null, heading = null, lastDraw = 0;
+  const colorOf = {}, warned = new Set(), quiet = new Set();
   api.groupMembers(session.group_id).then(m => {
     members = m; m.forEach((x, i) => { colorOf[x.user_id] = RIDER_COLORS[i % RIDER_COLORS.length]; }); draw();
   }).catch(() => {});
@@ -421,35 +412,14 @@ function groupTracker(dash, session) {
   const kmTxt = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${fmt1(m / 1000)} km`;
   const arrow = deg => `<svg class="arrow" viewBox="0 0 24 24" style="transform:rotate(${Math.round(deg)}deg)" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg>`;
 
-  const setView = v => {
-    view = v;
-    dash.classList.toggle('grp', v === 'grp');
-    q('#gpanel').hidden = v !== 'grp';
-    dash.querySelectorAll('#dseg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-    if (v === 'grp') {
-      if (!map) {
-        map = makeMap(q('#dmap'));
-        map.setView(mine ? [mine.la, mine.lo] : [42.5, 12.5], mine ? 14 : 6);
-        map.on('dragstart zoomstart', e => { if (e.hard !== false) touched = Date.now(); });
-      }
-      setTimeout(() => map.invalidateSize(), 50);
-      draw(true);
-    }
-  };
-  dash.querySelectorAll('#dseg button').forEach(b => b.onclick = () => setView(b.dataset.v));
-  const onResize = () => map && setTimeout(() => map.invalidateSize(), 200);
-  window.addEventListener('resize', onResize);
-  dash.addEventListener('dashrotate', onResize);
-
-  function draw(fit) {
+  function draw() {
     const now = Date.now();
     const list = rows.map(p => {
       const d = mine ? dist(mine.la, mine.lo, p.lat, p.lon) : null;
       const b = mine ? bearing(mine.la, mine.lo, p.lat, p.lon) : null;
       return { p, d, rel: b == null ? null : b - (heading ?? 0), age: (now - new Date(p.updated_at)) / 1000 };
     }).sort((a, b) => (a.d ?? 1e12) - (b.d ?? 1e12));
-    q('#grpN').textContent = list.length ? list.length : '';
-    // allarmi: banner grande, vibrazione e suono una volta per allarme
+    // allarmi: banner grande, vibrazione una volta per allarme
     const al = alerts[0];
     const box = q('#dalert');
     if (al) {
@@ -458,7 +428,7 @@ function groupTracker(dash, session) {
       box.innerHTML = `<b>⚠️ ${esc(al.profiles?.display_name || 'Un compagno')} potrebbe essere caduto</b><span>${d != null ? kmTxt(d) + ' da te · ' : ''}${new Date(al.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
         <span class="row">${al.lat != null ? `<button class="btn sm" id="alSee">Vedi sulla mappa</button><a class="btn sm primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${al.lat},${al.lon}">Portami lì</a>` : ''}</span>`;
       const see = q('#alSee');
-      if (see) see.onclick = () => { setView('grp'); touched = Date.now(); map.setView([al.lat, al.lon], 15); };
+      if (see) see.onclick = () => road.overview([[al.lat, al.lon]]);
       if (!warned.has(al.id)) {
         warned.add(al.id);
         try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch {}
@@ -475,35 +445,17 @@ function groupTracker(dash, session) {
       nb.classList.add('ok'); nb.hidden = false;
       nb.innerHTML = `<b>${esc(nameOf(p))} ${staleText(p.updated_at)}</b><span>Stava andando a ${fmtInt(p.speed)} km/h${d != null ? `, ultima posizione a ${kmTxt(d)} da te` : ''}. Può avere l'app chiusa o lo schermo spento, o essere senza rete.</span><span class="row"><button class="btn sm" id="qSee">Vedi sulla mappa</button><button class="btn sm" id="qOk">Ok</button></span>`;
       nb.querySelector('#qOk').onclick = () => { nb.hidden = true; };
-      nb.querySelector('#qSee').onclick = () => { nb.hidden = true; setView('grp'); touched = Date.now(); map.setView([p.lat, p.lon], 15); };
+      nb.querySelector('#qSee').onclick = () => { nb.hidden = true; road.overview([[p.lat, p.lon]]); };
       try { navigator.vibrate && navigator.vibrate(200); } catch {}
     }
-    if (view !== 'grp') return;
-    q('#glist').innerHTML = list.length ? list.map(({ p, d, rel, age }) => `<div class="gitem${age > STALE_S ? ' stale' : ''}">
-        <span class="marker-dot" style="background:${colorOf[p.user_id] || '#fff'}"></span>
-        <div class="grow"><b>${esc(nameOf(p))}</b><span>${age > STALE_S ? staleText(p.updated_at) : `${fmtInt(p.speed || 0)} km/h · ${age < 20 ? 'adesso' : `${Math.round(age)} s fa`}`}</span></div>
-        <div class="gd">${rel != null ? arrow(rel) : ''}<b>${d != null ? kmTxt(d) : '–'}</b></div></div>`).join('')
-      : '<p class="small muted" style="margin:6px 2px">Nessun altro sta registrando in questa uscita.</p>';
-    if (!map) return;
-    const seen = new Set();
-    for (const { p } of list) {
-      seen.add(p.user_id);
-      const ll = [p.lat, p.lon];
-      if (mk[p.user_id]) mk[p.user_id].setLatLng(ll);
-      else mk[p.user_id] = L.marker(ll, { icon: dotIcon(colorOf[p.user_id] || '#fff', esc(nameOf(p))) }).addTo(map);
-      mk[p.user_id].setOpacity((now - new Date(p.updated_at)) / 1000 > STALE_S ? 0.45 : 1);
-    }
-    for (const uid of Object.keys(mk)) if (!seen.has(uid)) { mk[uid].remove(); delete mk[uid]; }
-    if (mine) {
-      if (!meMk) meMk = L.marker([mine.la, mine.lo], { icon: dotIcon('#fff', 'Tu'), zIndexOffset: 500 }).addTo(map);
-      else meMk.setLatLng([mine.la, mine.lo]);
-    }
-    // inquadra tutti, a meno che il pilota non abbia appena spostato la mappa
-    if ((fit || Date.now() - touched > 20000) && (list.length || mine)) {
-      const pts = list.map(x => [x.p.lat, x.p.lon]).concat(mine ? [[mine.la, mine.lo]] : []);
-      if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 14), { animate: false });
-      else map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 16, animate: false });
-    }
+    // i tre più vicini sopra la mappa; gli altri solo sulla mappa
+    const top = list.slice(0, 3);
+    q('#glist').innerHTML = top.map(({ p, d, rel, age }) => `<div class="gitem${age > STALE_S ? ' stale' : ''}">
+        <span class="marker-dot" style="background:${colorOf[p.user_id] || '#fff'}"></span><b>${esc(nameOf(p))}</b>
+        <span class="gd">${rel != null ? arrow(rel) : ''}${d != null ? kmTxt(d) : '–'}</span></div>`).join('')
+      + (list.length > 3 ? `<div class="gitem more">+${list.length - 3}</div>` : '')
+      + (!list.length ? '<div class="gitem none">Nessun compagno in giro</div>' : '');
+    road.others(list.map(({ p, age }) => ({ id: p.user_id, lat: p.lat, lon: p.lon, color: colorOf[p.user_id] || '#fff', name: nameOf(p), stale: age > STALE_S })));
   }
 
   const load = async () => {
@@ -520,7 +472,7 @@ function groupTracker(dash, session) {
       mine = s; if (r.heading != null && s.s > 8) heading = r.heading;
       if (Date.now() - lastDraw > 2000) { lastDraw = Date.now(); draw(); }
     },
-    stop() { clearInterval(timer); window.removeEventListener('resize', onResize); map && map.remove(); },
+    stop() { clearInterval(timer); },
   };
 }
 
@@ -560,7 +512,7 @@ async function saveDialog({ t0, samples, session, quality = null }) {
 // Registrazione interrotta (pagina chiusa, telefono riavviato): si recupera.
 // Restituisce true se c'è una registrazione in corso o da riprendere.
 export async function checkInterrupted() {
-  if (document.querySelector('.dash')) return true;
+  if (document.querySelector('.dash:not(.follow)')) return true;
   const meta = await idb.getMeta('rec').catch(() => null);
   if (!meta || !meta.active) return false;
   const chunks = await idb.allChunks();

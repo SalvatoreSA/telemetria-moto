@@ -288,9 +288,7 @@ const SENSORS = () => {
     const api = await import('./js/api.js');
     await api.pushPosition({ lat: 45.0126, lon: 9.001, speed: 48, heading: 0, session_id: sid, follow_token: null, notify_ids: [] });
   }, sid);
-  await page.waitForFunction(() => document.querySelector('#grpN')?.textContent === '1', null, { timeout: 25000 });
-  await page.click('#dseg [data-v=grp]');
-  await page.waitForSelector('#glist .gitem', { timeout: 15000 });
+  await page.waitForSelector('#glist .gitem:not(.none)', { timeout: 25000 });
   const gi = await page.textContent('#glist .gitem');
   ok('cruscotto di gruppo: il compagno con la distanza', /km/.test(gi) && /1,[01] km/.test(gi), gi.replace(/\s+/g, ' ').trim());
   await page.waitForTimeout(500); await shot('10a-dash-group');
@@ -304,7 +302,6 @@ const SENSORS = () => {
   await page.waitForTimeout(3000);
   ok('l\'allarme compare una volta sola', await page.isHidden('#dnote'));
   await shot('10c-dash-alert');
-  await page.click('#dseg [data-v=inst]');
   await ctx2.close();
   const p3 = await ctx.newPage();
   await p3.goto(BASE + '#/uscita/' + sid);

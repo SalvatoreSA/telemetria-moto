@@ -8,6 +8,7 @@ import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { crashAlarm } from './record.js';
 import { coachCard, realRide } from '../coach.js';
+import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { loadCalibration, saveCalibration, signsUsable, resetGyroOrder } from '../recorder.js';
 import { makeMap, dotIcon, BASEMAP } from '../map.js';
 
@@ -270,23 +271,66 @@ export async function viewAlert(app, { params: [id] }) {
 }
 
 export async function viewFollow(app, { params: [token] }) {
-  app.innerHTML = `<div class="page">${topbar('Posizione live', me.id ? '#/' : null)}<p class="muted small" id="st">Carico…</p><div class="map" id="map" style="height:62vh"></div>
-    <div class="row" style="margin-top:10px"><a class="btn grow" id="nav" target="_blank" rel="noopener" hidden>${I.pin} Portami lì</a></div></div>${me.id ? nav('home') : ''}`;
-  const map = makeMap($('#map')); map.setView([42.5, 12.5], 6);
-  let mk = null, first = true;
+  // lo stesso cruscotto del pilota, a tutto schermo: i dati arrivano in diretta (10 istanti al secondo,
+  // a pacchetti ogni secondo) e si rivedono con un secondo e mezzo di ritardo, così scorrono fluidi.
+  // La posizione salvata ogni 10-15 s resta come riserva (e dice nome e stato del giro)
+  app.innerHTML = '';
+  const dash = document.createElement('div');
+  dash.className = 'dash follow';
+  dash.innerHTML = cockpitHTML({
+    bar: `<span><i class="dot" id="lnk"></i><span id="who">Collegamento…</span></span><span class="num" id="clock">–</span><span>${me.id ? '<a class="pill" href="#/">Chiudi</a>' : `<span class="pill">Piega</span>`}</span>`,
+    acts: '<p class="small fstate" id="st">Aspetto i dati del giro…</p><a class="btn" id="nav" target="_blank" rel="noopener" hidden>Portami lì</a>',
+  });
+  // sul body, come il cruscotto del pilota (sopra la fascia della barra di stato)
+  document.body.appendChild(dash);
+  const ui = cockpitUI(dash), road = roadMap(dash.querySelector('#road'));
+  const ro = new ResizeObserver(() => dash.classList.toggle('land', dash.clientWidth > dash.clientHeight));
+  ro.observe(dash);
+  const DELAY = 1500;
+  let q = [], lastMsg = 0, clock = null, info = null, raf = 0, poll = null, alive = true;
+  const where = (la, lo) => { const n = $('#nav'); n.hidden = false; n.href = `https://www.google.com/maps/dir/?api=1&destination=${la},${lo}`; };
+  const unwatch = api.cockpitWatch(token, p => {
+    const now = performance.now(), end = p.b.length ? p.b[p.b.length - 1][0] : 0;
+    for (const x of p.b) q.push({ at: now + DELAY - (end - x[0]), x });
+    if (q.length > 60) q = q.slice(-60);
+    lastMsg = Date.now();
+    setTimeout(() => {
+      if (!alive) return;
+      ui.stats({ maxL: p.mx[0], maxR: p.mx[1], vmax: p.vm, gmax: p.gm, dist: p.d });
+      if (p.la != null) { road.me(p.la, p.lo, p.hd, p.b.length ? p.b[p.b.length - 1][2] : 0); where(p.la, p.lo); }
+    }, DELAY);
+    clock = { t: end, at: now + DELAY };
+    status();
+  });
+  const frame = () => {
+    const now = performance.now();
+    let cur = null;
+    while (q.length && q[0].at <= now) cur = q.shift().x;
+    if (cur) ui.frame(cur[2], cur[1], cur[3], cur[4]);
+    if (clock && Date.now() - lastMsg < 5000) ui.clock((clock.t + now - clock.at) / 1000);
+    raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
+  function status() {
+    const p = info, live = Date.now() - lastMsg < 4000;
+    $('#lnk').className = 'dot ' + (live ? 'ok' : p && p.active && !staleText(p.updated_at) ? 'mid' : '');
+    $('#who').textContent = p ? p.display_name : live ? 'In diretta' : 'Collegamento…';
+    dash.classList.toggle('still', !live);
+    $('#st').innerHTML = live ? 'In diretta' : !p ? (info === false ? 'Link non valido o condivisione finita.' : 'Aspetto i dati del giro…')
+      : !p.active ? 'Ha finito il giro. Il punto sulla mappa è l\'ultimo ricevuto.'
+      : staleText(p.updated_at) ? `<span style="color:var(--warn)">${staleText(p.updated_at)}</span>: app chiusa o in secondo piano, schermo spento o niente rete.`
+      : `Posizione ogni 10 s · ${ago(p.updated_at)}`;
+  }
   const load = async () => {
     const p = await api.followPosition(token).catch(() => undefined);
-    if (p === undefined) { $('#st').textContent = 'Connessione assente: riprovo tra poco.'; return; }
-    if (!p) { $('#st').textContent = mk ? 'Condivisione finita: il giro è terminato. Il punto sulla mappa è l\'ultimo ricevuto.' : 'Link non valido o condivisione finita.'; return; }
-    const stale = p.active && staleText(p.updated_at);
-    $('#st').innerHTML = `<b>${esc(p.display_name)}</b> · ${!p.active ? 'ha finito il giro' : stale ? `<span style="color:var(--warn)">${stale}</span>: app chiusa o in secondo piano, schermo spento o niente rete. Il punto è l'ultimo ricevuto.` : `${fmtInt(p.speed || 0)} km/h · aggiornato ${ago(p.updated_at)}`}`;
-    const ll = [p.lat, p.lon];
-    if (!mk) mk = L.marker(ll, { icon: dotIcon('#4da3ff', esc(p.display_name)) }).addTo(map); else mk.setLatLng(ll);
-    mk.setOpacity(stale ? 0.45 : 1);
-    if (first) { map.setView(ll, 14); first = false; }
-    const n = $('#nav'); n.hidden = false; n.href = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
+    if (p === undefined) { if (!lastMsg) $('#st').textContent = 'Connessione assente: riprovo tra poco.'; return; }
+    info = p || (info ? { ...info, active: false } : false);
+    // senza la diretta (pilota senza rete veloce o app vecchia) la mappa va con la posizione salvata
+    if (p && Date.now() - lastMsg > 4000) { road.me(p.lat, p.lon, p.heading, p.speed || 0); ui.frame(p.active ? p.speed || 0 : 0, 0, 0, 0); where(p.lat, p.lon); }
+    status();
   };
   load();
-  const t = setInterval(load, 10000);
-  return () => { clearInterval(t); map.remove(); };
+  poll = setInterval(load, 10000);
+  const tick = setInterval(status, 2000);
+  return () => { alive = false; cancelAnimationFrame(raf); clearInterval(poll); clearInterval(tick); unwatch(); ro.disconnect(); road.stop(); dash.remove(); };
 }

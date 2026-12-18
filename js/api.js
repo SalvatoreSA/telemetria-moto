@@ -368,6 +368,28 @@ export async function sessionAlerts(sid) {
   return chk(await sb.from('alerts').select('id, user_id, lat, lon, created_at, profiles(display_name)').eq('session_id', sid).eq('status', 'sent').order('created_at', { ascending: false }));
 }
 export async function followPosition(token) { return (chk(await sb.rpc('get_follow_position', { token })) || [])[0] || null; }
+
+// Cruscotto dal vivo per chi ha il link: canale Realtime di solo passaggio (broadcast, niente
+// tabelle né righe salvate), col token segreto del link nel nome. Chi guarda si annuncia con la
+// presenza e il pilota manda i dati solo se c'è qualcuno: senza spettatori non parte nulla.
+const cockpitTopic = token => 'cockpit:' + token;
+export function cockpitFeed(token) {
+  const ch = sb.channel(cockpitTopic(token), { config: { broadcast: { self: false, ack: false }, presence: { key: 'rider' } } });
+  let watchers = 0;
+  ch.on('presence', { event: 'sync' }, () => { watchers = Object.keys(ch.presenceState()).filter(k => k !== 'rider').length; });
+  ch.subscribe();
+  return {
+    get watchers() { return watchers; },
+    send(payload) { return ch.send({ type: 'broadcast', event: 'c', payload }).catch(() => {}); },
+    stop() { sb.removeChannel(ch); },
+  };
+}
+export function cockpitWatch(token, onData) {
+  const ch = sb.channel(cockpitTopic(token), { config: { presence: { key: crypto.randomUUID() } } });
+  ch.on('broadcast', { event: 'c' }, m => onData(m.payload));
+  ch.subscribe(s => { if (s === 'SUBSCRIBED') ch.track({}); });
+  return () => sb.removeChannel(ch);
+}
 // persone dei miei gruppi: tra loro si scelgono gli amici da avvisare
 export const friends = cached('friends', async () => {
   const gids = (await myGroups()).map(g => g.id);

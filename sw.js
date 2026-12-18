@@ -1,5 +1,5 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v33';
+const CACHE = 'piega-v34';
 // tile delle mappe e font: cache separate. 'piega-tiles' (vecchia) conteneva le tile CARTO con la
 // filigrana "API KEY REQUIRED" e viene buttata all'aggiornamento.
 const TILES = 'piega-tiles-2', FONTS = 'piega-fonts';
@@ -7,7 +7,7 @@ const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js',
   'js/app.js', 'js/api.js', 'js/config.js', 'js/idb.js', 'js/diag.js', 'js/track.js', 'js/coach.js', 'js/recorder.js', 'js/ui.js', 'js/charts.js', 'js/map.js',
-  'js/views/record.js', 'js/views/rides.js', 'js/views/groups.js', 'js/views/misc.js', 'js/views/admin.js',
+  'js/cockpit.js', 'js/views/record.js', 'js/views/rides.js', 'js/views/groups.js', 'js/views/misc.js', 'js/views/admin.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 

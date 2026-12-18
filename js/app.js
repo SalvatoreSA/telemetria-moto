@@ -159,7 +159,7 @@ function listen() {
       setUnread(unread + 1);
       const n = p.new;
       toast(n.title);
-      if (n.kind === 'alert') { if (document.querySelector('.dash')) dashNotice(n); else go(n.url || '#/notifiche'); }
+      if (n.kind === 'alert') { if (document.querySelector('.dash:not(.follow)')) dashNotice(n); else go(n.url || '#/notifiche'); }
     })
     .subscribe();
   api.unreadCount().then(setUnread).catch(() => {});
@@ -181,7 +181,7 @@ async function boot() {
     const had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!had) return;
-      const safe = () => !document.querySelector('.dash, .sheet, .alarm') && !document.activeElement?.matches?.('input, textarea, select');
+      const safe = () => !document.querySelector('.dash:not(.follow), .sheet, .alarm') && !document.activeElement?.matches?.('input, textarea, select');
       if (safe()) location.reload();
       else { const t = setInterval(() => { if (safe()) { clearInterval(t); location.reload(); } }, 2000); }
     });
@@ -195,7 +195,7 @@ async function boot() {
     // accesso revocato (password cambiata altrove) o uscita: si torna al login, ma non durante una
     // registrazione: il giro resta sul telefono e si carica dopo il nuovo accesso
     me.id = null; me.profile = null; me.hasCode = null; api.forget(); listen();
-    if (!document.querySelector('.dash') && location.hash !== '#/accedi') { toast('Accedi di nuovo.'); go('#/accedi'); }
+    if (!document.querySelector('.dash:not(.follow)') && location.hash !== '#/accedi') { toast('Accedi di nuovo.'); go('#/accedi'); }
   });
   if (me.id) listen();
   window.addEventListener('hashchange', route);
