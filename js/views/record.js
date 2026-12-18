@@ -44,13 +44,15 @@ export async function viewRecord(app, { params: [sid] }) {
     <div class="card stack">
       <p style="margin:0">Fissa il telefono al manubrio con lo schermo verso di te, <b>moto dritta e ferma</b> (non sul cavalletto laterale), meglio <b>a motore acceso</b>, poi calibra. Serve per piega, forze G e rilevamento caduta. Se resta un po' storta, l'app si corregge da sola sui rettilinei.</p>
       <p class="small muted" id="calInfo" style="margin:0">${cal ? `Ultima calibrazione: ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. Rifalla se hai spostato il supporto.` : 'Non ancora calibrato.'}</p>
-      <p class="small" id="vibInfo" style="margin:0" ${cal && cal.vib != null ? '' : 'hidden'}>${cal && cal.vib != null ? vibText(cal.vib) : ''}</p>
+      <ol class="calsteps" id="calSteps">${calStepsHtml(calState(cal))}</ol>
       <div class="progress" id="calBar" hidden><i></i></div>
       <div class="probe stack" id="probe" hidden>
         <p style="margin:0" id="probeText"></p>
         <div class="progress" id="probeBar"><i></i></div>
-        <div class="row" style="gap:8px"><button class="btn" id="probeRetry" hidden>Riprova</button><button class="btn" id="probeSkip">Salta</button></div>
+        <p class="small" style="margin:0" id="probeRes" hidden></p>
+        <div class="row" style="gap:8px"><button class="btn primary" id="probeNext" hidden>Avanti</button><button class="btn" id="probeRetry" hidden>Riprova</button><button class="btn" id="probeSkip">Salta</button></div>
       </div>
+      <p class="small" style="margin:0" id="calKnown" ${cal ? '' : 'hidden'}>${cal ? knownText(cal) : ''}</p>
       <button class="btn" id="calBtn">${cal ? 'Ricalibra' : 'Calibra ora'}</button>
       <label class="check"><input type="checkbox" id="diag" ${p.diag !== false ? 'checked' : ''}><span><b>Registrazione diagnostica</b><span class="small muted">Salva anche i dati grezzi di sensori e GPS (circa 6 MB all'ora, sul telefono; si tengono le ultime 6). Attiva di serie: con i dati grezzi un giro si può ricalcolare quando la fusione migliora. Dopo il giro li invii da Impostazioni → Dati diagnostici.</span></span></label>
     </div>
@@ -71,53 +73,69 @@ export async function viewRecord(app, { params: [sid] }) {
 
   const calBtn = $('#calBtn'), bar = $('#calBar');
   let stopProbe = null;   // "Via" durante i passi dopo la calibrazione: si saltano
+  // stato dei tre passi, mostrato passo per passo: cosa è stato rilevato e cosa no
+  const steps = calState(null);
+  const paint = () => { $('#calSteps').innerHTML = calStepsHtml(steps); };
   calBtn.onclick = async () => {
     const perm = await requestMotion();
     if (perm !== 'granted') { toast(perm === 'unsupported' ? 'Questo dispositivo non ha sensori di movimento.' : 'Permesso per i sensori di movimento negato.'); return; }
     calBtn.disabled = true; bar.hidden = false; calBtn.textContent = 'Non muovere la moto…';
+    Object.assign(steps, calState(null), { cal: { run: true } }); paint(); $('#calKnown').hidden = true;
     try {
       const c = await calibrate(3000, f => { bar.firstElementChild.style.width = (f * 100) + '%'; });
       $('#calInfo').textContent = 'Calibrato adesso. Sul cruscotto la piega si vede anche da fermi (col manubrio dritto è l\'inclinazione vera della moto); nei massimi e nel giro salvato conta solo da 10 km/h, perché girando il manubrio il telefono si inclina.';
-      const vi = $('#vibInfo'); vi.hidden = c.vib == null; vi.innerHTML = c.vib != null ? vibText(c.vib) : '';
+      steps.cal = { ok: true, vib: c.vib }; paint();
       calBtn.textContent = 'Ricalibra'; bar.hidden = true;
       await probeSteps(c);
-    } catch (e) { toast(e.message); calBtn.textContent = 'Riprova la calibrazione'; }
+    } catch (e) { steps.cal = { ok: false, why: e.message }; paint(); toast(e.message); calBtn.textContent = 'Riprova la calibrazione'; }
     calBtn.disabled = false; bar.hidden = true;
   };
   // Due passi facoltativi dopo la calibrazione: così destra e sinistra sono giuste dal primo metro,
-  // invece di impararle nelle prime curve. Si possono saltare.
+  // invece di impararle nelle prime curve. Ogni passo mostra cosa ha rilevato e aspetta «Avanti»:
+  // prima partivano uno dopo l'altro e non si capiva quale fosse andato e quale no.
   async function probeSteps(c) {
-    const box = $('#probe'), text = $('#probeText'), pbar = $('#probeBar').firstElementChild, retry = $('#probeRetry'), skip = $('#probeSkip');
+    const box = $('#probe'), text = $('#probeText'), pbar = $('#probeBar').firstElementChild, res = $('#probeRes');
+    const next = $('#probeNext'), retry = $('#probeRetry'), skip = $('#probeSkip');
     const probe = new MountProbe(c);
-    let skipped = false;
-    skip.onclick = () => { skipped = true; probe.skip?.(); retry.onclick?.(); };
-    stopProbe = skip.onclick;
+    let skipped = false, aborted = false, wake = null;
+    const press = k => () => { const w = wake; wake = null; w?.(k); };
+    skip.onclick = () => { skipped = true; probe.skip?.(); press('skip')(); };
+    next.onclick = press('next'); retry.onclick = press('retry');
+    // «Via» salta tutti i passi rimasti, «Salta» solo quello in corso
+    stopProbe = () => { aborted = true; skip.onclick(); };
     const prog = f => { pbar.style.width = (f * 100) + '%'; };
-    // un passo, ripetibile: ok(res) dice se è andato, why(res) cosa dire se no
-    const step = async (kind, say, ok, why, ms) => {
+    // un passo: ascolta, mostra l'esito, poi «Avanti» (o «Riprova» / «Rifai») o «Salta»
+    const step = async (key, say, ok, ms) => {
       for (;;) {
-        retry.hidden = true; text.innerHTML = say; prog(0);
-        const res = await probeStep(probe, kind, ms, prog);
-        if (skipped || !res) return null;
-        if (ok(res)) return res;
-        text.innerHTML = why(res); retry.hidden = false;
-        await new Promise(r => { retry.onclick = () => { retry.onclick = null; r(); }; });
-        if (skipped) return null;
+        steps[key] = { run: true }; paint();
+        next.hidden = retry.hidden = true; res.hidden = true; text.innerHTML = say; prog(0); pbar.parentElement.hidden = false;
+        const r = await probeStep(probe, key, ms, prog);
+        if (skipped || !r) { steps[key] = { skipped: true }; paint(); return null; }
+        const good = ok(r);
+        steps[key] = { ...r, done: true }; paint();
+        pbar.parentElement.hidden = true; res.hidden = false;
+        res.innerHTML = (key === 'tilt' ? tiltText(r) : barsText(r)).replace(/^([^:]+:)/, '<b>$1</b>');
+        next.hidden = !good; retry.hidden = false; retry.textContent = good ? 'Rifai' : 'Riprova';
+        const k = await new Promise(w => { wake = w; });
+        if (k === 'skip' || skipped) { if (!good) { steps[key] = { skipped: true, tried: r }; paint(); } return good ? r : null; }
+        if (k === 'next') return r;
       }
     };
     box.hidden = false;
     let msg = 'Calibrazione fatta';
     try {
-      const t = await step('tilt', '<b>Inclina la moto verso destra</b> di qualche grado (basta spostare il peso sul piede destro), <b>tienila un attimo</b>, poi torna dritto.',
-        r => r.ok, r => r.why === 'left' ? 'Sembra inclinata verso <b>sinistra</b>. Riprova verso destra.'
-          : r.why === 'none' ? 'Non ho sentito l\'inclinazione. Inclinala un po\' di più e tienila ferma un attimo.' : 'Misura poco chiara (forse si è mossa troppo). Riprova con calma.', 12000);
-      if (!t) { applyProbe(c, probe, true); return; }
-      await step('bars', '<b>Gira il manubrio tutto a destra, poi tutto a sinistra, poi dritto.</b> Se il telefono non è sul manubrio non cambia niente: va bene lo stesso.',
-        () => true, () => '', 12000);
-      // anche se il manubrio è stato saltato, l'inclinazione basta per il verso della piega
-      const sg = applyProbe(c, probe, skipped);
+      const t = await step('tilt', '<b>Passo 2 di 3 · Inclina la moto verso destra</b> di qualche grado, col <b>manubrio dritto</b> (basta spostare il peso sul piede destro), <b>tienila ferma un attimo</b>, poi torna dritto.',
+        r => r.ok, 12000);
+      skipped = false;
+      if (!aborted) await step('bars', '<b>Passo 3 di 3 · Gira il manubrio tutto a destra, poi tutto a sinistra, poi dritto.</b> Se il telefono non è sul manubrio non cambia niente: va bene lo stesso.',
+        () => true, 12000);
+      // anche senza l'inclinazione il passo del manubrio dice se il telefono è sullo sterzo
+      const sg = applyProbe(c, probe, !t);
       if (sg) msg = sg.yaw ? 'Fatto: destra e sinistra già riconosciute' : 'Fatto: piega già orientata, il resto si impara nei primi metri';
-    } finally { box.hidden = true; stopProbe = null; toast(msg); }
+    } finally {
+      box.hidden = true; stopProbe = null; toast(msg);
+      const k = $('#calKnown'); k.innerHTML = knownText(c); k.hidden = false;
+    }
   }
   app.querySelectorAll('[data-friend]').forEach(c => c.onchange = () => {
     c.checked ? notifyIds.add(c.dataset.friend) : notifyIds.delete(c.dataset.friend);
@@ -141,6 +159,41 @@ function vibText(v) {
   return l === 'low' ? '<span style="color:var(--ok)">●</span> Vibrazioni del supporto: basse.'
     : l === 'mid' ? '<span style="color:var(--warn)">●</span> Vibrazioni del supporto: medie. Vanno bene; un supporto con smorzatore migliora la precisione della piega.'
     : '<span style="color:var(--bad)">●</span> Vibrazioni del supporto: alte. La piega sarà meno precisa e le vibrazioni forti possono danneggiare la fotocamera del telefono: meglio un supporto rigido con smorzatore.';
+}
+
+// Calibrazione in tre passi, ognuno col suo esito. Lo stato viene da quel che la calibrazione salvata
+// ricorda (cal.probe: tutti i tentativi dei passi) o dai passi appena fatti.
+function calState(cal) {
+  const last = k => cal?.probe?.tries?.filter(t => t.k === k).pop() || null;
+  const st = k => { const t = last(k); return t ? { ...t, done: true } : cal?.probe ? { skipped: true } : null; };
+  return { cal: cal ? { ok: true, vib: cal.vib, at: cal.at } : null, tilt: st('tilt'), bars: st('bars') };
+}
+const ICON = { ok: '<span class="cs-i ok">✓</span>', no: '<span class="cs-i no">✗</span>', skip: '<span class="cs-i">–</span>', run: '<span class="cs-i run">…</span>', todo: '<span class="cs-i">○</span>' };
+function calStepsHtml(s) {
+  const row = (n, title, icon, text) => `<li><div class="cs-head">${icon}<b>${n}. ${title}</b></div>${text ? `<p class="small muted">${text}</p>` : ''}</li>`;
+  const one = (x, fmt, isOk) => !x ? [ICON.todo, ''] : x.run ? [ICON.run, 'In corso…'] : x.skipped ? [ICON.skip, x.tried ? `Saltato. ${fmt(x.tried)}` : 'Saltato: si impara in marcia.'] : [isOk(x) ? ICON.ok : ICON.no, fmt(x)];
+  const c = s.cal;
+  const cRow = !c ? [ICON.todo, ''] : c.run ? [ICON.run, 'In corso…'] : c.ok ? [ICON.ok, c.vib != null ? vibText(c.vib) : 'Fatto.'] : [ICON.no, esc(c.why || 'Non riuscita.')];
+  return row(1, 'Moto dritta e ferma', ...cRow)
+    + row(2, 'Inclina a destra', ...one(s.tilt, tiltText, x => x.ok))
+    + row(3, 'Gira il manubrio', ...one(s.bars, barsText, x => x.moved));
+}
+const f1 = v => String(Math.round(v * 10) / 10).replace('.', ',');
+function tiltText(r) {
+  if (r.ok) return `Rilevato: moto inclinata di ${f1(r.deg)}° a destra (il giroscopio ha visto ${f1(Math.abs(r.rollDeg))}°). La piega sa già qual è la destra.`;
+  if (r.why === 'left') return 'Non va: la moto si è inclinata a sinistra. Va inclinata a destra.';
+  if (r.why === 'unclear') return `Non chiaro: il giroscopio ha visto ${f1(Math.abs(r.rollDeg ?? 0))}° contro ${f1(r.peak ?? 0)}° dell'inclinazione. Forse la moto si è mossa: riprova con calma.`;
+  return 'Non rilevato: nessuna inclinazione tenuta ferma (serve almeno 3°, tenuta un attimo).';
+}
+function barsText(b) {
+  if (!b.moved) return 'Nessuna rotazione vista: il telefono non è sullo sterzo, oppure il manubrio non si è girato. Va bene lo stesso.';
+  if (b.steer) return `Rilevato: telefono sullo sterzo (gira attorno a un asse inclinato di ${f1(Math.abs(b.axis))}°, come l'asse di sterzo). Nelle curve lente l'app toglie l'inclinazione dovuta al manubrio girato.`;
+  return `Rotazione vista attorno a un asse quasi verticale (${f1(Math.abs(b.axis))}°): il telefono non sembra sullo sterzo.`;
+}
+// cosa sa l'app dopo la calibrazione (versi e sterzo), in parole
+function knownText(cal) {
+  const s = cal.signs || {}, yes = '<span style="color:var(--ok)">sì</span>', later = '<span style="color:var(--warn)">si impara in marcia</span>';
+  return `Destra e sinistra della piega: ${s.roll ? yes : later} · Verso di sterzata e frenate: ${s.yaw && s.long ? yes : later} · Telefono sullo sterzo: ${cal.steer == null ? 'si scopre alle prime soste' : cal.steer ? 'sì' : 'no'}`;
 }
 
 // --------------------------------------------------------------- cruscotto

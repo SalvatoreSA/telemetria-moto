@@ -116,7 +116,7 @@ function renderRide(app, { ride, track, pending, shared }) {
   if (samples.length < 2) return;
   if (own && !pending && realRide(ride)) coachCard($('#aiBox'), {
     kind: 'ride', rideId: ride.id, title: 'Analisi AI del giro',
-    intro: 'Un istruttore virtuale legge i numeri di questo giro e delle sue curve e ti dice cosa è andato bene, cosa guardare per la sicurezza e cosa provare al prossimo giro.',
+    intro: 'Un istruttore di guida sportiva virtuale legge i numeri di questo giro e delle sue curve: come freni ed entri, come pieghi ed esci, e cosa provare al prossimo giro per andare più forte e più pulito.',
     body: () => ({ tipo: 'ride', ride_id: ride.id, curve: rideCurveSummary(samples, cv || (cv = curves(samples))) }),
   });
   let map = null, gg = null, detail = [], dOff = 0, dSel = -1;

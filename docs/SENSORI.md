@@ -248,7 +248,39 @@ sul cruscotto con deviazione standard.
   inclinato (almeno 15 letture). Prima si guardava la singola lettura sotto 5 °/s: col motore acceso
   il giroscopio vibra (16/12 sera: 3,6 °/s di mediana, 14 al 90%) e il passo non trovava mai la moto
   ferma (picco 0°, 4 tentativi falliti).
-- **Telefono sullo sterzo** (`cal.steer`): nei tornanti lenti si toglie l'inclinazione dovuta allo sterzo girato.
+- **Telefono sullo sterzo** (`cal.steer`): nei tornanti lenti si toglie l'inclinazione dovuta allo sterzo girato
+  (sezione «Sterzo e moto» sotto). Decisione: il passo «gira il manubrio» (`cal.steerFrom = 'cal'` se il
+  manubrio si è mosso) conta più delle rotazioni viste da fermi in marcia, che lo smentiscono solo con almeno
+  12 rotazioni e mediana sotto 4°; senza il passo vale la **mediana** degli assi (oltre 8° = sterzo). Prima era
+  la media pesata: 18/12 mattina 79 rotazioni da fermi, media 6,8° (→ «no»), mediana 9,1°, passo 20,3°.
+  Distribuzione degli assi su 5 giri: mediana 29, 9, 10, 20, 16° (le rotazioni della moto spinta o girata a
+  mano stanno attorno a 0°). Col verdetto giusto il giro del 18/12 mattina passa da 22,7/26,6° a 21,9/25,9°.
+- **Calibrazione a passi separati** (dic. 2026, `js/views/record.js`): 1 moto ferma, 2 inclina a destra (col
+  manubrio dritto), 3 gira il manubrio. Ogni passo mostra l'esito (✓/✗/–, con i gradi visti) e aspetta
+  «Avanti», «Rifai» o «Salta»; «Via» salta i passi rimasti. L'elenco si ricostruisce dalla calibrazione
+  salvata (`cal.probe.tries`), quindi l'esito resta visibile. Il passo del manubrio vale anche se
+  l'inclinazione è saltata.
+- Esiti dei passi sui giri veri: 16/12 sera inclinazione fallita 4 volte (vibrazioni, corretto); 17/12 (Peppe)
+  2 fallite e poi 17,5°; 18/12 mattina 11,8° e sera 5,8° al primo colpo; manubrio sempre visto (asse 20-31°).
+  I versi dei passi coincidono sempre con quelli che il giro impara da zero. L'avanti della moto dall'asse
+  dell'inclinazione si discosta da quello imparato col GPS di 0,8°, 7,4° (18/12 mattina) e 1,3°: col telefono
+  sullo sterzo dipende da quanto è dritto il manubrio, per questo il testo ora lo chiede.
+
+## Sterzo e moto: perché il giroscopio non le separa
+
+Col telefono sullo sterzo il giroscopio misura la rotazione della moto **più** quella del manubrio attorno
+all'asse di sterzo. Sono assi diversi, ma l'asse di sterzo sta nel piano di simmetria della moto (su-avanti,
+inclinato all'indietro di ~24°): la sua rotazione si vede come `cos 24° ≈ 0,91` d'imbardata più `sin 24° ≈
+0,41` di rollio, e niente sull'asse laterale. Un giroscopio a tre assi vede quindi due numeri utili (rollio e
+imbardata) per tre incognite (rollio, imbardata e sterzata): un colpo di sterzo è indistinguibile da un po' di
+rollio più un po' d'imbardata. Serve un'altra informazione, e quella che si usa è la geometria: in curva
+l'angolo di sterzo è δ ≈ passo · ω · cos φ / (v · cos ε) (`steerTilt`), da cui l'inclinazione del telefono
+asin(sin ε · sin δ) ≈ 0,41·δ. È lo stesso errore visto dall'accelerometro (il telefono girato col manubrio è
+inclinato verso l'interno), quindi una sola correzione copre entrambi. In marcia sopra 30-40 km/h δ è sotto
+1-2° (< 1° di piega); conta nei tornanti lenti (20 km/h, R 12 m ≈ 3°), e lì si toglie. Le sterzate rapide
+(controsterzo, oscillazioni del manubrio) restano come rumore del giroscopio sul rollio, che il filtro pesa
+già con quello misurato. Le alternative (imbardata dalla rotta GPS a 1 Hz con ~1 s di ritardo, o un secondo
+sensore sul telaio) non danno di più di quanto già fa la geometria.
 
 ## Caduta
 

@@ -45,8 +45,9 @@ Deno.serve(async (req) => {
         "media dei giri precedenti": prima.length ? medieInParole(prima) : "nessun giro precedente",
         "le curve del giro, in totale": cv?.curve ?? "non disponibili",
         "il tuo modo di fare le curve (abitudini, fase per fase)": cv?.stile ?? "non disponibile",
-        "esempi da andare a vedere per la sicurezza (solo come esempio: la curva non si ripete)": cv?.sicurezza == null ? "non disponibili" : cv.sicurezza.length ? cv.sicurezza : "nessuno",
-        "esempi da andare a vedere per la tecnica (solo come esempio)": cv?.tecnica == null ? "non disponibili" : cv.tecnica.length ? cv.tecnica : "nessuno",
+        "le curve più impegnate del giro (dove giudicare la tecnica; citabili come esempio)": cv?.impegnate == null ? "non disponibili" : cv.impegnate,
+        "esempi da andare a vedere per frenata e ingresso (solo come esempio: la curva non si ripete)": cv?.ingresso == null ? "non disponibili" : cv.ingresso.length ? cv.ingresso : "nessuno",
+        "esempi da andare a vedere per piega e uscita (solo come esempio)": cv?.uscita == null ? "non disponibili" : cv.uscita.length ? cv.uscita : "nessuno",
       };
       riga_ai = { kind: "ride", ride_id: ride.id };
     } else {

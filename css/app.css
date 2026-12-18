@@ -408,6 +408,14 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 @keyframes tick { 0% { transform: scale(1); } 12% { transform: scale(1.08); } 30% { transform: scale(1); } }
 .probe { padding: 12px; border-radius: var(--r); background: var(--raised); border-left: 3px solid var(--accent); animation: itemIn .2s ease; }
 .probe .progress { background: var(--bg); }
+.calsteps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.calsteps li { padding: 8px 10px; border-radius: 10px; background: var(--raised); }
+.calsteps .cs-head { display: flex; align-items: center; gap: 8px; }
+.calsteps p { margin: 4px 0 0 28px; }
+.cs-i { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 12px; font-weight: 700; background: var(--bg); color: var(--muted); flex: none; }
+.cs-i.ok { background: rgba(111,224,160,.18); color: var(--ok); }
+.cs-i.no { background: rgba(255,107,107,.18); color: var(--bad); }
+.cs-i.run { color: var(--accent); }
 
 /* backoffice */
 .bars { display: flex; align-items: flex-end; gap: 2px; height: 110px; }

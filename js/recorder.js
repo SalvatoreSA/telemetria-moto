@@ -82,7 +82,7 @@ export function calibrationFrom(mean, previous) {
   const same = previous && previous.up && previous.fwd && dot(previous.up, up) > 0.8 && dot(previous.fwd, fwd) > 0.8;
   let fwdAdj = null;
   if (same && previous.fwdAdj) { const fa = sub(previous.fwdAdj, scale(up, dot(previous.fwdAdj, up))); if (norm(fa) > 0.5) fwdAdj = unit(fa); }
-  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj, steer: same ? previous.steer ?? null : null };
+  return { up, fwd, lat, g0, at: Date.now(), signs: same ? previous.signs || null : null, fwdAdj, steer: same ? previous.steer ?? null : null, steerFrom: same ? previous.steerFrom ?? null : null };
 }
 
 // Calibrazione: moto dritta e ferma per qualche secondo. Le vibrazioni del motore acceso
@@ -147,6 +147,8 @@ export const leanGate = kmh => clamp((kmh - 6) / 6, 0, 1);
 // Angolo di sterzo dalla geometria: δ ≈ passo · ω · cos φ / (v · cos ε); inclinazione del telefono
 // asin(sin ε · sin δ). Passo e inclinazione dell'asse tipici di una moto stradale.
 const STEER = { rake: 24 * RAD, base: 1.4 };
+// asse tipico delle rotazioni del manubrio viste da fermi (°, mediana: vedi Recorder.steerDecide)
+export const steerMedian = S => { const a = [...(S.a || [])].sort((x, y) => x - y); return a.length ? a[a.length >> 1] : 0; };
 const steerTilt = (v, omega, phi) => v > 1.5
   ? Math.asin(Math.sin(STEER.rake) * Math.sin(Math.atan(STEER.base * omega * Math.cos(phi) / (v * Math.cos(STEER.rake))))) / RAD : 0;
 
@@ -355,9 +357,11 @@ export function probeStep(probe, kind, ms = 10000, onProgress) {
 export function probeRecord(cal, probe, skipped = false) {
   const sg = probe.signs();
   cal.probe = { at: Date.now(), skipped, tries: probe.tries, signs: sg, cand: probe.cand, up: cal.up.map(x => Math.round(x * 1000) / 1000) };
+  // il passo del manubrio vale anche senza l'inclinazione; se il manubrio si è mosso davvero conta più
+  // di quel che si vede da fermi in marcia (vedi Recorder.steerDecide)
+  if (probe.bars?.moved) { cal.steer = probe.bars.steer; cal.steerFrom = 'cal'; }
   if (!sg) return null;
   cal.signs = sg;
-  if (probe.bars) cal.steer = probe.bars.steer;
   // avanti della moto dall'asse dell'inclinazione (solo se diverso di qualche grado dal retro del
   // telefono: sotto, il rumore conta più della correzione)
   if (probe.tilt.fwd && probe.tilt.fwdDeg > 3) cal.fwdAdj = probe.tilt.fwd;
@@ -1067,7 +1071,7 @@ export class Recorder {
     this.kf = new LeanKF(0, 0); this._kfT = null;
     // telefono sullo sterzo: già noto per questo supporto, o da scoprire da fermi (vedi steerCheck)
     // (finché l'ordine degli assi non è deciso si tiene il conto per entrambi)
-    this.steerOn = !!this.cal?.steer; this.steerAcc = { xyz: { n: 0, u: 0, f: 0 }, zxy: { n: 0, u: 0, f: 0 } }; this._sw = {}; this.steerTilt = 0;
+    this.steerOn = !!this.cal?.steer; this.steerAcc = { xyz: { n: 0, u: 0, f: 0, a: [] }, zxy: { n: 0, u: 0, f: 0, a: [] } }; this._sw = {}; this.steerTilt = 0;
     // ritardo del GPS (vedi GpsLag) e storia recente di velocità, posizione e accelerazione
     // integrata, per confrontare ogni fix con lo stato di quando è stato misurato
     this.gpsLag = new GpsLag(loadGpsLag());
@@ -1176,7 +1180,7 @@ export class Recorder {
     return { learned: { yaw: this.sYaw.known ? this.sYaw.value : 0, roll: this.sRoll.known ? this.sRoll.value : 0, long: this.sLong.known ? this.sLong.value : 0,
       mountOff: Math.round(this.mountOff * 10) / 10, straightS: Math.round(this.straightS), fwd: this.fwd, alN: this.alN,
       gyroBias: this.gyroBias.map(b => Math.round(b / RAD * 100) / 100), gyro: this.gyro.summary(),
-      steer: (S => ({ on: this.steerOn, n: S.n, tilt: S.n ? Math.round(Math.atan2(S.f, S.u) / RAD * 10) / 10 : null }))(this.steerAcc[this.gyro.order]) } };
+      steer: (S => ({ on: this.steerOn, n: S.n, tilt: S.n ? Math.round(steerMedian(S) * 10) / 10 : null }))(this.steerAcc[this.gyro.order]) } };
   }
 
   async persist() {
@@ -1654,11 +1658,19 @@ export class Recorder {
     const sg = Math.sign(w.u) || 1, u = sg * w.u / n, f = sg * w.f / n, l = sg * w.l / n;
     if (u < 0.7 || Math.abs(l) > 0.4) return;
     const S = this.steerAcc[order]; S.n++; S.u += u * n; S.f += f * n;
+    S.a.push(Math.atan2(f, u) / RAD); if (S.a.length > 200) S.a.shift();
     if (order === this.gyro.order) this.steerDecide();
   }
+  // Decisione sulla mediana degli assi, non sulla media: da fermi si muove anche la moto (spinta a
+  // mano, un piede a terra, girata in parcheggio) e quelle rotazioni stanno attorno alla verticale.
+  // 18/12 mattina: 79 rotazioni, media pesata 6,8° (→ «no», sbagliato), mediana 9,1°; il passo
+  // «gira il manubrio» della calibrazione aveva visto 20,3°. Se quel passo ha visto lo sterzo, conta
+  // più del giro: lo smentiscono solo molte rotazioni quasi verticali.
   steerDecide() {
     const S = this.steerAcc[this.gyro.order];
-    if (S.n >= 4) this.steerOn = Math.abs(Math.atan2(S.f, S.u)) > 8 * RAD;
+    if (S.n < 4) return;
+    const m = Math.abs(steerMedian(S));
+    this.steerOn = this.cal?.steerFrom === 'cal' && this.cal.steer ? !(S.n >= 12 && m < 4) : m > 8;
   }
 
   // Piega dalla rotazione in curva, dal vivo (vedi yawMeasure): intervalli dell'ultimo secondo per
