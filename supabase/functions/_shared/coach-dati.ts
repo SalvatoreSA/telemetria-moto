@@ -1,6 +1,6 @@
 // Dati per l'analisi AI, scritti in parole: le chiavi sono già frasi italiane, così il modello non ha
 // nomi di campi da ricopiare nel testo. Le curve da citare le sceglie questo codice (al massimo 3 per
-// la sicurezza e 2 per la tecnica): i modelli gratuiti, con tutte le curve davanti, le citavano quasi
+// l'ingresso e 2 per l'uscita): i modelli gratuiti, con tutte le curve davanti, le citavano quasi
 // tutte e prendevano per errori anche le cose normali.
 // Usato dalla funzione coach e dallo script di prova (scripts/prova-coach.mjs).
 
@@ -76,30 +76,41 @@ function leggiCurve(c: any): Curva[] {
 
 const nome = (c: Curva) => `curva ${c.n} (${c.dx ? "destra" : "sinistra"}, ${c.piega}° alla corda)`;
 
-// Sicurezza: frenate decise ancora in piega, seconde frenate a metà curva, frenate molto forti.
-function daGuardare(cv: Curva[]) {
+// Ingresso: dove la curva si è persa (seconda frenata dopo la corda: ingresso troppo veloce o corda
+// anticipata) e dove il freno è arrivato in piega (trail braking: tecnica, da guardare per il rilascio).
+// Prima della guida sportiva (dic. 2026) qui si cercavano gli errori di prudenza.
+function esempiIngresso(cv: Curva[]) {
   const out: { c: Curva; peso: number; testo: string }[] = [];
   for (const c of cv) {
     const pf = c.piegaFine ?? (c.dentro ? c.piega * 0.6 : 0); // vecchio formato: stima
     const pezzi: string[] = [];
     let peso = 0;
-    if (c.g != null && c.dentro && c.g >= FRENATA_DECISA && pf >= PIEGA_FRENANDO) {
-      peso = Math.max(peso, c.g * pf / 10 * Math.sqrt((c.daKmh ?? c.vIn) / 60)); // conta anche la velocità
-      pezzi.push(`entri a ${c.vIn} km/h, freni a ${n2(c.g)} G partendo da ${c.daKmh ?? c.vIn} km/h e rallenti ancora oltre 0,3 G a ${Math.round(pf)}° di piega`);
-    } else if (c.g != null && c.g >= 0.6) {
-      peso = Math.max(peso, c.g);
-      pezzi.push(`frenata molto forte prima della curva: ${n2(c.g)} G partendo da ${c.daKmh ?? c.vIn} km/h`);
-    }
     if (c.meta != null && c.meta >= META && c.piega >= 15) {
-      peso = Math.max(peso, c.meta * c.piega / 10 * Math.sqrt(c.vMin / 60) + 0.1);
+      peso = Math.max(peso, 1 + c.meta * c.piega / 10 * Math.sqrt(c.vMin / 60));
       pezzi.push(`dopo la corda freni di nuovo (${n2(c.meta)} G) a ${c.vMin} km/h`);
+    }
+    if (c.g != null && c.dentro && c.g >= FRENATA_DECISA && pf >= PIEGA_FRENANDO) {
+      peso = Math.max(peso, c.g * pf / 20);
+      pezzi.push(`freni a ${n2(c.g)} G da ${c.daKmh ?? c.vIn} km/h e porti il freno in piega fino a ${Math.round(pf)}° (trail braking)`);
     }
     if (pezzi.length) out.push({ c, peso, testo: `${nome(c)}: ${pezzi.join("; ")}` });
   }
   return out.sort((a, b) => b.peso - a.peso).slice(0, 3).map((x) => x.testo);
 }
 
-// Tecnica: dove il gas si riapre più tardi dopo la corda (curve vere, non le svolte lente).
+// Le curve più impegnate (più piega, poi più velocità alla corda): su strada mostrano come guida
+// quando può spingere, ed è lì che si giudica la tecnica.
+function impegnate(cv: Curva[]) {
+  return [...cv].sort((a, b) => (b.piega - a.piega) || (b.vMin - a.vMin)).slice(0, 5).map((c) => {
+    const pezzi = [`${c.vIn}→${c.vMin}→${c.vOut} km/h (ingresso, corda, uscita)`];
+    pezzi.push(c.g == null ? "senza rallentare prima" : c.g < FRENATA_DECISA ? `rallenti a ${n2(c.g)} G` : `freni a ${n2(c.g)} G${c.dentro && (c.piegaFine ?? 0) >= PIEGA_FRENANDO ? ` fino a ${Math.round(c.piegaFine!)}° di piega` : ""}`);
+    if (c.meta != null && c.meta >= META) pezzi.push(`freni di nuovo dopo la corda (${n2(c.meta)} G)`);
+    if (c.gas != null) pezzi.push(c.gas < 0 ? "non riapri il gas fino all'uscita" : `riapri il gas ${n1(c.gas)} s dopo la corda`);
+    return `${nome(c)}: ${pezzi.join(", ")}`;
+  });
+}
+
+// Uscita: dove il gas si riapre più tardi dopo la corda (curve vere, non le svolte lente).
 function esempiTecnica(cv: Curva[]) {
   return cv.filter((c) => c.gas != null && c.gas >= GAS_TARDI && c.gas <= GAS_TROPPO && c.piega >= 15 && c.vMin >= 40)
     .sort((a, b) => (b.gas! - a.gas!) || (b.piega - a.piega)).slice(0, 2)
@@ -126,7 +137,7 @@ function stile(cv: Curva[]) {
   if (decise.length) s["frenata decisa tipica"] = {
     "G": tipico(decise.map((x) => x.g), n2), "durata in secondi": tipico(decise.map((x) => x.sec), n1), "km/h persi": tipico(decise.map((x) => x.persi), (v) => String(Math.round(v))),
     "finite prima di piegare (sotto 8°)": `${decise.filter((x) => pf(x) < PIEGA_FRENANDO).length} delle ${decise.length} frenate decise`,
-    "che continuano oltre 0,3 G con la moto piegata": `${decise.filter((x) => pf(x) >= PIEGA_FRENANDO).length} delle ${decise.length} frenate decise (poche: sono ${decise.length} su ${n} curve)`,
+    "portate in piega oltre 8° (trail braking)": `${decise.filter((x) => pf(x) >= PIEGA_FRENANDO).length} delle ${decise.length} frenate decise`,
   };
   // i rallentamenti leggeri dentro e dopo la curva non si contano: possono essere solo gas chiuso
   s["dall'ingresso alla corda"] = { "km/h persi tipici": tipico(cv.map((x) => x.vIn - x.vMin), (v) => String(Math.round(v))) };
@@ -181,9 +192,10 @@ export function curveInParole(c: any) {
     "piega media in curva a sinistra °": sx.length ? r1(media(sx.map((x) => x.piega))) : null,
     "curve senza rallentare prima": cv.filter((x) => x.g == null).length,
     "ingressi rallentando mentre inizi a piegare, sotto 0,35 G (gas chiuso o un filo di freno: normale)": cv.filter((x) => x.dentro && x.g != null && (x.g < FRENATA_DECISA || pf(x) < PIEGA_FRENANDO)).length,
-    "frenate decise che continuano in piega (0,35 G o più, ancora oltre 0,3 G sopra 8° di piega)": cv.filter((x) => x.dentro && x.g != null && x.g >= FRENATA_DECISA && pf(x) >= PIEGA_FRENANDO).length,
+    "frenate decise portate in piega (trail braking: 0,35 G o più, ancora oltre 0,3 G sopra 8° di piega)": cv.filter((x) => x.dentro && x.g != null && x.g >= FRENATA_DECISA && pf(x) >= PIEGA_FRENANDO).length,
     "curve con una seconda frenata dopo la corda (0,35 G o più)": cv.filter((x) => x.meta != null && x.meta >= META).length,
     "frenate oltre 0,6 G": cv.filter((x) => x.g != null && x.g >= 0.6).length,
+    "G frenata più forte prima di una curva": cv.some((x) => x.g != null) ? n2(Math.max(...cv.filter((x) => x.g != null).map((x) => x.g!))) : null,
   };
   if (conGas.length) {
     const m = mediana(gasOk);
@@ -199,8 +211,9 @@ export function curveInParole(c: any) {
   return {
     curve: out,
     stile: cv.length >= 5 ? stile(cv) : null,
-    sicurezza: cv.length ? daGuardare(cv) : null,
-    tecnica: conGas.length ? esempiTecnica(cv) : null,
+    impegnate: cv.length ? impegnate(cv) : null,
+    ingresso: cv.length ? esempiIngresso(cv) : null,
+    uscita: conGas.length ? esempiTecnica(cv) : null,
   };
 }
 

@@ -134,7 +134,13 @@ const SENSORS = () => {
   ok('dopo la calibrazione chiede di inclinare la moto a destra', /Inclina la moto verso destra/.test(probeText));
   await shot('05a-probe', true);
   await page.click('#probeSkip');
+  // ogni passo si salta da solo: dopo l'inclinazione viene il manubrio, e l'elenco dice cosa è stato saltato
+  const barsText = await page.waitForFunction(() => /manubrio tutto a destra/.test(document.querySelector('#probeText')?.textContent || ''), null, { timeout: 3000 }).then(() => true).catch(() => false);
+  ok('saltata l\'inclinazione, chiede il manubrio', barsText);
+  ok('l\'elenco dei passi dice che l\'inclinazione è saltata', /2\. Inclina a destra\s*Saltato/.test(await page.textContent('#calSteps')));
+  await page.click('#probeSkip');
   ok('il passo si può saltare', await page.waitForSelector('#probe', { state: 'hidden', timeout: 3000 }).then(() => true).catch(() => false));
+  ok('dopo i passi dice cosa sa l\'app', /Destra e sinistra della piega/.test(await page.textContent('#calKnown')));
   await page.check('#diag');   // registrazione diagnostica: copia dei dati grezzi
   await shot('05-prepare', true);
   await page.click('#startBtn');

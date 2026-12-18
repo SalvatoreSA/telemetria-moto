@@ -38,4 +38,7 @@ Le più recenti in fondo.
 | Diagnostica facoltativa con dati grezzi, ultime 5 per persona sul server | Analizzare giri veri senza appesantire il database. |
 | Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
 | Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |
+| Analisi AI da istruttore di guida sportiva, senza riferimenti alla sicurezza (18/12/2026) | Il proprietario vuole migliorare la guida sportiva; su strada si tiene conto solo che non tutte le curve si possono fare forte (si giudicano le più impegnate, una curva lenta non è un errore). |
+| Calibrazione in passi separati, con l'esito di ognuno (18/12/2026) | Prima i passi partivano di seguito e non si capiva cosa era stato rilevato. |
+| Telefono sullo sterzo: mediana delle rotazioni da fermi; il passo «gira il manubrio» conta di più (18/12/2026) | Da fermi si muove anche la moto (asse verticale): la media sbagliava (18/12 mattina 6,8° contro 20,3° del passo). |
 | Quota d'imbardata nel rollio solo per il giro, mai riportata né usata dal vivo | 17/12/2026: cambia da giro a giro sullo stesso telefono; verificata con le strade di OpenStreetMap invece che con una prova in moto. |

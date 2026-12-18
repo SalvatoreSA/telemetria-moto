@@ -43,7 +43,7 @@ export async function viewHome(app) {
   countUp(app);
   if (real.length >= 3) coachCard($('#aiHome'), {
     kind: 'history', title: 'Il tuo coach',
-    intro: `Un istruttore virtuale legge l'andamento dei tuoi ${real.length} giri: come stai cambiando, abitudini da correggere per la sicurezza, punti forti e cosa allenare nelle prossime uscite.`,
+    intro: `Un istruttore di guida sportiva virtuale legge l'andamento dei tuoi ${real.length} giri: come stai crescendo, cosa ti limita e cosa allenare nelle prossime uscite.`,
     stale: a => a.rides_count !== real.length || +new Date(a.last_ride_at) !== +new Date(real[0].started_at),
     body: () => ({ tipo: 'history' }),
   });

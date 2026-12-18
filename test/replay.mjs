@@ -6,7 +6,7 @@
 // Il ripasso è fedele: la piega dal vivo ricalcolata deve coincidere con quella registrata.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { Recorder, CRASH } from '../js/recorder.js';
+import { Recorder, CRASH, steerMedian } from '../js/recorder.js';
 import { stats, bodyLean, curves } from '../js/track.js';
 
 const RAD = Math.PI / 180;
@@ -35,6 +35,9 @@ export function replay(data, { fresh = false, keepRaw = false } = {}) {
   try {
     let cal = meta.cal ? structuredClone(meta.cal) : null;
     if (cal && fresh) { cal.signs = null; cal.steer = null; delete cal.mountOff; delete cal.fwdAdj; }
+    // registrazioni fatte prima di cal.steerFrom: l'ultimo passo «gira il manubrio» riuscito
+    const bars = cal?.probe?.tries?.filter(t => t.k === 'bars' && t.moved).pop();
+    if (cal && !fresh && cal.steerFrom === undefined && bars && cal.steer === bars.steer) cal.steerFrom = 'cal';
     const crashes = [], trace = [], events = [];
     // ordine degli assi del giroscopio noto all'avvio (le registrazioni più vecchie non lo hanno)
     const rec = new Recorder({ cal, crashDetection: meta.crash !== false, onCrash: () => crashes.push(T - p0), gyroOrder: fresh ? null : meta.gyro ?? null });
@@ -117,7 +120,7 @@ export function report(res) {
   const go = rec.gyro.summary();
   say(`  ordine degli assi del giroscopio: ${go.order === 'xyz' ? 'alpha, beta, gamma attorno a x, y, z' : 'come la specifica (alpha attorno a z)'}${go.decided ? ` · verificato${learnedAt.gyro != null ? ` al ${fmtT(learnedAt.gyro)}` : ''}` : ' · non verificato'} (da fermi ${go.votes.xyz} a ${go.votes.zxy}; in curva ${go.fixes} confronti col GPS${go.err ? `, scarto ${go.err.xyz} contro ${go.err.zxy}` : ''})${rec.gyroGen ? ' · cambiato durante il giro' : ''}`);
   const sa = rec.steerAcc[rec.gyro.order];
-  say(`  telefono sullo sterzo: ${rec.steerOn ? 'sì' : 'no'} (${sa.n} rotazioni del manubrio da fermi${sa.n ? `, asse inclinato di ${f1(Math.abs(Math.atan2(sa.f, sa.u)) / RAD)}°` : ''})`);
+  say(`  telefono sullo sterzo: ${rec.steerOn ? 'sì' : 'no'} (${sa.n} rotazioni del manubrio da fermi${sa.n ? `, asse inclinato di ${f1(Math.abs(steerMedian(sa)))}° (mediana)${cal?.steerFrom === 'cal' ? ', il passo «gira il manubrio» conta di più' : ''}` : ''})`);
   say(`  errore di montaggio: ${f1(rec.mountOff)}° (rettilineo usato ${Math.round(rec.straightS)} s)`);
   if (cal) {
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

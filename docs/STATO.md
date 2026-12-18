@@ -1,6 +1,6 @@
 # Stato del progetto
 
-Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 17/12/2026.
+Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 18/12/2026.
 
 ## Fatto e pubblicato
 
@@ -20,8 +20,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Base di conoscenza: `CLAUDE.md` + `docs/`.
 
 - Analisi AI (OpenRouter, modelli gratuiti): cumulativa in homepage ("Il tuo coach", da 3 giri) e del singolo
-  giro nel dettaglio del giro. Si chiedono con un pulsante e restano salvate. Separano sicurezza su strada
-  e tecnica di guida, puntano sui difetti e su come correggerli; le curve da citare le sceglie il codice.
+  giro nel dettaglio del giro. Si chiedono con un pulsante e restano salvate. Dal 18/12 sono orientate alla
+  guida sportiva (frenata e ingresso, piega e uscita); le curve da citare le sceglie il codice.
 
 - **Fase 1 dell'audit (17/12/2026)**: qualità dei dati salvata nel giro e mostrata (menu ⋯ → Qualità dei dati);
   istante del fix e ritardo della velocità GPS stimato dai dati (~1,1 s sui giri veri) e compensato; fix
@@ -59,6 +59,20 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   d'imbardata dei giri da 6-17% a 2-3% (quasi sempre non usata). A fine giro nei buchi lunghi del GPS la
   velocità tiene conto della distanza tra i fix prima e dopo. È la parte del "filtro unico" che i dati hanno
   mostrato utile: un filtro unico completo (assetto 3D, velocità e posizione insieme) non è stato fatto.
+
+- **Giri del 18/12/2026 (mattina 38 min, sera 32 min, codice del 17/12)**: cruscotto contro piega rifinita
+  0,96° e 0,99° rms (i giri del 16-17/12 ripassati col codice attuale: 1,4-2,2°); curve contro la fisica con
+  le strade di OpenStreetMap, 29 curve: −0,8 ± 2,6° (giri del 16-17/12: −1,0 ± 3,0°); quota d'imbardata 3,2% e
+  0 (non netta); piega dalla rotazione in curva d'accordo in 99/99 e 132/133 finestre; ritardo GPS 0,75 e 0,86 s;
+  passi di calibrazione riusciti al primo colpo. Il «filtro unico» completo non è stato fatto (sono stati fatti
+  i pezzi che i dati mostravano utili, vedi sotto).
+- **Calibrazione a passi separati (18/12/2026)**: tre passi con l'esito di ognuno, «Avanti / Rifai / Salta»;
+  il passo del manubrio vale anche senza l'inclinazione e conta più delle rotazioni viste da fermi; il
+  telefono sullo sterzo si decide sulla mediana (il 18/12 mattina era stato deciso «no» per sbaglio).
+- **Analisi AI da istruttore di guida sportiva (18/12/2026)**: istruzioni riscritte senza riferimenti alla
+  sicurezza (trail braking come tecnica, frenata forte e breve, gas presto, transizioni nel cerchio G,
+  simmetria); su strada si giudicano le curve più impegnate (nuova lista delle 5 più piegate) e una curva
+  fatta piano non è un errore. Sezioni nuove; le analisi di prima si possono rifare.
 
 ## Rimandato (deciso dal proprietario)
 
