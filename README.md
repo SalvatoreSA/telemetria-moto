@@ -47,15 +47,18 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   gravità verso l'alto o verso il basso; se gli indizi concordano, imbardata e accelera/frena sono
   fissati subito. Così la piega è giusta dalla prima curva; in marcia i versi restano verificabili
   e le curve vere possono sempre correggerli.
-- **Cruscotto**: velocità, piega con massimi destro/sinistro, cerchio G, distanza. Schermo sempre acceso
+- **Cruscotto** (uno solo, uguale da soli, in gruppo e per chi ti segue; grafica da strumento da pista):
+  piega come arco di segmenti con i massimi destro/sinistro, velocità, cerchio G, G max, velocità max,
+  distanza e la **mappa con la strada davanti in alto** (tu in basso, così si vede la forma della curva
+  che arriva; un tocco passa alla vista d'insieme col nord in alto e dopo 20 s torna a seguirti). Schermo sempre acceso
   (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
   e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; aperta
   dalla Home la barra in basso arriva al bordo con le icone appena sopra la barretta, solo CSS; il documento non scorre mai, scorre solo il contenuto dell'app, così la barra resta giù in tutte le schede; nell'app installata la radice è alta quanto lo schermo intero, per aggirare il difetto di iOS che la avvia più corta della barra di stato).
   Durante il giro l'orientamento resta quello della partenza: in piega forte il sistema crede che il
   telefono sia stato girato; dove si può (Android) l'orientamento si blocca, altrimenti (iPhone) il
   cruscotto viene ruotato al contrario dello schermo.
-  Nelle uscite di gruppo c'è la scheda **Gruppo**: mappa e lista dei compagni con distanza, direzione
-  rispetto alla tua, velocità e da quanto non si aggiornano; un allarme caduta compare in alto con
+  Nelle uscite di gruppo la stessa mappa mostra anche i compagni, e sopra la mappa i tre più vicini con
+  distanza e direzione rispetto alla tua; un allarme caduta compare in alto con
   «Vedi sulla mappa» e «Portami lì». Chi non manda la posizione da più di 45 s viene segnato
   («non invia la posizione da 3 min») e il suo segnaposto si sbiadisce; se un compagno che stava
   andando tace da più di un minuto compare un avviso.
@@ -103,7 +106,9 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 - **Gruppi**: si creano liberamente, si invita con codice, link o nome utente (notifica).
 - **Uscite di gruppo**: posizione live dei compagni, giri condivisi col gruppo, replay di tutti insieme.
 - **Condivisione**: giri privati, condivisi con persone o con un link, oppure pubblici e cercabili in Esplora.
-- **Posizione live in solitaria**: link «seguimi» a scelta.
+- **Posizione live in solitaria**: link «seguimi» a scelta. Chi apre il link vede **il tuo cruscotto dal
+  vivo** (piega, velocità, G, massimi, mappa), come se fosse in moto con te, con circa un secondo e mezzo
+  di ritardo; se la diretta non arriva resta la posizione aggiornata ogni 10-15 s.
 - **Allarme caduta** (serve la calibrazione): urto mentre si va, poi moto a terra e ferma → 30 s per
   annullare → notifica push al gruppo o alle persone scelte, con la posizione. Buche, semafori e
   telefono staccato dal supporto da fermi non fanno scattare l'allarme.

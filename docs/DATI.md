@@ -31,7 +31,9 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
 
 - Gruppi: `group_preview(code)`, `join_group(code)`, `answer_invite(invite, accept)`, `is_group_member`, `is_group_owner`, `session_group`.
 - Giri: `can_view_ride(rid)`, `get_shared_ride(token)`, `search_public_rides(...)` (Esplora), trigger `check_ride_group`, `detach_group_rides` (giri restano se il gruppo è eliminato).
-- Live: `get_follow_position(token)` (link "seguimi", anche senza accesso).
+- Live: `get_follow_position(token)` (link "seguimi", anche senza accesso). Il cruscotto dal vivo per chi
+  segue passa da un canale Realtime broadcast `cockpit:<token>` (nessuna tabella, niente salvato; il token
+  segreto del link fa da chiave, come per `get_follow_position`).
 - Account: `username_taken`, `has_recovery_code`, `recovery_check`, `claim_push_subscription`.
 - Diagnostica: trigger `diag_keep_last`.
 - **Admin** (tutte `security definer`, controllano `is_admin()` e altrimenti errore `not_admin`):

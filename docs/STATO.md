@@ -70,6 +70,12 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   enormi, carta millimetrata, mappa in bianco e nero), cruscotto e allarme neri. Home col massimo a sinistra e
   a destra e l'andamento degli ultimi 10 giri; intestazione del giro coi due massimi; giri in righe da tabella;
   cruscotto verticale con la scala in alto a tutta larghezza.
+  Poi (18/12) **cruscotto unico**: uguale da soli e in gruppo (niente più schede Strumenti/Gruppo), con la
+  mappa sempre presente e la strada davanti in alto; in gruppo i compagni sulla stessa mappa e i tre più
+  vicini sopra. Chi segue il link vede il cruscotto del pilota dal vivo (Realtime broadcast, solo se
+  qualcuno guarda). Grafica da strumento da pista: arco di segmenti per la piega, pannelli con gli angoli
+  tagliati, numeri inclinati, modo SOLO / GRUPPO / DIRETTA. Da provare in moto: leggibilità al sole,
+  consumo con la mappa sempre accesa, rotazione della mappa in curva.
 
 ## Rimandato (deciso dal proprietario)
 

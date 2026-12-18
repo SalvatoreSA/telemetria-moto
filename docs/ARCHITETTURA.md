@@ -24,14 +24,15 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/api.js` | Tutto l'accesso a Supabase. `cached(name, fn)` = letture con cache in memoria + `localStorage` (`piega_cache`), la pagina si disegna subito coi dati vecchi e si ridisegna se cambiano (`onFresh`). **Ogni scrittura chiama `changed()`**. Anche upload dei giri in sospeso, diagnostica, funzioni admin. |
 | `js/ui.js` | `$`, `esc` (sempre per l'HTML!), toast, `sheet`/`confirmBox`/`promptBox`, formati numerici italiani, icone `I`, `isComputer()`, il segno `LOGO` e la striscia della piega `leanStrip` (firma dell'identità). |
 | `js/views/misc.js` | Home, accesso/registrazione/recupero, notifiche, impostazioni (diagnostica, link admin), allarme, "segui". |
-| `js/views/record.js` | Preparazione (calibrazione, passi facoltativi, opzioni), cruscotto `.dash`, vista gruppo durante il giro, allarme caduta, salvataggio. Su computer mostra solo la spiegazione. |
+| `js/cockpit.js` | Il cruscotto, uno solo: markup (`cockpitHTML`), scrittura dei valori (`cockpitUI`) e mappa con la strada davanti in alto (`roadMap`). Lo usano il pilota (`record.js`) e chi segue il link (`viewFollow` in `misc.js`). |
+| `js/views/record.js` | Preparazione (calibrazione, passi facoltativi, opzioni), giro (sensori → cruscotto, posizione live, diretta per chi segue), compagni dell'uscita sulla mappa, allarme caduta, salvataggio. Su computer mostra solo la spiegazione. |
 | `js/views/rides.js` | Elenco giri, pagina del giro (mappa + grafici + curve + confronto + GPX), Esplora, giro condiviso via link. |
 | `js/views/groups.js` | Gruppi, inviti, membri, uscite di gruppo (live + replay). |
 | `js/views/admin.js` | Backoffice (`#/admin`): panoramica, utenti, giri, diagnostica (scaricabile), allarmi. |
 | `js/recorder.js` | Fusione sensori, calibrazione, rilevamento caduta → `docs/SENSORI.md`. |
 | `js/track.js` | Formato traccia (codifica a differenze), statistiche, curve, interruzioni, GPX, confronto tratti. |
 | `js/diag.js` | Registrazione diagnostica (dati grezzi su IndexedDB, compressi, invio a pezzi) e misure di consumo. |
-| `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; scala della piega del cruscotto (`leanGaugeSVG`, `setLeanGauge`, `setLeanMax`) e molla smorzata `follower` per ago e pallino G; mappa Leaflet (OSM scurita, o CARTO con chiave). |
+| `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; piega del cruscotto ad arco di segmenti (`leanGaugeSVG`, `setLeanGauge`, `setLeanMax`) e molla smorzata `follower` per i segmenti e il pallino G; mappa Leaflet (OSM scurita, o CARTO con chiave). |
 | `js/idb.js` | IndexedDB `chunks`/`meta` (giro in corso, sopravvive a chiusure), `pending` (giri da caricare), `diag`/`diagmeta`. |
 | `sw.js` | Cache dell'app (`CACHE`, **da cambiare a ogni pubblicazione**, e `SHELL` deve elencare ogni file js), tile e font, notifiche push. |
 
@@ -50,8 +51,23 @@ GitHub Pages serve i file così come sono (nessuna build).
 
 - Telefono: barra in basso (`.nav`), `#app` è l'unico elemento che scorre (necessario su iOS a tutto
   schermo), margini sicuri con `env(safe-area-inset-*)` e solo CSS (nessuna misura del dispositivo).
-- Cruscotto: `.dash` a tutto schermo; `.land` quando è più largo che alto; `.rot90/180/270` quando il
-  sistema gira lo schermo durante il giro (l'orientamento resta quello della partenza).
+- Cruscotto: `.dash` a tutto schermo (`.dash.follow` per chi segue il link: le funzioni che cercano il
+  cruscotto del pilota usano `.dash:not(.follow)`); `.land` quando è più largo che alto; `.rot90/180/270`
+  quando il sistema gira lo schermo durante il giro (l'orientamento resta quello della partenza).
+  Stesso schema da soli e in gruppo: barra col modo (SOLO / GRUPPO / DIRETTA), piega, velocità + G,
+  mappa, comandi; gli avvisi stanno sopra (`position: absolute`) e non spostano nulla.
+  Mappa (`roadMap`): il contenitore Leaflet è un quadrato più grande del riquadro, centrato sul pilota (a
+  due terzi dell'altezza) e ruotato al contrario della direzione; le etichette girano di nuovo
+  (`--unrot`) per restare dritte. Niente trascinamento (girata, i gesti andrebbero al contrario): un tocco
+  passa alla vista d'insieme col nord in alto. Si aggiorna una volta al secondo.
+  Grafica da strumento da pista: pannelli con gli angoli tagliati (`clip-path`), etichette maiuscole
+  piccole, numeri stretti inclinati (`skewX`), piega come arco di 48 segmenti da 2,5° che si accendono
+  (classi `on`/`tip`, solo quando cambiano), filo blu-bianco-ambra sotto la barra. Rosso solo per il massimo.
+- Diretta per chi segue (`api.cockpitFeed` / `api.cockpitWatch`): canale Supabase Realtime di solo
+  passaggio `cockpit:<token>` (broadcast, nessuna tabella). Chi guarda si annuncia con la presenza; il
+  pilota manda un pacchetto al secondo con i 10 istanti `[t, piega, km/h, gx, gy]`, massimi, distanza,
+  posizione e direzione, solo se c'è almeno uno spettatore. Chi guarda li rivede con 1,5 s di ritardo,
+  così scorrono fluidi anche con la rete che va a scatti.
 - **Computer / schermi ≥ 960 px**: la stessa `.nav` diventa barra laterale (logo, schede,
   Impostazioni in fondo; gli elementi `.nside` esistono solo lì), `#app` parte dopo la barra,
   pagine fino a 1120 px, elenchi su due colonne, pagina del giro con mappa (fissa) e grafici

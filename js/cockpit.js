@@ -4,17 +4,18 @@ import { leanGaugeSVG, setLeanGauge, setLeanMax, follower } from './charts.js';
 import { makeMap } from './map.js';
 import { esc, fmtKm, fmt2, fmtDur } from './ui.js';
 
-// bar: contenuto della riga in alto; acts: pulsanti in fondo
-export function cockpitHTML({ bar, acts }) {
+// mode: modo del cruscotto (in alto a sinistra, come il modo di guida); bar: resto della riga in alto;
+// acts: pulsanti in fondo
+export function cockpitHTML({ mode, bar, acts }) {
   return `
-    <div class="bar">${bar}</div>
+    <div class="bar"><span class="mode">${mode}</span>${bar}</div>
     <div class="dalert" id="dalert" hidden></div>
     <div class="dalert" id="dnote" hidden></div>
     <div class="lean"><div class="mx l"><small>Max sx</small><span id="mxL">0°</span></div>${leanGaugeSVG()}<div class="mx r"><small>Max dx</small><span id="mxR">0°</span></div></div>
     <div class="mid">
-      <div class="speed"><b id="spd">0</b><span>km/h</span></div>
-      <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#2a2c32" stroke-width="2"/><circle cx="55" cy="55" r="25" fill="none" stroke="#2a2c32" stroke-width="2"/><line x1="5" y1="55" x2="105" y2="55" stroke="#2a2c32"/><line x1="55" y1="5" x2="55" y2="105" stroke="#2a2c32"/><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
-      <div class="info"><div><b id="gnow">0,00</b><span>G</span></div><div><b id="gmax">0,00</b><span>G lat. max</span></div><div><b id="vmax">0</b><span>km/h max</span></div><div><b id="dst">0,0</b><span>km</span></div></div>
+      <div class="speed"><small>km/h</small><b id="spd">0</b></div>
+      <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#3a3d45" stroke-width="3" stroke-dasharray="1.6 3.64"/><circle cx="55" cy="55" r="25" fill="none" stroke="#2a2c32" stroke-width="1.5"/><path d="M5 55h100M55 5v100" stroke="#2a2c32" stroke-width="1"/><text x="104" y="104" text-anchor="end" class="gl">1G</text><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
+      <div class="info"><div><span>G</span><b id="gnow">0,00</b></div><div><span>G max</span><b id="gmax">0,00</b></div><div><span>V max</span><b id="vmax">0</b></div><div><span>km</span><b id="dst">0,0</b></div></div>
     </div>
     <div class="road" id="road"><div class="rmap"></div><div class="glist" id="glist"></div><span class="rmode" id="rmode">▲ Avanti</span></div>
     <div class="acts">${acts}</div>`;

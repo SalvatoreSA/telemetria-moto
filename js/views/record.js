@@ -247,6 +247,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   const dash = document.createElement('div');
   dash.className = 'dash' + (session ? ' has-grp' : '');
   dash.innerHTML = cockpitHTML({
+    mode: session ? 'Gruppo' : 'Solo',
     bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">Cerco GPS…</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden title="Sensori di movimento non attivi o telefono non calibrato: niente piega, forze G e rilevamento caduta">Solo GPS</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span>`,
     acts: `${followToken ? `<button class="btn sm" id="shareLink">${I.share} Link</button>` : ''}<button class="hold" id="stop"><i></i><span>Tieni premuto per fermare</span></button>`,
   });
@@ -450,7 +451,7 @@ function groupTracker(dash, session, road) {
     }
     // i tre più vicini sopra la mappa; gli altri solo sulla mappa
     const top = list.slice(0, 3);
-    q('#glist').innerHTML = top.map(({ p, d, rel, age }) => `<div class="gitem${age > STALE_S ? ' stale' : ''}">
+    q('#glist').innerHTML = top.map(({ p, d, rel, age }) => `<div class="gitem${age > STALE_S ? ' stale' : ''}" style="--c:${colorOf[p.user_id] || '#fff'}">
         <span class="marker-dot" style="background:${colorOf[p.user_id] || '#fff'}"></span><b>${esc(nameOf(p))}</b>
         <span class="gd">${rel != null ? arrow(rel) : ''}${d != null ? kmTxt(d) : '–'}</span></div>`).join('')
       + (list.length > 3 ? `<div class="gitem more">+${list.length - 3}</div>` : '')

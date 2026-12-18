@@ -238,28 +238,32 @@ export function follower(apply, w = 28) {
   };
 }
 
-// Indicatore di piega per il cruscotto (SVG): la scala graduata da 60° a sinistra a 60° a destra
-// (tacche ogni 2°, lunghe ogni 10°), l'ago e le due tacche rosse del massimo del giro.
-const GP = (a, r) => [100 + r * Math.sin(a * Math.PI / 180), 104 - r * Math.cos(a * Math.PI / 180)];
+// Indicatore di piega per il cruscotto (SVG), da strumento da pista: un arco largo e basso fatto di
+// segmenti da 2,5° (da 60° a sinistra a 60° a destra) che si accendono dal centro verso il lato
+// della piega, l'ultimo acceso in bianco; scala ogni 10°, il valore grande al centro e le due tacche
+// rosse del massimo del giro, appena fuori dall'arco.
+const GCX = 100, GCY = 128, SEG = 2.5;
+const GP = (a, r) => [GCX + r * Math.sin(a * Math.PI / 180), GCY - r * Math.cos(a * Math.PI / 180)];
+const pt = ([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`;
 export function leanGaugeSVG() {
   let t = '';
-  for (let a = -60; a <= 60; a += 2) {
-    const big = a % 10 === 0, [x1, y1] = GP(a, 86), [x2, y2] = GP(a, big ? 74 : 80);
-    t += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${big ? '#eceef1' : '#4a4d55'}" stroke-width="${big ? 2.4 : 1.3}"/>`;
+  for (let k = 0; k < 24; k++) for (const sg of [-1, 1]) {
+    const a0 = sg * k * SEG, a1 = sg * (k + 1) * SEG, g = 0.45 * sg;
+    // segmenti un po' più spessi verso i 60°: la piega forte "pesa" di più, come la zona alta di un contagiri
+    const r1 = 112, r0 = 97 - k * 0.32;
+    t += `<polygon class="sg ${sg < 0 ? 'l' : 'r'}" data-a="${(a1).toFixed(1)}" points="${pt(GP(a0 + g, r0))} ${pt(GP(a0 + g, r1))} ${pt(GP(a1 - g, r1))} ${pt(GP(a1 - g, r0))}"/>`;
   }
-  const mx = id => `<line id="${id}" class="lgMax" x1="100" y1="16" x2="100" y2="4" stroke="var(--max)" stroke-width="4.5" visibility="hidden"/>`;
-  return `<svg class="gauge" viewBox="0 0 200 148" aria-hidden="true">${t}
-    <path id="lgL" d="" fill="none" stroke="var(--left)" stroke-width="6"/>
-    <path id="lgR" d="" fill="none" stroke="var(--right)" stroke-width="6"/>
+  for (let a = -60; a <= 60; a += 10) {
+    const big = a % 30 === 0, [x1, y1] = GP(a, 86), [x2, y2] = GP(a, big ? 79 : 83);
+    t += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="gt${big ? ' big' : ''}"/>`;
+    if (a && a % 20 === 0) { const [x, y] = GP(a, 72); t += `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" class="gl">${Math.abs(a)}</text>`; }
+  }
+  const mx = id => `<line id="${id}" class="lgMax" x1="${GCX}" y1="${GCY - 114}" x2="${GCX}" y2="${GCY - 125}" stroke="var(--max)" stroke-width="4" visibility="hidden"/>`;
+  return `<svg class="gauge" viewBox="0 0 200 132" aria-hidden="true">${t}
     ${mx('lgMxL')}${mx('lgMxR')}
-    <g id="lgBike" class="needle"><line x1="100" y1="104" x2="100" y2="22" stroke="#eceef1" stroke-width="5"/><circle cx="100" cy="104" r="7" fill="#eceef1"/></g>
-    <text id="lgTxt" x="100" y="145" text-anchor="middle" fill="#eceef1" font-family="Archivo, sans-serif" font-stretch="62.5%" font-weight="800" font-size="36">0°</text>
+    <text id="lgTxt" x="${GCX}" y="122" text-anchor="middle" class="gv">0°</text>
   </svg>`;
 }
-const gaugeArc = (from, to) => {
-  const [x1, y1] = GP(from, 67), [x2, y2] = GP(to, 67);
-  return `M${x1.toFixed(1)} ${y1.toFixed(1)} A67 67 0 0 ${to > from ? 1 : 0} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-};
 export function setLeanGauge(root, deg) {
   const a = Math.round(Math.max(-65, Math.min(65, deg)) * 4) / 4;
   // stesso angolo (al quarto di grado) del campione prima: niente da ridisegnare
@@ -267,11 +271,19 @@ export function setLeanGauge(root, deg) {
   if (!svg || svg._lean === a) return;
   svg._lean = a;
   if (!svg._f) {
-    const L = svg.querySelector('#lgL'), R = svg.querySelector('#lgR'), B = svg.querySelector('#lgBike');
+    const segs = [...svg.querySelectorAll('.sg')].map(e => ({ e, a: +e.dataset.a, base: e.getAttribute('class'), c: '' }));
     svg._f = follower(([v]) => {
-      L.setAttribute('d', v < -0.5 ? gaugeArc(0, Math.max(-60, v)) : '');
-      R.setAttribute('d', v > 0.5 ? gaugeArc(0, Math.min(60, v)) : '');
-      B.style.transform = `rotate(${v.toFixed(2)}deg)`;
+      // acceso se la piega ha superato metà del segmento; l'ultimo acceso è la punta
+      let tip = null;
+      for (const s of segs) {
+        const on = s.a < 0 ? v <= s.a + SEG / 2 : v >= s.a - SEG / 2;
+        if (on && (!tip || Math.abs(s.a) > Math.abs(tip.a))) tip = s;
+        s.on = on;
+      }
+      for (const s of segs) {
+        const c = s.base + (s.on ? (s === tip ? ' on tip' : ' on') : '');
+        if (s.c !== c) { s.c = c; s.e.setAttribute('class', c); }
+      }
     });
   }
   svg._f.set(a);

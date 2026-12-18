@@ -229,89 +229,112 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .rider-label { background: rgba(247,247,244,.94); color: var(--text); padding: 2px 6px; border-radius: 6px; font-size: 12px; font-weight: 700; white-space: nowrap; border: 1px solid var(--line); }
 
 /* cruscotto di guida: uno solo (js/cockpit.js), uguale da soli, in gruppo e per chi segue il link.
-   Dall'alto: barra, scala della piega coi massimi, velocità + G, mappa con la strada davanti, comandi */
-.dash { position: fixed; inset: 0; z-index: 100; container-type: size; background: #000; display: flex; flex-direction: column; gap: 8px; padding: calc(10px + var(--safe-t)) calc(14px + var(--safe-r)) calc(14px + var(--safe-b)) calc(14px + var(--safe-l)); user-select: none; -webkit-user-select: none; overflow: hidden; }
-.dash .bar { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 14px; font-weight: 650; gap: 8px; min-height: 28px; flex: none; }
-.dash .bar > span { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+   Grafica da strumento da pista: nero, pannelli scuri con gli angoli tagliati, etichette maiuscole
+   piccole e spaziate, numeri stretti e inclinati, la piega come arco di segmenti che si accendono.
+   Il rosso resta solo per il massimo; il "tricolore" è il nostro: sinistra, centro, destra.
+   Dall'alto: barra, piega coi massimi, velocità + G, mappa con la strada davanti, comandi */
+.dash { --cut: 9px; --pnl: linear-gradient(180deg, #17191d, #0c0d10); --lab: #8c919b; position: fixed; inset: 0; z-index: 100; container-type: size; background: #000; display: flex; flex-direction: column; gap: 7px; padding: calc(8px + var(--safe-t)) calc(12px + var(--safe-r)) calc(12px + var(--safe-b)) calc(12px + var(--safe-l)); user-select: none; -webkit-user-select: none; overflow: hidden; }
+.dash .chamf, .dash .speed, .dash .info > div, .dash .road, .dash .hold, .dash .acts .btn, .dash .mode { clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
+/* etichette: maiuscole, piccole, spaziate */
+.dash .speed small, .dash .info span, .dash .lean .mx small, .dash .bar, .rmode, .dash .fstate { text-transform: uppercase; letter-spacing: .1em; font: 700 10.5px/1.1 var(--body); color: var(--lab); }
+/* numeri stretti e inclinati in avanti */
+.dash .speed b, .dash .info b, .dash .lean .mx span, .dash .bar .num { display: inline-block; font-family: var(--display); font-variant-numeric: tabular-nums; transform: skewX(-9deg); }
+.dash .bar { position: relative; display: flex; align-items: center; gap: 10px; min-height: 26px; flex: none; padding-bottom: 7px; }
+/* filo sotto la barra: blu (sinistra), bianco, ambra (destra) */
+.dash .bar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, var(--left) 0 18%, #2a2c32 18% 41%, #eceef1 41% 59%, #2a2c32 59% 82%, var(--right) 82%); }
+.dash .bar > span { display: flex; align-items: center; min-width: 0; white-space: nowrap; overflow: hidden; }
+.dash .bar > span:nth-child(2) { flex: 1; }
 .dash .bar > span:last-child { justify-content: flex-end; gap: 6px; }
-.dash .bar .num { font-size: 24px; color: var(--text); }
+.dash .bar .num { font: extra-condensed 800 24px/1 var(--display); color: var(--text); letter-spacing: 0; }
+.dash .bar .pill { letter-spacing: .08em; font-size: 10px; border-radius: 0; }
+.dash .mode { --cut: 6px; flex: none; padding: 4px 12px 4px 10px; background: #eceef1; color: #000; font: italic 800 12px/1 var(--body); letter-spacing: .14em; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--bad); margin-right: 6px; transition: background-color .4s; flex: none; }
+.dash .dot { border-radius: 0; width: 8px; height: 8px; transform: skewX(-9deg); }
 .dot.ok { background: var(--ok); } .dot.mid { background: var(--warn); }
 /* avvisi: sopra al cruscotto, che sotto non si sposta */
-.dalert { position: absolute; z-index: 5; left: calc(10px + var(--safe-l)); right: calc(10px + var(--safe-r)); top: calc(44px + var(--safe-t)); display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r); background: #2a0d10; border: 1px solid var(--bad); color: #ffd0d0; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
+.dalert { position: absolute; z-index: 5; left: calc(10px + var(--safe-l)); right: calc(10px + var(--safe-r)); top: calc(44px + var(--safe-t)); display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r); background: #2a0d10; border: 1px solid var(--bad); border-left-width: 5px; color: #ffd0d0; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
 .dalert + .dalert:not([hidden]) { top: auto; bottom: calc(84px + var(--safe-b)); }
 .dalert b { font-size: 17px; }
 .dalert span { font-size: 13px; }
 .dalert.ok { background: #0d2219; border-color: var(--ok); color: #d6ffe8; }
-/* scala della piega: tutta la larghezza, i massimi negli angoli in basso */
+/* piega: arco di segmenti a tutta larghezza, i massimi negli angoli in basso */
 .dash .lean { position: relative; flex: none; display: flex; justify-content: center; }
-.gauge { display: block; width: min(100%, 40cqh); }
-.dash .lean .mx { position: absolute; bottom: 0; font: extra-condensed 700 30px/1 var(--display); font-variant-numeric: tabular-nums; }
-.dash .lean .mx small { display: block; font: 600 12px var(--body); color: var(--muted); margin-bottom: 4px; }
-.dash .lean .mx.l { left: 0; color: var(--left); } .dash .lean .mx.r { right: 0; color: var(--right); text-align: right; }
-.dash .lean .mx small::before { content: ""; display: inline-block; width: 3px; height: 10px; margin-right: 5px; background: var(--max); vertical-align: -1px; }
-/* ago e pallino G: niente transizioni CSS, li muove una molla smorzata (follower in js/charts.js) */
-.needle, .lgMax { transform-origin: 100px 104px; }
-.dash .mid { flex: none; display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 12px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
-.dash .speed { display: flex; flex-direction: column; align-items: flex-start; }
-.dash .speed b { font: extra-condensed 800 min(27cqw, 13cqh)/0.82 var(--display); font-variant-numeric: tabular-nums; letter-spacing: -.02em; min-width: 1.4em; }
-.dash .speed span { color: var(--muted); font: 600 13px var(--body); letter-spacing: .02em; margin-top: 4px; }
-.gcircle { width: min(84px, 11cqh); height: min(84px, 11cqh); display: block; }
-.dash .info { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
-.dash .info b { font: extra-condensed 700 24px/1 var(--display); display: block; font-variant-numeric: tabular-nums; }
-.dash .info span { font-size: 11px; color: var(--muted); white-space: nowrap; }
-/* mappa: girata con la strada davanti in alto (js/cockpit.js); i compagni sopra, in colonna */
-.road { position: relative; flex: 1; min-height: 110px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r); background: #0b0c0e; isolation: isolate; cursor: pointer; }
+.gauge { display: block; width: min(100%, 52cqh); overflow: visible; }
+.gauge .sg { fill: #1a1c21; transition: fill .08s; }
+.gauge .sg.l.on { fill: var(--left); } .gauge .sg.r.on { fill: var(--right); }
+.gauge .sg.on.tip { fill: #fff; }
+.gauge .gt { stroke: #4a4d55; stroke-width: 1.2; } .gauge .gt.big { stroke: #c9ccd2; stroke-width: 2; }
+.gauge .gl, .gcircle .gl { fill: #6c7079; font: 700 8px var(--body); text-anchor: middle; }
+.gauge .gv { fill: #fff; font: italic 800 44px var(--display); font-stretch: 62.5%; }
+.dash .lean .mx { position: absolute; bottom: 2px; }
+.dash .lean .mx span { font: extra-condensed 800 32px/1 var(--display); }
+.dash .lean .mx small { display: block; margin-bottom: 3px; }
+.dash .lean .mx.l { left: 0; } .dash .lean .mx.l span { color: var(--left); }
+.dash .lean .mx.r { right: 0; text-align: right; } .dash .lean .mx.r span { color: var(--right); }
+.dash .lean .mx small::before { content: ""; display: inline-block; width: 3px; height: 9px; margin-right: 5px; background: var(--max); vertical-align: -1px; transform: skewX(-9deg); }
+/* tacche del massimo: girano attorno al centro dell'arco */
+.lgMax { transform-origin: 100px 128px; }
+.dash .mid { flex: none; display: grid; grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr); gap: 7px; align-items: stretch; }
+.dash .speed { display: flex; flex-direction: column; justify-content: space-between; padding: 6px 10px 6px 12px; background: var(--pnl); min-width: 0; }
+.dash .speed b { font: extra-condensed 800 min(25cqw, 12.5cqh)/0.8 var(--display); letter-spacing: -.01em; color: #fff; text-align: right; margin-top: 2px; }
+.gcircle { width: min(92px, 12cqh); height: min(92px, 12cqh); display: block; align-self: center; }
+.dash .info { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.dash .info > div { --cut: 6px; display: flex; flex-direction: column; justify-content: space-between; gap: 3px; padding: 5px 7px; background: var(--pnl); min-width: 0; }
+.dash .info span { font-size: 9px; letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash .info b { font: extra-condensed 800 22px/1 var(--display); text-align: right; }
+/* mappa: girata con la strada davanti in alto (js/cockpit.js); i compagni sopra */
+.road { position: relative; flex: 1; min-height: 110px; overflow: hidden; background: #0b0c0e; isolation: isolate; cursor: pointer; }
 .rmap { position: absolute; background: #0b0c0e; }
 .rmap.anim { transition: transform .9s linear; }
 .rm-me { width: 26px; height: 26px; display: block; fill: #fff; stroke: #000; stroke-width: 1.5; filter: drop-shadow(0 0 4px rgba(0,0,0,.8)); }
 .rm-ic { transform: rotate(var(--unrot, 0deg)); transform-origin: 9px 9px; position: relative; }
 .rm-ic.stale { opacity: .45; }
 .rm-ic .rider-label { position: absolute; left: 20px; top: -2px; }
-.dash .rider-label { background: rgba(10,11,13,.85); color: var(--text); border-color: #33363d; }
-.rmode { position: absolute; z-index: 500; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: var(--r); background: rgba(0,0,0,.6); color: var(--muted); font-size: 11px; font-weight: 650; pointer-events: none; }
+.dash .rider-label { background: rgba(10,11,13,.85); color: var(--text); border-color: #33363d; border-radius: 0; }
+.rmode { position: absolute; z-index: 500; right: 0; bottom: 0; padding: 4px 8px 3px; background: rgba(0,0,0,.75); pointer-events: none; }
 .road .leaflet-control-attribution { font-size: 8px; opacity: .6; }
 .road.over .leaflet-control-attribution { opacity: 1; }
-.glist { position: absolute; z-index: 500; left: 6px; top: 6px; right: 6px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
+.glist { position: absolute; z-index: 500; left: 0; top: 0; right: 0; display: flex; flex-wrap: wrap; gap: 3px; padding: 5px 5px 0 12px; pointer-events: none; }
 .glist:empty { display: none; }
-.gitem { display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,.72); border: 1px solid #2a2c32; border-radius: var(--r); padding: 3px 8px 3px 6px; font-size: 13px; transition: opacity .4s; max-width: 100%; }
-.gitem .marker-dot { flex: none; width: 12px; height: 12px; border-width: 2px; box-shadow: none; }
+.gitem { display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,.8); border-left: 3px solid var(--c, #fff); padding: 3px 8px 3px 6px; font-size: 13px; transition: opacity .4s; max-width: 100%; }
+.gitem .marker-dot { flex: none; width: 10px; height: 10px; border-width: 0; box-shadow: none; border-radius: 0; transform: skewX(-9deg); }
 .gitem b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 9em; }
-.gitem.none, .gitem.more { color: var(--muted); }
+.gitem.none, .gitem.more { color: var(--lab); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 .gitem.stale { opacity: .55; }
 .gitem.stale span, .item.stale .s { color: var(--warn); }
 .item.stale .marker-dot { opacity: .45; }
-.gd { display: flex; align-items: center; gap: 3px; flex: none; font: extra-condensed 800 17px/1 var(--display); font-variant-numeric: tabular-nums; }
+.gd { display: flex; align-items: center; gap: 3px; flex: none; font: extra-condensed 800 18px/1 var(--display); font-variant-numeric: tabular-nums; }
 .gd b { font: extra-condensed 800 26px/1 var(--display); font-variant-numeric: tabular-nums; }
 .arrow { width: 16px; height: 16px; color: var(--accent); transition: transform .5s var(--ease); }
-.dash .acts { flex: none; display: flex; gap: 8px; align-items: stretch; }
-.dash .acts .btn { flex: none; }
-.hold { position: relative; overflow: hidden; min-height: 60px; border-radius: var(--r); border: 1px solid var(--line); background: #121317; color: var(--text); font: extra-condensed 800 22px var(--display); letter-spacing: .01em; width: 100%; flex: 1; }
-/* si riempie a tacche: l'attesa è una misura */
-.hold i { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, rgba(236,238,241,.42) 0 3px, transparent 3px 9px); transform-origin: left; transform: scaleX(0); }
+.dash .acts { flex: none; display: flex; gap: 7px; align-items: stretch; }
+.dash .acts .btn { flex: none; border: 0; background: #1c1e23; text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+.hold { position: relative; overflow: hidden; min-height: 58px; border: 0; background: #16181c; color: var(--text); font: italic 800 15px var(--body); text-transform: uppercase; letter-spacing: .12em; width: 100%; flex: 1; }
+/* si riempie a tacche inclinate: l'attesa è una misura */
+.hold i { position: absolute; inset: 0; background: repeating-linear-gradient(110deg, rgba(236,238,241,.5) 0 4px, transparent 4px 10px); transform-origin: left; transform: scaleX(0); }
 .hold span { position: relative; }
 /* chi segue il link: niente comandi, lo stato della diretta e "Portami lì" */
 .dash.follow .acts { align-items: center; min-height: 44px; }
-.fstate { flex: 1; margin: 0; color: var(--muted); }
+.dash .fstate { flex: 1; margin: 0; }
+.dash.follow .acts .btn { min-height: 44px; background: #eceef1; color: #000; }
 .dash.follow.still .speed b, .dash.follow.still .gauge { opacity: .55; }
 .keepawake { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: .01; pointer-events: none; }
 /* orizzontale: la classe "land" la mette record.js guardando le misure del cruscotto (non dello
    schermo), così vale anche quando il cruscotto è ruotato per tenere fermo l'orientamento.
-   Scala a sinistra, velocità e G al centro, mappa a destra a tutta altezza */
-.dash.land { display: grid; grid-template-columns: auto minmax(0, .8fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "bar bar bar" "lean mid road" "acts acts road"; gap: 6px 16px; padding-top: calc(6px + var(--safe-t)); padding-bottom: calc(8px + var(--safe-b)); }
-.dash.land .bar { grid-area: bar; min-height: 24px; }
+   Piega a sinistra, velocità e G al centro, mappa a destra a tutta altezza */
+.dash.land { display: grid; grid-template-columns: auto minmax(0, .8fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "bar bar bar" "lean mid road" "acts acts road"; gap: 6px 12px; padding-top: calc(5px + var(--safe-t)); padding-bottom: calc(8px + var(--safe-b)); }
+.dash.land .bar { grid-area: bar; min-height: 22px; }
 .dash.land .lean { grid-area: lean; align-self: center; }
-.dash.land .gauge { width: min(40cqw, 92cqh); }
-.dash.land .lean .mx { font-size: 26px; }
-.dash.land .mid { grid-area: mid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "spd spd" "g info"; align-content: center; border-top: 0; padding-top: 0; }
+.dash.land .gauge { width: min(40cqw, 100cqh); }
+.dash.land .lean .mx span { font-size: 26px; }
+.dash.land .mid { grid-area: mid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "spd spd" "g info"; align-content: stretch; }
 .dash.land .speed { grid-area: spd; }
-.dash.land .speed b { font-size: min(17cqw, 36cqh); }
-.dash.land .gcircle { grid-area: g; width: min(76px, 20cqh); height: min(76px, 20cqh); }
+.dash.land .speed b { font-size: min(16cqw, 33cqh); }
+.dash.land .gcircle { grid-area: g; width: min(70px, 19cqh); height: min(70px, 19cqh); }
 .dash.land .info { grid-area: info; }
-.dash.land .info b { font-size: 21px; }
+.dash.land .info b { font-size: 19px; }
 .dash.land .road { grid-area: road; min-height: 0; }
 .dash.land .acts { grid-area: acts; }
-.dash.land .hold { min-height: 48px; font-size: 18px; }
+.dash.land .hold { min-height: 46px; font-size: 13px; }
 /* orientamento tenuto fermo: se il sistema gira lo schermo (in piega forte il telefono "crede" di
    essere girato), il cruscotto viene ruotato al contrario e i margini sicuri seguono i lati veri */
 .dash.rot90, .dash.rot180, .dash.rot270 { inset: auto; left: 50%; top: 50%; animation: none; }
@@ -381,7 +404,7 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 12px) scale(.96); } }
 @keyframes dashIn { from { opacity: 0; transform: scale(1.03); } }
 @keyframes alertIn { from { opacity: 0; transform: translateY(-8px); } }
-@keyframes alertPulse { to { background: rgba(255,107,107,.32); } }
+@keyframes alertPulse { to { background: #4a1419; } }
 @keyframes tick { 0% { transform: scale(1); } 12% { transform: scale(1.08); } 30% { transform: scale(1); } }
 .probe { padding: 12px; border-radius: var(--r); background: var(--raised); border-left: 3px solid var(--accent); animation: itemIn .2s ease; }
 .probe .progress { background: var(--bg); }

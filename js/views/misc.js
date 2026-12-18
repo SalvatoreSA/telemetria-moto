@@ -278,6 +278,7 @@ export async function viewFollow(app, { params: [token] }) {
   const dash = document.createElement('div');
   dash.className = 'dash follow';
   dash.innerHTML = cockpitHTML({
+    mode: 'Diretta',
     bar: `<span><i class="dot" id="lnk"></i><span id="who">Collegamento…</span></span><span class="num" id="clock">–</span><span>${me.id ? '<a class="pill" href="#/">Chiudi</a>' : `<span class="pill">Piega</span>`}</span>`,
     acts: '<p class="small fstate" id="st">Aspetto i dati del giro…</p><a class="btn" id="nav" target="_blank" rel="noopener" hidden>Portami lì</a>',
   });
