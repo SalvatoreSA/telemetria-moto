@@ -2,6 +2,9 @@
 // curve una per una, interruzioni, GPX, stesso tratto in due giri.
 import { curves, gaps, toGPX, toCSV, encode, decode, matchTracks, cumulative, ggProfile, GG_SECTORS, reopenAfter, curveBrakes } from '../js/track.js';
 
+import { Ghost, ghostRef } from '../js/ghost.js';
+import { buildPath, centreline, pairer, locate, poseAt } from '../js/path3d.js';
+
 const G = 9.81, RAD = Math.PI / 180;
 const results = [];
 const check = (name, ok, detail) => { results.push({ ok }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${detail ? '  ·  ' + detail : ''}`); };
@@ -151,6 +154,69 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('CSV: un campione per riga, G laterale detta calcolata, raggio da v/ω', csv.length === 31 && head.includes('g_lat_calcolata') && row[head.indexOf('raggio_m')] === String(r) && row[head.indexOf('piega_deg')] === '-25,3',
     `${csv.length - 1} righe, raggio ${row[head.indexOf('raggio_m')]} m`);
   check('traccia: i giri vecchi (senza canali nuovi) si leggono come prima', (d => d.length === 30 && d[0].w === undefined && d[0].q === undefined)(decode(encode(S.map(({ w, q, ng, ...p }) => p), 0))));
+}
+
+// ---------------------------------------------------------------- fantasma (js/ghost.js)
+{
+  const rt = route([[600, 0], [126, 80], [700, 0], [157, -100], [900, 0]]);
+  const slow = ride(rt, () => 16), fast = ride(rt, () => 20);
+  const head = (S, i) => { const a = S[Math.max(0, i - 5)], b = S[i]; return (Math.atan2((b.lo - a.lo) * Math.cos(a.la * RAD), b.la - a.la) / RAD + 360) % 360; };
+  const run = (S, refs) => {
+    const g = new Ghost(); refs.forEach(r => g.add(r));
+    const out = [];
+    let h = null;
+    S.forEach((s, i) => { if (s.s > 5 && i > 5) { const a = S[i - 5]; if (Math.hypot(a.la - s.la, a.lo - s.lo) > 2e-5) h = head(S, i); } out.push({ ...g.update(s, h), t: s.t }); });
+    return { g, out, sum: g.summary(), on: out.filter(o => o.on) };
+  };
+  const R = (id, samples, started_at = '2026-01-01') => ghostRef({ id, samples, started_at });
+  const len = rt.len, a = run(fast, [R('slow', slow)]);
+  const exp = a.sum.meters / 16 - a.sum.meters / 20;
+  check('fantasma: distacco uguale alla differenza dei tempi', Math.abs(a.sum.gap - exp) < 0.5 && a.sum.meters > len - 150, `${a.sum.gap.toFixed(1)} s (attesi ${exp.toFixed(1)}) in ${a.sum.meters.toFixed(0)} m`);
+  check('fantasma: curve confrontate, più piega andando più forte', a.sum.curves === 2 && a.g.done.every(r => r.lean > r.leanRef + 3 && r.gain > 0.5), a.g.done.map(r => `${r.lean.toFixed(0)}° contro ${r.leanRef.toFixed(0)}°, ${r.gain.toFixed(1)} s`).join(' | '));
+  const c0 = a.g.done[0];
+  const mid = a.on.filter(o => o.next?.now);
+  check('fantasma: in curva la piega dell\'altro giro', mid.some(o => Math.abs(Math.abs(o.lean) - c0.leanRef) < 1), `${Math.max(...mid.map(o => Math.abs(o.lean))).toFixed(1)}°`);
+  check('fantasma: la prossima curva si annuncia prima', a.on.some(o => o.next && !o.next.now && o.next.dir === 1 && o.next.in > 100));
+  const same = run(slow, [R('x', slow)]);
+  check('fantasma: contro sé stessi distacco zero', Math.abs(same.sum.gap) < 0.1, same.sum.gap.toFixed(3));
+  const stop = run(ride(rt, () => 16, { stops: [[1000, 40]] }), [R('x', slow)]);
+  check('fantasma: un semaforo di 40 s non conta', Math.abs(stop.sum.gap) < 1.5, `${stop.sum.gap.toFixed(1)} s`);
+  // strada percorsa al contrario, e strada che attraversa quella del riferimento: nessun aggancio
+  const back = slow.map((p, i) => ({ ...slow[slow.length - 1 - i], t: p.t }));
+  check('fantasma: verso opposto, nessun aggancio', run(back, [R('x', slow)]).on.length === 0);
+  const p0 = rt.at(300), cross = ride(route([[600, 0]], p0.la, p0.lo - 0.0038, Math.PI / 2), () => 16);
+  check('fantasma: strada che incrocia, nessun aggancio', run(cross, [R('x', slow)]).on.length === 0);
+  const two = run(ride(rt, () => 14), [R('lento', slow, '2026-02-01'), R('svelto', fast)]);
+  check('fantasma: tra due giri si va contro il più veloce', two.on.length > 0 && two.on.every(o => o.ref.id === 'svelto'));
+  // coda: oltre 30 s si riparte alla pari, il totale resta
+  const jam = run(ride(rt, d => d > 200 && d < 700 ? 3 : 16), [R('x', slow)]);
+  check('fantasma: oltre 30 s si riparte alla pari, il totale resta', jam.on.every(o => Math.abs(o.gap) <= 30.5) && jam.on.some(o => o.reset) && jam.sum.gap < -100, `totale ${jam.sum.gap.toFixed(0)} s`);
+  // pagina ferma 15 s: tratto chiuso e ripreso, niente distacco inventato
+  const hole = slow.filter(p => p.t < 60000 || p.t > 75000), hr = run(hole, [R('x', slow)]);
+  check('fantasma: dopo un\'interruzione riaggancia alla pari', Math.abs(hr.sum.gap) < 0.5 && hr.out[hr.out.length - 30].on, `${hr.sum.gap.toFixed(2)} s`);
+}
+
+// ---------------------------------------------------------------- strada in 3D (js/path3d.js)
+{
+  const rt = route([[400, 0], [126, 80], [500, 0], [157, -100], [400, 0]]);
+  const A = ride(rt, () => 16).map((p, i) => ({ ...p, al: 100 + (i % 7 ? 0 : 3) })), P = buildPath(A), cl = centreline(P);
+  let err = 0;
+  A.forEach((p, i) => { const x = (p.lo - A[0].lo) * 111320 * Math.cos(A[0].la * RAD), z = -(p.la - A[0].la) * 111320; err = Math.max(err, Math.hypot(P.x[i] - x, P.z[i] - z)); });
+  check('strada 3D: resta sulla traccia', err < 1.5, `scarto massimo ${err.toFixed(2)} m`);
+  check('strada 3D: la quota che balla non fa gradini', Math.max(...P.y) - Math.min(...P.y) < 1.5, `${(Math.max(...P.y) - Math.min(...P.y)).toFixed(2)} m`);
+  const i = Math.floor(A.length * 0.9);
+  check('strada 3D: direzione dal percorso', Math.abs(P.hd[i] - (126 / 80 - 157 / 100)) < 0.05, `${(P.hd[i] / RAD).toFixed(1)}°`);
+  // posizione che salta di 4 m a ogni fix (giri di prima della rifinitura): la strada resta liscia
+  const J = A.map((p, k) => ({ ...p, la: p.la + (Math.floor(k / 10) % 2 ? 4 : 0) / 111320 })), cj = centreline(buildPath(J));
+  let turn = 0; for (let k = 1; k < cj.length; k++) turn = Math.max(turn, Math.abs(cj[k].hd - cj[k - 1].hd));
+  check('strada 3D: fix che saltano, niente spigoli', turn < 0.2, `svolta massima ${(turn / RAD).toFixed(1)}° in ${(P.cum[P.n - 1] / cl.length).toFixed(1)} m`);
+  // due moto: si riparte alla pari prima di ogni curva, chi va più forte guadagna fino all'uscita
+  const B = ride(rt, () => 14), pr = pairer(P, matchTracks(A, B), curves(A), buildPath(B));
+  const cv = curves(A), g = cv.map(c => pr.at(P.t[c.apex], c.apex));
+  check('due moto: vicine alla corda, distacco dal via della curva', g.length === 2 && g.every((o, k) => o && o.gap > 0 && o.gap < 1.5 && P.cum[cv[k].apex] - o.d < 25), g.map(o => o && `${o.gap.toFixed(2)} s`).join(', '));
+  const t0 = pr.anchors[1], s0 = pr.at(P.t[t0.iA], t0.iA);
+  check('due moto: al via affiancate', Math.abs(s0.gap) < 0.02 && Math.abs(P.cum[t0.iA] - s0.d) < 0.5, `${(P.cum[t0.iA] - s0.d).toFixed(2)} m`);
+  const { i: li, f } = locate(P.t, 5050); check('replay: istante tra due campioni', li === 50 && Math.abs(f - 0.5) < 1e-9 && Math.abs(poseAt(P, { i: li, f }).s - 57.6) < 1);
 }
 
 const fails = results.filter(r => !r.ok).length;

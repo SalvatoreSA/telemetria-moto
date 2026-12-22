@@ -89,7 +89,7 @@ api.onFresh(k => {
   clearTimeout(softT);
   softT = setTimeout(() => {
     // non mentre si scrive o con un pannello aperto: i dati nuovi si vedranno alla prossima apertura
-    if (document.querySelector('.sheet') || document.activeElement?.matches?.('input, textarea, select')) return;
+    if (document.querySelector('.sheet, .r3d') || document.activeElement?.matches?.('input, textarea, select')) return;
     route({ soft: true });
   }, 60);
 });
@@ -181,7 +181,7 @@ async function boot() {
     const had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!had) return;
-      const safe = () => !document.querySelector('.dash:not(.follow), .sheet, .alarm') && !document.activeElement?.matches?.('input, textarea, select');
+      const safe = () => !document.querySelector('.dash:not(.follow), .sheet, .alarm, .r3d') && !document.activeElement?.matches?.('input, textarea, select');
       if (safe()) location.reload();
       else { const t = setInterval(() => { if (safe()) { clearInterval(t); location.reload(); } }, 2000); }
     });

@@ -1,6 +1,6 @@
 # Stato del progetto
 
-Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 18/12/2026.
+Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 22/12/2026.
 
 ## Fatto e pubblicato
 
@@ -90,6 +90,15 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   simmetria); su strada si giudicano le curve più impegnate (nuova lista delle 5 più piegate) e una curva
   fatta piano non è un errore. Sezioni nuove; le analisi di prima si possono rifare.
 
+- **Fantasma in sella (22/12/2026)**: sul cruscotto distacco dal proprio giro migliore sulla stessa strada, sua piega
+  sull'arco (punta viola), sua prossima curva (verso, piega, velocità) e sua posizione sulla mappa. Provato
+  ripassando i giri veri del 16 e 18/12: 21-22 km agganciati, distacco finale come quello del confronto (−67 s
+  contro −60, −353 contro −358), mai agganciato nel verso opposto. **Da provare in moto**: leggibilità della riga
+  viola e utilità dei gradi annunciati prima della curva.
+- **Replay 3D (22/12/2026)**: «Rivedi in 3D» nella pagina del giro; strada con quote dalla traccia, moto che piega dei gradi
+  misurati, quattro viste, un secondo giro affiancato. **Da provare su un telefono vero**: fluidità (nelle
+  prove solo grafica simulata dal computer; sotto 28 fotogrammi al secondo toglie da solo ombre e risoluzione).
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).
@@ -130,6 +139,11 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   il 17/12), quindi ora vale solo per il giro (punto fisso a fine giro, niente riporto né correzione dal vivo).
   Verificata con le strade di OpenStreetMap su 27 curve: non peggiora nulla, ma i dati esterni non distinguono
   il valore esatto (sposta la media in curva di 0,2-0,3°). Pesa sui picchi: piazza Sannazaro 31,1° → 29,4°.
+
+- Replay 3D: strada larga 6,4 m uguale ovunque e quote dal GPS del telefono (qualche metro di errore); il terreno
+  attorno è un'interpolazione delle quote della strada, non la montagna vera. Nei giri di prima del 17/12, senza posizione rifinita,
+  la linea viene lisciata di più.
+- Fantasma: serve un giro già salvato sulla stessa strada e nello stesso verso; il distacco ha l'errore del GPS (qualche decimo).
 
 ## Idee non ancora decise
 

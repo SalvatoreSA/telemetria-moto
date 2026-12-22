@@ -247,6 +247,54 @@ const SENSORS = () => {
   ok('confronto: tratti in comune con il distacco', /in comune/.test(cmpTxt) && /Tratto 1/.test(cmpTxt) && await page.isVisible('#cD canvas'), cmpTxt.slice(0, 140));
   await page.click('#cmpBox [data-st]'); await page.waitForTimeout(800);
   await shot('07c-ride-compare'); await shot('08b-ride-compare-full', true);
+  // ---------------------------------------------------------------- fantasma e replay 3D
+  // un giro vero (oltre 1 km) sullo stesso cerchio a 18 m/s, poi si riparte a 20: il cruscotto deve
+  // agganciarlo, dare vantaggio, e a fine giro proporre confronto e replay con le due moto
+  await page.evaluate(async () => {
+    const api = await import('./js/api.js');
+    const R = 100, v = 18, w = v / R, S = [];
+    for (let i = 0; i < 1500; i++) {
+      const th = w * i / 10, dn = R * Math.cos(th) - R, de = R * Math.sin(th);
+      S.push({ t: i * 100, la: 45 + dn / 111320, lo: 9 + de / (111320 * Math.cos(45 * Math.PI / 180)), s: v * 3.6, l: 18.3, gx: v * w / 9.81, gy: 0, al: 100 });
+    }
+    const id = crypto.randomUUID();
+    await api.saveRide({ id, t0: Date.now() - 7200e3, samples: S, title: 'Fantasma prova', visibility: 'private' });
+    for (let i = 0; i < 60 && (await api.myPending()).some(p => p.id === id); i++) await new Promise(r => setTimeout(r, 500));
+  });
+  await ctx.setGeolocation({ latitude: 45, longitude: 9, accuracy: 5 });
+  await page.goto(BASE + '#/registra'); await page.waitForSelector('#ghostSel', { timeout: 15000 });
+  ok('fantasma: scelta del giro, automatica di serie', await page.$eval('#ghostSel', e => e.value === 'auto' && /Fantasma prova/.test(e.textContent)));
+  await page.uncheck('#diag');
+  await page.click('#startBtn'); await page.waitForSelector('.dash #ghost');
+  let gOn = 0, gTxt = '';
+  for (let k = 0; k < 26; k++) {
+    const th = w * k, dn = R * Math.cos(th) - R, de = R * Math.sin(th);
+    await ctx.setGeolocation({ latitude: lat0 + dn / 111320, longitude: lon0 + de / (111320 * Math.cos(lat0 * Math.PI / 180)), accuracy: 5 });
+    await page.waitForTimeout(1000);
+    if (await page.$('#ghost:not(.off)')) { gOn++; gTxt = (await page.textContent('#ghost')).replace(/\s+/g, ' ').trim(); }
+    if (k === 20) await shot('06e-dash-ghost');
+    if (k === 22) await shotLand('06f-dash-ghost-landscape');
+  }
+  const gGap = parseFloat(await page.textContent('#ghGap').then(t => t.replace(',', '.').replace('−', '-')));
+  ok('fantasma: agganciato, in vantaggio', gOn >= 10 && gGap > 0.4 && gGap < 4, `${gOn} s, ${gTxt}`);
+  ok('fantasma: la sua piega sull\'arco', await page.$eval('#lgGh', e => e.getAttribute('visibility') === 'visible' && /rotate\((1[789]|2[01])/.test(e.style.transform)), await page.$eval('#lgGh', e => e.style.transform));
+  await hold(page, '#stop'); await page.waitForSelector('#sv', { timeout: 10000 });
+  const sumTxt = (await page.textContent('.sheet')).replace(/\s+/g, ' ');
+  ok('fantasma: riepilogo a fine giro', /di vantaggio sul fantasma/.test(sumTxt) || gGap < 1, sumTxt.slice(0, 120));
+  await page.fill('#tt', 'Contro il fantasma'); await page.click('#sv button.primary');
+  await page.waitForSelector('#cmpBox .list', { timeout: 30000 });
+  ok('fantasma: il giro si apre col confronto', /in comune/.test(await page.textContent('#cmpBox')));
+  await page.waitForTimeout(5000);   // caricamento finito: la pagina si ridisegna una volta
+  await page.waitForSelector('#cmpBox .list', { timeout: 20000 });
+  await page.click('#r3Btn'); await page.waitForSelector('.r3d', { timeout: 20000 });
+  await page.waitForTimeout(3000);
+  const r3 = await page.evaluate(() => ({ spd: +document.querySelector('#r3spd').textContent, gap: !document.querySelector('#r3gap').hidden, sub: document.querySelector('#r3sub').textContent }));
+  ok('replay 3D: si muove, con le due moto', r3.spd > 40 && r3.gap, JSON.stringify(r3));
+  await page.click('#r3play'); await shot('07e-replay3d'); await page.click('#r3view'); await page.waitForTimeout(300); await shot('07f-replay3d-helmet');
+  await page.click('#r3cmp'); await page.waitForSelector('.sheet [data-id]'); await page.click('.sheet [data-close]'); await page.waitForTimeout(400);
+  const u3 = page.url();
+  await page.goBack(); await page.waitForTimeout(400);
+  ok('replay 3D: Indietro chiude il replay e resta sul giro', !(await page.$('.r3d')) && page.url() === u3 && !!(await page.$('#map')));
   // dati diagnostici: elenco nelle impostazioni, file e invio
   await page.goto(BASE + '#/impostazioni'); await page.waitForSelector('#diagH');
   const drow = await page.$$eval('[data-diag]', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));

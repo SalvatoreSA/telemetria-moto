@@ -31,6 +31,9 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/views/admin.js` | Backoffice (`#/admin`): panoramica, utenti, giri, diagnostica (scaricabile), allarmi. |
 | `js/recorder.js` | Fusione sensori, calibrazione, rilevamento caduta → `docs/SENSORI.md`. |
 | `js/track.js` | Formato traccia (codifica a differenze), statistiche, curve, interruzioni, GPX, confronto tratti. |
+| `js/ghost.js` | **Fantasma in sella** (puro, senza DOM): `ghostRef` prepara un giro salvato (punti ogni 10 m, curve), `Ghost` riceve i campioni dal vivo e dà distacco, sua piega e prossima curva. |
+| `js/path3d.js` | Strada in 3D dalla traccia (puro): posizione, quota e direzione lisciate (`buildPath`), linea ogni metro (`centreline`), due giri affiancati (`pairer`). |
+| `js/replay3d.js` | **Replay 3D** a tutto schermo (`openReplay`, blocco `.r3d`): scena, moto, telecamere, comandi. Importa `vendor/three.module.min.js` (Three.js 0.170, MIT); si carica con `import()` solo quando si preme «Rivedi in 3D». |
 | `js/diag.js` | Registrazione diagnostica (dati grezzi su IndexedDB, compressi, invio a pezzi) e misure di consumo. |
 | `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; piega del cruscotto ad arco di segmenti (`leanGaugeSVG`, `setLeanGauge`, `setLeanMax`) e molla smorzata `follower` per i segmenti e il pallino G; mappa Leaflet (OSM scurita, o CARTO con chiave). |
 | `js/idb.js` | IndexedDB `chunks`/`meta` (giro in corso, sopravvive a chiusure), `pending` (giri da caricare), `diag`/`diagmeta`. |
@@ -41,6 +44,16 @@ GitHub Pages serve i file così come sono (nessuna build).
 - **Registrazione**: `viewRecord` → `calibrate()` (+ `MountProbe` passi facoltativi) → `Recorder.start()`
   (GPS + `devicemotion`) → campioni a 10 Hz salvati a blocchi in IndexedDB → stop → `refineLean`
   (smoother) → `api.saveRide` (riga `rides` + `ride_tracks`) o `pending` se senza rete.
+- **Fantasma**: nella preparazione si sceglie `ghost` (`auto`, un giro, `off`); alla partenza `ghostRider` (in
+  `record.js`) cerca i propri giri della zona e ne scarica le tracce (`api.ghostTracks`, tenute in IndexedDB,
+  `meta/ghosts`, le ultime 8: servono anche senza rete) senza far aspettare il cruscotto. Aggancio dopo tre controlli da 0,5 s
+  sulla stessa strada e nello stesso verso, sgancio dopo 5 s fuori strada. Il distacco conta solo il tempo in
+  marcia, **+ = vantaggio** (come nel confronto); oltre 30 s si riparte alla pari ma il totale resta. Fra più
+  giri vince il più veloce sui prossimi 3 km. A giro salvato `sessionStorage.piega_cmp` apre la pagina già in confronto.
+- **Replay 3D**: usa i campioni già caricati dalla pagina del giro (quindi anche dei giri condivisi). Il tempo
+  salta soste e buchi; con due giri si riparte alla pari prima di ogni curva (`pairer`). La seconda moto corre
+  sulla linea della prima, spostata di lato: il GPS non distingue la traiettoria nella corsia. Tasto Indietro =
+  chiude il replay (`history.pushState`); `.r3d` blocca ridisegni e ricariche come `.dash`.
 - **Uscita di gruppo**: `group_sessions`; durante il giro `live_positions` ogni pochi secondi; la vista
   gruppo legge le posizioni dei compagni; il giro salvato porta `group_id`/`session_id`.
 - **Allarme caduta**: `Recorder` rileva urto + moto a terra + ferma → schermata `.alarm` 30 s → riga

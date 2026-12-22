@@ -1,12 +1,14 @@
 // Registrazione: preparazione, cruscotto di guida, allarme caduta, salvataggio.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, staleText, STALE_S, I, isComputer } from '../ui.js';
+import { $, esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, fmtDate, fmtDur, fmtKm, staleText, STALE_S, I, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { Recorder, finishStored, loadCalibration, loadGyroOrder, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
+import { Ghost, ghostRef } from '../ghost.js';
+import { realRide } from '../coach.js';
 import { idb } from '../idb.js';
-import { cumulative, dist, bearing } from '../track.js';
+import { cumulative, decode, dist, bearing } from '../track.js';
 import { RIDER_COLORS } from '../map.js';
 import { startDiag, linkDiag } from '../diag.js';
 
@@ -37,6 +39,11 @@ export async function viewRecord(app, { params: [sid] }) {
     return;
   }
 
+  // fantasma: i giri veri già fatti; si preparano sul telefono i più recenti (in moto la rete può mancare)
+  const past = (await api.myRides().catch(() => [])).filter(realRide);
+  const ghostSel = p.ghost === 'off' || past.some(r => r.id === p.ghost) ? p.ghost : 'auto';
+  if (past.length && ghostSel !== 'off') setTimeout(() => api.ghostTracks(ghostSel === 'auto' ? past.slice(0, GHOSTS) : past.filter(r => r.id === ghostSel)).catch(() => {}), 1200);
+
   app.innerHTML = `<div class="page">${topbar(session ? 'Uscita di gruppo' : 'Nuovo giro', '#/')}
     ${session ? `<div class="card"><span class="pill live">In corso</span><h2 style="margin-top:6px">${esc(session.name)}</h2><p class="muted small">${esc(session.groups?.name || '')}: la tua posizione sarà visibile al gruppo per tutta l'uscita e il giro verrà condiviso con il gruppo.</p></div>` : ''}
     ${!geoOk ? '<p class="banner">Questo browser non dà accesso al GPS.</p>' : ''}
@@ -65,7 +72,14 @@ export async function viewRecord(app, { params: [sid] }) {
       ${friends.length ? `<div class="stack" style="margin-top:8px">${friends.map(f => `<label class="row"><input type="checkbox" data-friend="${f.id}" ${notifyIds.has(f.id) ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--accent)"> ${esc(f.display_name)} <span class="muted small">@${esc(f.username)}</span></label>`).join('')}</div>`
         : '<p class="small muted">Qui compaiono i membri dei tuoi gruppi. Crea un gruppo o entra in uno per poter scegliere chi avvisare.</p>'}
     </div>`}
-    <h3>${session ? '2' : '3'}. Schermo</h3>
+    <h3>${session ? '2' : '3'}. Fantasma</h3>
+    ${past.length ? `<label class="f" style="margin-top:4px">Contro chi vai<select id="ghostSel">
+      <option value="auto" ${ghostSel === 'auto' ? 'selected' : ''}>Il più veloce dei miei giri su ogni strada</option>
+      ${past.slice(0, 20).map(r => `<option value="${r.id}" ${ghostSel === r.id ? 'selected' : ''}>${esc(r.title)} · ${esc(fmtDate(r.started_at, false))}, ${fmtInt(r.distance_m / 1000)} km</option>`).join('')}
+      <option value="off" ${ghostSel === 'off' ? 'selected' : ''}>Nessuno</option></select></label>
+    <p class="small muted" style="margin:6px 0 0">Quando passi da una strada già fatta, il cruscotto mostra il distacco in secondi, la piega che avevi lì (punta viola sull'arco) e com'è andata ogni curva. Le soste non contano.</p>`
+    : '<p class="small muted" style="margin:0">Dal prossimo giro, sulle strade già fatte vedrai il distacco da te stesso e la piega che avevi in ogni curva.</p>'}
+    <h3>${session ? '3' : '4'}. Schermo</h3>
     <p class="banner">${isIOS ? 'Su iPhone il browser non registra a schermo spento. L\'app tiene lo schermo acceso da sola; per sicurezza imposta anche Impostazioni → Schermo e luminosità → Blocco automatico → Mai, e collega il telefono alla presa USB della moto. Col telefono in verticale sul supporto conviene attivare anche il blocco rotazione dal Centro di Controllo: il cruscotto resta fermo comunque, ma così iOS non prova nemmeno a girarlo in piega.' : 'Lo schermo resta acceso durante la registrazione: se si spegne o cambi app, la registrazione si ferma. Meglio collegare il telefono alla presa USB della moto.'}</p>
     <button class="btn primary go" id="startBtn" style="margin-top:18px" ${geoOk ? '' : 'disabled'}>Via</button>
     <p class="small muted" style="text-align:center">Per fermare la registrazione tieni premuto il pulsante Stop.</p>
@@ -145,12 +159,13 @@ export async function viewRecord(app, { params: [sid] }) {
     const shareLive = !session && $('#shareLive')?.checked;
     const crash = $('#crash').checked, diag = $('#diag').checked;
     // in un'uscita le scelte per i giri in solitaria non sono sullo schermo: restano com'erano
-    savePrefs(session ? { crash, diag } : { shareLive, crash, diag, notify: [...notifyIds] });
+    const ghost = $('#ghostSel')?.value || ghostSel;
+    savePrefs(session ? { crash, diag, ghost } : { shareLive, crash, diag, ghost, notify: [...notifyIds] });
     // su iPhone il permesso per i sensori va chiesto con un tocco
     if (motionNeedsPermission()) await requestMotion();
     if (!loadCalibration() && !(await confirmBox(`Senza calibrazione registri solo col GPS: velocità e percorso, niente piega e forze G${crash ? ', e il rilevamento caduta resta spento' : ''}. Vuoi partire lo stesso?`, 'Parti lo stesso'))) return;
     // in un'uscita avvisi e posizione vanno al gruppo, come dice la schermata
-    startRide(app, { session, shareLive, crash, diag, notifyIds: session ? [] : [...notifyIds] });
+    startRide(app, { session, shareLive, crash, diag, ghost: past.length ? ghost : 'off', notifyIds: session ? [] : [...notifyIds] });
   };
 }
 
@@ -294,13 +309,14 @@ export async function dashNotice(n) {
   return true;
 }
 
-export async function startRide(app, { session, shareLive, crash, diag, notifyIds, resume, followToken: prevToken }) {
+export async function startRide(app, { session, shareLive, crash, diag, notifyIds, resume, ghost = 'off', followToken: prevToken }) {
   // ripresa dopo un'interruzione: stesso link, così chi ti segue non lo perde
   const followToken = shareLive ? prevToken || crypto.randomUUID() : null;
   const dash = document.createElement('div');
-  dash.className = 'dash' + (session ? ' has-grp' : '');
+  const ghosts = ghost === 'off' ? null : ghostRider(ghost);
+  dash.className = 'dash' + (session ? ' has-grp' : '') + (ghosts ? ' has-gh' : '');
   dash.innerHTML = cockpitHTML({
-    mode: session ? 'Gruppo' : 'Solo',
+    mode: session ? 'Gruppo' : 'Solo', ghost: !!ghosts,
     bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">Cerco GPS…</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden title="Sensori di movimento non attivi o telefono non calibrato: niente piega, forze G e rilevamento caduta">Solo GPS</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span>`,
     acts: `${followToken ? `<button class="btn sm" id="shareLink">${I.share} Link</button>` : ''}<button class="hold" id="stop"><i></i><span>Tieni premuto per fermare</span></button>`,
   });
@@ -365,7 +381,9 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       ui.stats({ maxL, maxR, vmax, gmax, dist: distM });
       ui.clock(s.t / 1000);
       // mappa: una volta al secondo (il GPS non va più veloce)
-      if (s.t - lastMap >= 1000) { lastMap = s.t; road.me(s.la, s.lo, r.heading, s.s); }
+      const gs = ghosts && ghosts.me(s, r.heading);
+      if (gs) ui.ghost(gs, r.sYaw.known);
+      if (s.t - lastMap >= 1000) { lastMap = s.t; road.me(s.la, s.lo, r.heading, s.s); if (gs) road.ghost(gs.on ? gs.pos : null, gs.heading); }
       grp && grp.me(s, r);
       // chi segue il link vede il cruscotto: 10 istanti al secondo, mandati a pacchetti ogni secondo
       if (feed) {
@@ -420,7 +438,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     const quiet = rec.lastFix ? performance.now() - rec.lastFix.t : 0;
     if (quiet > 6000) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = `GPS perso da ${quiet < 90000 ? Math.round(quiet / 1000) + ' s' : Math.round(quiet / 60000) + ' min'}`; }
   }, 1000);
-  await idb.setMeta('rec', { t0: rec.t0, active: true, session_id: session?.id || null, shareLive, crash, diag: !!diag, notifyIds, followToken });
+  await idb.setMeta('rec', { t0: rec.t0, active: true, session_id: session?.id || null, shareLive, crash, diag: !!diag, notifyIds, followToken, ghost });
 
   if (followToken) el('shareLink').onclick = () => share({ title: 'Dove sono', text: `Segui il mio giro in moto su Piega`, url: location.origin + location.pathname + '#/segui/' + followToken });
 
@@ -448,7 +466,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     document.removeEventListener('visibilitychange', onVis);
     if (session || followToken) api.stopPosition().catch(() => {});
     dash.remove();
-    await saveDialog({ t0, samples, session, quality });
+    await saveDialog({ t0, samples, session, quality, ghost: ghosts && ghosts.summary() });
   }
 }
 
@@ -530,7 +548,50 @@ function groupTracker(dash, session, road) {
   };
 }
 
-async function saveDialog({ t0, samples, session, quality = null }) {
+// --------------------------------------------------------------- fantasma
+// Porta al cuore del confronto (js/ghost.js) i giri che passano dalla zona in cui si è: alla partenza
+// e poi, se non si sta seguendo nessuno, ogni 5 km. Tutto in sottofondo: se la rete manca valgono i
+// giri già sul telefono, e senza giri la riga del cruscotto lo dice.
+const GHOSTS = 6;
+function ghostRider(sel) {
+  const g = new Ghost(), asked = new Set();
+  // null finché l'elenco non arriva: il cruscotto parte comunque subito
+  let past = null, from = null, busy = false, again = 0;
+  api.myRides().catch(() => []).then(l => { past = l.filter(r => realRide(r) && (sel === 'auto' || r.id === sel)); });
+  const PAD = 0.003;  // circa 300 m
+  async function pick(s) {
+    const near = past.filter(r => !asked.has(r.id) && r.min_lat != null && s.la > r.min_lat - PAD && s.la < r.max_lat + PAD && s.lo > r.min_lon - PAD && s.lo < r.max_lon + PAD).slice(0, GHOSTS);
+    if (!near.length) return;
+    busy = true;
+    try {
+      for (const t of await api.ghostTracks(near)) {
+        asked.add(t.id);
+        // un giro per volta, lasciando respirare il cruscotto (circa 30 ms l'uno)
+        await new Promise(res => setTimeout(res, 60));
+        const samples = decode(t.track);
+        if (samples.length > 100) g.add(ghostRef({ id: t.id, title: t.title, started_at: t.started_at, samples }));
+      }
+    } catch (e) { console.warn('fantasma', e); }
+    busy = false;
+    // qualcuno non è arrivato (rete assente): si riprova tra mezzo minuto
+    again = near.some(r => !asked.has(r.id)) ? s.t + 30000 : 0;
+  }
+  return {
+    me(s, heading) {
+      const st = g.update(s, heading);
+      if (past && !busy && !st.on && (!from || (again && s.t > again) || dist(from.la, from.lo, s.la, s.lo) > 5000)) { from = s; pick(s); }
+      if (busy || !past) st.searching = true;
+      return st;
+    },
+    summary: () => g.summary(),
+  };
+}
+function ghostSummary(g) {
+  const t = Math.abs(g.gap);
+  return `<p style="margin:0"><b class="num" style="font-size:22px">${t < 60 ? fmt1(t) + ' s' : fmtDur(t)}</b> di ${g.gap >= 0 ? 'vantaggio' : 'ritardo'} sul fantasma in ${fmtKm(g.meters)} km di strada in comune, soste escluse${g.curves ? `. Più svelto in ${g.faster} curve su ${g.curves}` : ''}.</p>`;
+}
+
+async function saveDialog({ t0, samples, session, quality = null, ghost = null }) {
   if (samples.length < 20) {
     await idb.clearChunks(); await idb.delMeta('rec');
     toast('Giro troppo corto: non salvato.');
@@ -539,6 +600,7 @@ async function saveDialog({ t0, samples, session, quality = null }) {
   const d = new Date(t0);
   const defTitle = session ? session.name : `Giro del ${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`;
   sheet(`<form id="sv" class="stack"><h2>Salva il giro</h2>
+    ${ghost ? ghostSummary(ghost) : ''}
     <label class="f">Titolo<input type="text" id="tt" maxlength="100" value="${esc(defTitle)}"></label>
     ${session ? '<p class="small muted">Il giro sarà visibile a tutto il gruppo.</p>' : `<label class="f">Chi può vederlo<select id="vis"><option value="private">Solo io (posso condividerlo dopo)</option><option value="public">Pubblico: chiunque lo trova in Esplora</option></select></label>`}
     <div class="row"><button type="button" class="btn danger" id="drop">Scarta</button><button class="btn primary grow">Salva</button></div></form>`,
@@ -558,6 +620,8 @@ async function saveDialog({ t0, samples, session, quality = null }) {
         await idb.clearChunks(); await idb.delMeta('rec');
         close();
         toast(navigator.onLine ? 'Giro salvato' : 'Salvato sul telefono: verrà caricato appena c\'è rete.');
+        // la pagina del giro si apre già col confronto contro il fantasma (rides.js)
+        if (ghost && ghost.refs.length === 1) sessionStorage.setItem('piega_cmp', id + '|' + ghost.refs[0]);
         go('#/giro/' + id);
       };
     }, { modal: true });
@@ -580,7 +644,7 @@ export async function checkInterrupted() {
       el.querySelector('#res').onclick = async () => {
         close();
         const session = meta.session_id ? await api.getSession(meta.session_id).catch(() => null) : null;
-        startRide(document.querySelector('#app'), { session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, diag: !!meta.diag, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
+        startRide(document.querySelector('#app'), { session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, diag: !!meta.diag, ghost: meta.ghost, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
       };
       el.querySelector('#sav').onclick = async () => {
         close(); stopLive();

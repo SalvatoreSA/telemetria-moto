@@ -261,6 +261,7 @@ export function leanGaugeSVG() {
   const mx = id => `<line id="${id}" class="lgMax" x1="${GCX}" y1="${GCY - 114}" x2="${GCX}" y2="${GCY - 125}" stroke="var(--max)" stroke-width="4" visibility="hidden"/>`;
   return `<svg class="gauge" viewBox="0 0 200 132" aria-hidden="true">${t}
     ${mx('lgMxL')}${mx('lgMxR')}
+    <path id="lgGh" class="lgGh" d="M${GCX - 5} ${GCY - 88}h10l-5 -8z" visibility="hidden"/>
     <text id="lgTxt" x="${GCX}" y="122" text-anchor="middle" class="gv">0°</text>
   </svg>`;
 }
@@ -299,4 +300,17 @@ export function setLeanMax(root, maxL, maxR) {
     e.setAttribute('visibility', Math.abs(a) >= 1 ? 'visible' : 'hidden');
     e.style.transform = `rotate(${a}deg)`;
   }
+}
+
+// Piega del fantasma (gradi col segno, null per toglierla): una punta viola appena dentro l'arco
+export function setLeanGhost(root, deg) {
+  const e = root.querySelector('#lgGh');
+  if (!e) return;
+  const a = deg == null ? null : Math.round(Math.max(-60, Math.min(60, deg)) * 2) / 2;
+  if (e._a === a) return;
+  if ((a == null) !== (e._a == null) || e._a === undefined) e.setAttribute('visibility', a == null ? 'hidden' : 'visible');
+  e._a = a;
+  if (a == null) return;
+  if (!e._f) e._f = follower(([v]) => { e.style.transform = `rotate(${v.toFixed(1)}deg)`; });
+  e._f.set(a);
 }

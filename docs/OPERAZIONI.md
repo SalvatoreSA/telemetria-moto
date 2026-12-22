@@ -19,7 +19,7 @@ Prima cosa da fare: leggere `CLAUDE.md`, poi `docs/STATO.md`, poi il documento d
 
 | Comando | Cosa prova | Quando |
 |---|---|---|
-| `npm test` | simulatore sensori (178) + tracce (17) | sempre |
+| `npm test` | simulatore sensori (212) + tracce, fantasma e strada 3D (48) | sempre |
 | `NODE_USE_ENV_PROXY=1 node test/backend.mjs` | regole di accesso e funzioni sul backend vero (crea utenti `zz_…`) | se cambi database o `api.js` |
 | `SAFE=1 node test/e2e.cjs` | l'app intera nel browser: telefono (con tacche iPhone simulate), orizzontale, PC, admin con `ADMIN_SQL=1` | se cambi l'interfaccia |
 | `node test/perf.cjs` | reattività su telefono lento simulato | se cambi caricamenti, grafici, mappa |

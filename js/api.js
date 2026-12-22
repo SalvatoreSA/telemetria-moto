@@ -101,6 +101,7 @@ export async function signIn(username, password) {
 export async function signOut() {
   // le notifiche di questo account non devono più arrivare su questo telefono
   await unsubscribePush().catch(() => {});
+  await idb.delMeta('ghosts').catch(() => {});
   me.id = null; me.profile = null; me.hasCode = null;
   forget();
   await sb.auth.signOut().catch(() => {});
@@ -187,6 +188,31 @@ export const getRide = cached('getRide', async id => {
   if (!ride) return null;
   return { ride, track: chk(t)?.data || null };
 }, { keep: false, max: 3, sig: d => JSON.stringify(d && d.ride) });
+// Giri per il fantasma, tenuti anche sul telefono (in moto la rete può mancare): quelli chiesti si
+// scaricano se non ci sono o se il giro è cambiato (ricalcolo), poi restano gli ultimi GHOST_KEEP.
+const GHOST_KEEP = 8;
+const ghostSig = r => [r.distance_m, r.max_lean_left, r.max_lean_right, r.max_speed].join('|');
+let ghostQ = Promise.resolve();
+export function ghostTracks(rides) {
+  const job = ghostQ.then(async () => {
+    const uid = me.id, saved = await idb.getMeta('ghosts').catch(() => null);
+    const have = saved && saved.owner === uid ? saved.list : [];
+    const out = [];
+    let news = false;
+    for (const r of rides) {
+      const h = have.find(x => x.id === r.id);
+      if (h && h.sig === ghostSig(r)) { out.push(h); continue; }
+      try {
+        const t = chk(await sb.from('ride_tracks').select('data').eq('ride_id', r.id).maybeSingle())?.data;
+        if (t) { out.push({ id: r.id, title: r.title, started_at: r.started_at, sig: ghostSig(r), track: t }); news = true; }
+      } catch { if (h) out.push(h); }
+    }
+    if (news && me.id === uid) await idb.setMeta('ghosts', { owner: uid, list: [...out, ...have.filter(h => !out.some(o => o.id === h.id))].slice(0, GHOST_KEEP) }).catch(() => {});
+    return out;
+  });
+  ghostQ = job.catch(() => {});
+  return job;
+}
 export async function getSharedRide(token) {
   const r = chk(await sb.rpc('get_shared_ride', { token }));
   if (!r || !r.length) return null;

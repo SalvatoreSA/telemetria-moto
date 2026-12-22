@@ -65,6 +65,11 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   «Vedi sulla mappa» e «Portami lì». Chi non manda la posizione da più di 45 s viene segnato
   («non invia la posizione da 3 min») e il suo segnaposto si sbiadisce; se un compagno che stava
   andando tace da più di un minuto compare un avviso.
+- **Fantasma in sella**: se hai già fatto quella strada, corri contro il tuo giro migliore. Sul cruscotto il
+  distacco in secondi (+ = sei in vantaggio), una punta viola sull'arco coi gradi che avevi in quel punto e la prossima
+  curva con piega e velocità di allora; sulla mappa la sua posizione. Si sceglie nella pagina di partenza
+  (automatico, un giro preciso o spento). A fine giro il riepilogo, e la pagina si apre già in confronto.
+  Conta solo il tempo in marcia: i semafori non fanno perdere.
 - **Registrazione interrotta**: se lo schermo si spegne o Piega va in secondo piano, il telefono
   smette di registrare. Al ritorno compare «Registrazione ferma per X s» (con vibrazione), e durante
   il giro c'è l'avviso «GPS perso da N s». Nel giro salvato le interruzioni sono segnalate e sulla
@@ -92,6 +97,11 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   anche di altri); Piega trova i tratti percorsi da entrambi nello stesso verso (anche se i giri
   partono in punti diversi o fanno strade in parte diverse), li colora sulla mappa dove si guadagna o
   si perde, e mostra tempi e grafico del distacco metro per metro.
+- **Replay 3D** («Rivedi in 3D» nella pagina del giro): la strada ricostruita dalla traccia, con salite e
+  discese, e la moto che piega dei gradi misurati. Viste da dietro, dal casco, di fianco e dal drone; si gira
+  attorno col dito, si avvicina con due. Rallentatore fino a 0,25×, salto da una curva all'altra, piega di tutto
+  il giro sulla linea del tempo. Con «Affianca un giro» compare una seconda moto viola: partono alla pari
+  prima di ogni curva e si legge chi guadagna. La posizione nella corsia non è misurata, la piega sì.
 - **Esportazione GPX** (con velocità, piega e G per punto), per Strava, Komoot, Google Earth e simili.
 - **Esportazione CSV**: tutti i canali, un campione per riga (velocità, piega, piega richiesta, G laterale
   calcolata, G longitudinale, imbardata, raggio di curva, quota, precisione GPS), per Excel o altri software.

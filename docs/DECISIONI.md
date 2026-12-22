@@ -31,6 +31,10 @@ Le più recenti in fondo.
 | **Un cruscotto solo**, uguale da soli, in gruppo e per chi segue (dic. 2026) | Coerenza: si impara una volta. La mappa c'è sempre (si vede la forma della strada davanti); in gruppo ha in più i compagni. Chi riceve il link "seguimi" vede proprio il cruscotto del pilota, come se fosse in sella con lui. |
 | Grafica del cruscotto ispirata ai TFT da pista delle supersportive (dic. 2026) | Richiesta del proprietario. Ispirazione, non copia: niente loghi, nomi o schermate di altri; segmenti, angoli tagliati, numeri inclinati, modo in alto a sinistra. Il rosso resta solo per il massimo; il "tricolore" è il nostro (sinistra blu, centro bianco, destra ambra). |
 | Movimento: ago smorzato, senza rimbalzi | Una molla senza oscillazioni (`follower` in `js/charts.js`) invece di transizioni CSS che ripartono da ferme a ogni campione. Niente animazioni "da cartone". |
+| **Fantasma in sella** e **replay 3D** (22/12/2026) | Scelti dal proprietario fra quattro idee; scartate privacy dei giri pubblici, lavoro sull'allarme caduta, storico curva per curva e test automatici in rete: non riproporle. |
+| Il fantasma è **viola** (`--ghost`) | È il colore del giro di confronto nell'analisi; il rosso resta solo per il massimo. |
+| Oltre 30 s di distacco il fantasma riparte alla pari | Nel traffico il distacco cresce senza dire niente della guida (sui giri veri fino a 6 minuti). Il totale si legge a fine giro. |
+| Nel replay due moto alla pari **prima di ogni curva** | Con un distacco solo sull'intero giro le due moto si perdono di vista dopo un chilometro; così si vede chi guadagna in quella curva. |
 | Frase guida: "Un grado alla volta" | Criterio per decidere cosa mostrare: ogni schermata dice di quanto sei migliorato, o dove. Non uno slogan da stampare ovunque. |
 | Nome Piega anche all'estero, con riga descrittiva nella lingua di chi legge | L'italiano in moto è un titolo di merito; i concorrenti hanno nomi inglesi con "lean". Da verificare prima di registrare marchio e dominio: esiste un marchio svizzero di diffusori audio "Piega". |
 
@@ -48,6 +52,7 @@ Le più recenti in fondo.
 | GPS non usato per la piega | Sottostima di ~5° in curva (1 punto al secondo). |
 | Massimo di piega = piega tenuta almeno 0,5 s, senza togliere un rumore stimato (dic. 2026) | Toglie metà dell'eccesso del massimo senza ipotesi sul rumore di ogni giro. Provati anche 1 s (le rotonde scendono sotto il vero) e «massimo − rumore misurato sui rettilinei» (il rumore sui rettilinei è più alto di quello in curva: correggeva troppo, 2-4° sotto il vero). |
 | Diagnostica facoltativa con dati grezzi, ultime 5 per persona sul server | Analizzare giri veri senza appesantire il database. |
+| Three.js in `vendor/`, fuori da `SHELL` (22/12/2026) | 173 kB compressi che servono solo a chi apre il replay 3D: si scarica alla prima apertura e poi resta in cache. |
 | Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
 | Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |
 | Analisi AI da istruttore di guida sportiva, senza riferimenti alla sicurezza (18/12/2026) | Il proprietario vuole migliorare la guida sportiva; su strada si tiene conto solo che non tutte le curve si possono fare forte (si giudicano le più impegnate, una curva lenta non è un errore). |

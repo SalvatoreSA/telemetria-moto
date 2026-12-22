@@ -1,12 +1,12 @@
 // Cruscotto di guida: uno solo, uguale da soli, in gruppo e per chi segue il link di un amico.
 // In gruppo la mappa mostra anche i compagni; chi segue vede gli stessi numeri del pilota.
-import { leanGaugeSVG, setLeanGauge, setLeanMax, follower } from './charts.js';
+import { leanGaugeSVG, setLeanGauge, setLeanMax, setLeanGhost, follower } from './charts.js';
 import { makeMap } from './map.js';
-import { esc, fmtKm, fmt2, fmtDur } from './ui.js';
+import { esc, fmtKm, fmt1, fmt2, fmtInt, fmtDur } from './ui.js';
 
 // mode: modo del cruscotto (in alto a sinistra, come il modo di guida); bar: resto della riga in alto;
-// acts: pulsanti in fondo
-export function cockpitHTML({ mode, bar, acts }) {
+// acts: pulsanti in fondo; ghost: riga del fantasma (js/ghost.js), solo se è acceso
+export function cockpitHTML({ mode, bar, acts, ghost }) {
   return `
     <div class="bar"><span class="mode">${mode}</span>${bar}</div>
     <div class="dalert" id="dalert" hidden></div>
@@ -17,6 +17,7 @@ export function cockpitHTML({ mode, bar, acts }) {
       <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#3a3d45" stroke-width="3" stroke-dasharray="1.6 3.64"/><circle cx="55" cy="55" r="25" fill="none" stroke="#2a2c32" stroke-width="1.5"/><path d="M5 55h100M55 5v100" stroke="#2a2c32" stroke-width="1"/><text x="104" y="104" text-anchor="end" class="gl">1G</text><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
       <div class="info"><div><span>G</span><b id="gnow">0,00</b></div><div><span>G max</span><b id="gmax">0,00</b></div><div><span>V max</span><b id="vmax">0</b></div><div><span>km</span><b id="dst">0,0</b></div></div>
     </div>
+    ${ghost ? '<div class="ghrow off" id="ghost"><div class="gh-gap"><small>Fantasma</small><b id="ghGap">–</b></div><div class="gh-cv" id="ghCv"></div></div>' : ''}
     <div class="road" id="road"><div class="rmap"></div><div class="glist" id="glist"></div><span class="rmode" id="rmode">▲ Avanti</span></div>
     <div class="acts">${acts}</div>`;
 }
@@ -50,7 +51,39 @@ export function cockpitUI(dash) {
       txt('dst', fmtKm(dist));
     },
     clock(sec) { txt('clock', fmtDur(sec)); },
+    // fantasma: stato di Ghost.update; signOk = il telefono sa già qual è la destra
+    ghost(g, signOk) {
+      const box = el('ghost');
+      if (!box) return;
+      const cls = 'ghrow' + (g.on ? Math.abs(g.gap) < 0.25 ? '' : g.gap > 0 ? ' up' : ' down' : ' off');
+      if (box._c !== cls) { box._c = cls; box.className = cls; }
+      txt('ghGap', g.on ? `${g.gap < -0.05 ? '−' : g.gap > 0.05 ? '+' : ''}${fmt1(Math.abs(g.gap))}` : '–');
+      setLeanGhost(dash, g.on && signOk ? g.lean : null);
+      const h = ghostText(g), cv = el('ghCv');
+      if (cv._h !== h) { cv._h = h; cv.innerHTML = h; }
+    },
   };
+}
+
+// Riga del fantasma, una cosa alla volta: l'esito della curva appena fatta, poi la prossima curva
+// (piega e velocità minima dell'altro giro), altrimenti contro chi si sta andando.
+// La piega ha un errore di 2-3°: differenze più piccole si dicono «pari».
+const turn = dir => `<svg class="gh-turn ${dir > 0 ? 'r' : 'l'}" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21v-8a5 5 0 0 1 5-5h7M15 3.5L19.5 8 15 12.5" fill="none" stroke="currentColor" stroke-width="3"/></svg>`;
+const signed = (v, f, u) => `${v < 0 ? '−' : '+'}${f(Math.abs(v))}${u}`;
+function ghostText(g) {
+  const cell = (k, v, c = '') => `<span class="${c}"><small>${k}</small><b>${v}</b></span>`;
+  if (g.result) {
+    const r = g.result, dl = r.lean - r.leanRef, dv = r.vMin - r.vMinRef;
+    return turn(r.dir) + cell('Curva', Math.abs(r.gain) < 0.1 ? 'pari' : signed(r.gain, fmt1, ' s'), r.gain >= 0.1 ? 'ok' : r.gain <= -0.1 ? 'ko' : '')
+      + cell('Piega', Math.abs(dl) < 2.5 ? 'pari' : signed(dl, fmtInt, '°')) + cell('V min', Math.abs(dv) < 1 ? 'pari' : signed(dv, fmtInt, ''));
+  }
+  if (!g.on) return `<span class="gh-say">${g.searching ? 'Cerco una strada già fatta' : 'Nessun giro qui vicino'}</span>`;
+  if (g.reset) return '<span class="gh-say">Oltre 30 s: si riparte alla pari</span>';
+  if (g.next) {
+    const n = g.next;
+    return turn(n.dir) + cell(n.now ? 'In curva' : 'Tra', n.now ? 'ora' : Math.max(10, Math.round(n.in / 10) * 10) + ' m') + cell('Aveva', fmtInt(n.lean) + '°', 'gh') + cell('V min', fmtInt(n.vMin), 'gh');
+  }
+  return `<span class="gh-say">${esc(g.ref.title)}</span>`;
 }
 
 // Mappa del cruscotto: segue il pilota con la strada davanti verso l'alto (il pilota sta in basso,
@@ -65,6 +98,7 @@ export function roadMap(box) {
   const trail = L.polyline([], { color: '#eceef1', weight: 3, opacity: 0.5, interactive: false }).addTo(map);
   const meIcon = () => L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: '<svg class="rm-me" viewBox="0 0 26 26"><path d="M13 2l9 21-9-5-9 5z"/></svg>' });
   const others = {};
+  let ghMk = null;
   let me = null, meMk = null, rot = 0, hd = 0, z = 16, mode = 'follow', back = null, extra = [], fresh = true;
 
   const ic = (color, name, stale) => L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
@@ -130,6 +164,14 @@ export function roadMap(box) {
       if (fresh) { fresh = false; layout(); }
       else map.setView(ll, z, zc ? { animate: false } : { animate: true, pan: { duration: 0.9, easeLinearity: 1 } });
       turn(true);
+    },
+    // fantasma: dov'era l'altro giro allo stesso tempo ([lat, lon] e direzione, null per toglierlo)
+    ghost(pos, heading) {
+      if (!pos) { ghMk?.remove(); ghMk = null; return; }
+      if (!ghMk) ghMk = L.marker(pos, { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: '<svg class="rm-me gh" viewBox="0 0 26 26"><path d="M13 2l9 21-9-5-9 5z"/></svg>' }), zIndexOffset: 900, interactive: false }).addTo(map);
+      else ghMk.setLatLng(pos);
+      const svg = ghMk.getElement()?.firstChild;
+      if (svg) svg.style.transform = `rotate(${heading.toFixed(0)}deg)`;
     },
     // compagni: [{ id, lat, lon, color, name, stale }]
     others(list) {

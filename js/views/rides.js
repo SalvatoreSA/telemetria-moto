@@ -42,6 +42,7 @@ export async function viewRide(app, { params: [id] }) {
     const clean = renderRide(app, { ride: { ...p.ride, owner_id: me.id, profiles: { display_name: me.profile?.display_name } }, track: p.track, pending: true });
     // appena il caricamento finisce, ricarica la pagina con le opzioni di condivisione
     const t = setInterval(async () => {
+      if (document.querySelector('.r3d')) return;   // non sotto il replay 3D
       if (!(await idb.allPending()).some(x => x.id === id)) { clearInterval(t); location.hash === '#/giro/' + id && window.dispatchEvent(new HashChangeEvent('hashchange')); }
       else api.uploadPending();
     }, 3000);
@@ -88,6 +89,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     ${holes.length ? `<p class="small muted gap-note"><b>Registrazione interrotta ${holes.length === 1 ? 'una volta' : holes.length + ' volte'}</b> (${holeMs < 90000 ? Math.round(holeMs / 1000) + ' s' : Math.round(holeMs / 60000) + ' min'} senza dati): app in secondo piano, schermo spento o GPS assente. Sulla mappa il tratto mancante è tratteggiato.</p>` : ''}
     ${own && !pending && samples.length >= 2 && realRide(ride) ? '<div id="aiBox" style="margin:12px 0"></div>' : ''}
     ${samples.length < 2 ? '<p class="empty">Traccia non disponibile.</p>' : `
+    <button class="btn primary go r3-open" id="r3Btn">Rivedi in 3D <i aria-hidden="true">${I.play}</i></button>
     <div class="seg" id="met">${Object.entries(METRICS).map(([k, m]) => `<button data-m="${k}" class="${k === metric ? 'on' : ''}">${m.label}</button>`).join('')}</div>
     <div class="rgrid"><div class="rcol1">
     <div class="map" id="map" style="margin-top:8px"></div>
@@ -119,11 +121,11 @@ function renderRide(app, { ride, track, pending, shared }) {
     intro: 'Un istruttore di guida sportiva virtuale legge i numeri di questo giro e delle sue curve: come freni ed entri, come pieghi ed esci, e cosa provare al prossimo giro per andare più forte e più pulito.',
     body: () => ({ tipo: 'ride', ride_id: ride.id, curve: rideCurveSummary(samples, cv || (cv = curves(samples))) }),
   });
-  let map = null, gg = null, detail = [], dOff = 0, dSel = -1;
+  let map = null, gg = null, r3 = null, detail = [], dOff = 0, dSel = -1;
   const charts = [];
   // mappa, grafici e curve subito dopo: la pagina compare senza aspettare i conti sulla traccia
   afterPaint(() => { if (!dead) build(); });
-  return () => { dead = true; charts.forEach(c => c.destroy()); detail.forEach(c => c.destroy()); if (gg) gg.destroy(); if (map) map.remove(); };
+  return () => { dead = true; r3?.destroy(); charts.forEach(c => c.destroy()); detail.forEach(c => c.destroy()); if (gg) gg.destroy(); if (map) map.remove(); };
 
   function build() {
     const pts = thin(samples, 3000);
@@ -255,7 +257,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     afterPaint(drawCurves);
 
     // ------------------------------------------------ confronto sullo stesso tratto
-    $('#cmpBtn').onclick = () => pickCompare(ride, async other => {
+    const compareWith = async other => {
       $('#cmpBox').innerHTML = '<p class="small muted" style="margin:10px 0 0">Cerco i tratti in comune…</p>';
       const t = other.track ? other : await api.getRide(other.id).catch(() => null);
       const s2 = decode(t?.track);
@@ -293,10 +295,38 @@ function renderRide(app, { ride, track, pending, shared }) {
       mk(); setCursor(0);
       $('#cmpBtn').textContent = 'Cambia giro da confrontare';
       if (!m.stretches.length) toast('Nessun tratto in comune con quel giro.');
-    });
+    };
+    $('#cmpBtn').onclick = () => pickCompare(ride, other => other && compareWith(other));
+    // appena finito un giro contro il fantasma: il confronto con quel giro è già pronto
+    const [gh, ghRef] = (sessionStorage.getItem('piega_cmp') || '').split('|');
+    if (gh === ride.id) { if (!pending) sessionStorage.removeItem('piega_cmp'); compareWith({ id: ghRef }).catch(() => {}); }
+
+    // ------------------------------------------------ replay 3D (scaricato solo quando serve)
+    const cmpTitle = x => `${x.title} · ${fmtDate(x.started_at, false)}`;
+    $('#r3Btn').onclick = async () => {
+      const b = $('#r3Btn');
+      b.disabled = true;
+      try {
+        const { openReplay } = await import('../replay3d.js');
+        if (dead) return;
+        if (!cv) cv = curves(samples);
+        r3 = openReplay({
+          samples, title: ride.title, at: cv[dSel] ? cv[dSel].apex : 0,
+          compare: cmp && cmp.m.stretches.length ? { samples: cmp.samples, title: cmpTitle(cmp.ride) } : null,
+          pick: me.id ? () => new Promise(res => pickCompare(ride, async other => {
+            if (!other) return res(null);
+            const t = await api.getRide(other.id).catch(() => null), s2 = decode(t?.track);
+            if (s2.length < 2) { toast('Traccia non disponibile: riprova quando hai rete.'); return res(null); }
+            res({ samples: s2, title: cmpTitle(t.ride) });
+          }).catch(() => { toast('Elenco non disponibile: riprova quando hai rete.'); res(null); })) : null,
+        });
+      } catch (e) { console.warn('replay', e); toast('Il replay 3D non si è caricato: riprova quando hai rete.'); }
+      b.disabled = false;
+    };
   }
 }
 
+// cb riceve il giro scelto, o null se si chiude il pannello senza scegliere
 async function pickCompare(ride, cb) {
   const [mine, group, shared] = await Promise.all([
     me.id ? api.myRides() : [],
@@ -309,9 +339,12 @@ async function pickCompare(ride, cb) {
     && r.max_lon >= ride.min_lon - 0.003 && r.min_lon <= ride.max_lon + 0.003;
   const all = [...group, ...mine, ...shared].filter(r => !seen.has(r.id) && seen.add(r.id))
     .map(r => ({ ...r, near: near(r) })).sort((a, b) => (b.near - a.near) || (new Date(b.started_at) - new Date(a.started_at)));
-  if (!all.length) return toast('Non ci sono altri giri da confrontare.');
-  sheet(`<h2>Confronta con</h2><p class="small muted">Il confronto trova i tratti di strada percorsi da entrambi i giri, nello stesso verso, e misura chi ci ha messo meno.</p><div class="list">${all.map(r => `<button class="item" data-id="${r.id}" style="text-align:left;width:100%"><div class="grow"><div class="t">${esc(r.title)}${r.near ? ' <span class="pill">stessa zona</span>' : ''}</div><div class="s">${esc([fmtDate(r.started_at), r.profiles?.display_name].filter(Boolean).join(' · '))}</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></button>`).join('')}</div>`,
-    (el, close) => el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { close(); cb(all.find(r => r.id === b.dataset.id)); }));
+  if (!all.length) { toast('Non ci sono altri giri da confrontare.'); return cb(null); }
+  sheet(`<h2>Confronta con</h2><p class="small muted">Il confronto trova i tratti di strada percorsi da entrambi i giri, nello stesso verso, e misura chi ci ha messo meno.</p><div class="list">${all.map(r => `<button class="item" data-id="${r.id}" style="text-align:left;width:100%"><div class="grow"><div class="t">${esc(r.title)}${r.near ? ' <span class="pill">stessa zona</span>' : ''}</div><div class="s">${esc([fmtDate(r.started_at), r.profiles?.display_name].filter(Boolean).join(' · '))}</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></button>`).join('')}</div><button class="btn block" data-close style="margin-top:12px">Annulla</button>`,
+    (el, close) => {
+      el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { close(); cb(all.find(r => r.id === b.dataset.id)); });
+      el.parentElement.addEventListener('click', e => { if (e.target === el.parentElement || e.target.closest('[data-close]')) cb(null); });
+    });
 }
 
 // Qualità dei dati registrata col giro (giri da dicembre 2026): frequenze reali e GPS.
