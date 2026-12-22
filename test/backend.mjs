@@ -130,6 +130,92 @@ ok('senza accesso il garage è chiuso', !!(await anon.rpc('my_garage')).error &&
 ok('eliminata la moto, il giro resta', !(await A2.from('bikes').delete().eq('id', bk)).error && (await A2.from('rides').select('bike_id').eq('id', rb).single()).data?.bike_id === null);
 await A2.from('rides').delete().eq('id', rb); await B.from('rides').delete().eq('id', rbB);
 
+// ---------------------------------------------------------------- moto nei giri degli altri: solo tipo e colore
+{
+  const bk2 = (await A2.from('bikes').insert({ name: 'Nome segreto', odo_km: 777, kind: 'adventure', color: '#112233' }).select('id').single()).data?.id;
+  const rid = crypto.randomUUID();
+  await A2.from('rides').insert({ ...rideRow, id: rid, bike_id: bk2, visibility: 'public', curves: 100, score: 7.5, lean_typ: 24, sketch: '1 abc !' });
+  const lk = (await B.from('rides').select('id, bike_look').eq('id', rid).single()).data?.bike_look;
+  ok('B vede tipo e colore della moto nel giro pubblico di A', lk?.kind === 'adventure' && lk?.color === '#112233');
+  ok('ma non nome né chilometri', !/segreto|777/.test(JSON.stringify(lk)));
+  ok('tipo di moto inventato rifiutato', !!(await A2.from('bikes').update({ kind: 'astronave' }).eq('id', bk2)).error);
+  await A2.from('rides').update({ visibility: 'private' }).eq('id', rid);
+  ok('col giro privato non si vede niente', rows(await B.from('rides').select('id, bike_look').eq('id', rid)) === 0);
+
+  // -------------------------------------------------------------- strade belle: giri e giudizi
+  const road = 'zz' + tag;
+  ok('A segna una strada fatta', !(await A2.from('road_rides').insert({ road_id: road, ride_id: rid, curves: 40, lean: 24, lean_max: 31, score: 7.5 })).error);
+  ok('B non la segna su un giro di A', !!(await B.from('road_rides').insert({ road_id: road + 'x', ride_id: rid, curves: 1, lean: 1, lean_max: 1 })).error);
+  let i = (await B.rpc('roads_info', { ids: [road] })).data?.[0];
+  ok('il giro privato non entra nelle medie degli altri', i?.rides === 0 && i?.my_rides === 0 && i?.lean == null && rows(await B.from('road_rides').select().eq('road_id', road)) === 0, JSON.stringify(i));
+  i = (await A2.rpc('roads_info', { ids: [road] })).data?.[0];
+  ok('A vede i suoi numeri sulla strada', i?.my_rides === 1 && +i?.my_lean === 24 && +i?.my_score === 7.5);
+  await A2.from('rides').update({ visibility: 'public' }).eq('id', rid);
+  i = (await B.rpc('roads_info', { ids: [road] })).data?.[0];
+  ok('col giro pubblico le medie ci sono', i?.rides === 1 && i?.riders === 1 && +i?.lean === 24);
+  ok('A e B giudicano la strada', !(await A2.from('road_reviews').insert({ road_id: road, asphalt: 3, traffic: 2 })).error && !(await B.from('road_reviews').insert({ road_id: road, asphalt: 2 })).error);
+  ok('un giudizio vuoto è rifiutato', !!(await B.from('road_reviews').upsert({ road_id: road, user_id: b.id, asphalt: null, traffic: null })).error);
+  i = (await anon.rpc('roads_info', { ids: [road] })).data?.[0];
+  ok('le medie dei giudizi sono di tutti, chi li ha dati no', i?.reviews === 2 && +i?.asphalt === 2.5 && i?.my_asphalt == null && rows(await B.from('road_reviews').select().eq('road_id', road)) === 1);
+
+  // -------------------------------------------------------------- Esplora
+  const sp = (await B.rpc('search_public_rides', { sort: 'curves', lim: 100 })).data || [];
+  ok('Esplora dà curve, voto e traccia leggera', sp.some(x => x.id === rid && x.curves === 100 && +x.score === 7.5 && x.sketch === '1 abc !'));
+  ok('Esplora chiusa senza accesso', !!(await anon.rpc('search_public_rides', {})).error);
+
+  // -------------------------------------------------------------- foto
+  const jpg = new Blob([Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AN//Z', 'base64')], { type: 'image/jpeg' });
+  await A2.from('rides').update({ visibility: 'private' }).eq('id', rid);
+  const path = `${a.id}/${rid}/${crypto.randomUUID()}.jpg`;
+  const up = await A2.storage.from('foto').upload(path, jpg, { contentType: 'image/jpeg' });
+  ok('A carica una foto nel suo giro', !up.error, up.error?.message);
+  ok('e la registra', !(await A2.from('ride_photos').insert({ ride_id: rid, path, t_ms: 1000 })).error);
+  ok('B non carica nella cartella di A', !!(await B.storage.from('foto').upload(`${a.id}/${rid}/x.jpg`, jpg, { contentType: 'image/jpeg' })).error);
+  ok('B non carica nel giro di A dalla propria cartella', !!(await B.storage.from('foto').upload(`${b.id}/${rid}/x.jpg`, jpg, { contentType: 'image/jpeg' })).error);
+  ok('un file che non è una foto è rifiutato', !!(await A2.storage.from('foto').upload(`${a.id}/${rid}/x.html`, new Blob(['<b>x</b>'], { type: 'text/html' }), { contentType: 'text/html' })).error);
+  const see = async c => !(await c.storage.from('foto').download(path)).error;
+  ok('giro privato: la foto la vede solo A', await see(A2) && !(await see(B)) && !(await see(anon)));
+  await A2.from('rides').update({ link_shared: true }).eq('id', rid);
+  const tok = (await A2.from('rides').select('share_token').eq('id', rid).single()).data.share_token;
+  const sh = (await anon.rpc('get_shared_ride', { token: tok })).data?.[0]?.ride;
+  ok('col link: moto e foto arrivano insieme al giro', sh?.bike_look?.kind === 'adventure' && sh?.photos?.[0]?.path === path && !sh.share_token);
+  const sg = await anon.storage.from('foto').createSignedUrl(path, 60);
+  ok('col link la foto si apre', !sg.error && await see(anon), sg.error?.message);
+  const ls = await Promise.all([[anon, ''], [B, ''], [anon, a.id], [B, `${a.id}/${rid}`]].map(([c, d]) => c.storage.from('foto').list(d)));
+  ok('ma nessuno può chiedere l\'elenco dei file', ls.every(x => !(x.data || []).length), ls.map(x => (x.data || []).length).join(','));
+  await A2.from('rides').update({ link_shared: false }).eq('id', rid);
+  ok('tolto il link, la foto si richiude', !(await see(anon)));
+  for (let k = 0; k < 11; k++) await A2.from('ride_photos').insert({ ride_id: rid, path: `${a.id}/${rid}/n${k}.jpg` });
+  ok('al massimo 12 foto per giro', /too_many/.test((await A2.from('ride_photos').insert({ ride_id: rid, path: `${a.id}/${rid}/n12.jpg` })).error?.message || ''));
+  ok('A cancella la foto', !(await A2.storage.from('foto').remove([path])).error && !!(await A2.storage.from('foto').createSignedUrl(path, 60)).error);
+  await A2.from('rides').delete().eq('id', rid); await A2.from('bikes').delete().eq('id', bk2);
+  await A2.from('road_reviews').delete().eq('road_id', road); await B.from('road_reviews').delete().eq('road_id', road);
+}
+
+// ---------------------------------------------------------------- voce: canale riservato a chi è nell'uscita
+{
+  const g2 = crypto.randomUUID(), s2 = crypto.randomUUID();
+  await A2.from('groups').insert({ id: g2, name: 'Voce' }); await A2.from('group_sessions').insert({ id: s2, group_id: g2, name: 'Uscita' });
+  const join = async (c, topic) => {
+    await c.realtime.setAuth(); const ch = c.channel(topic, { config: { private: true, broadcast: { self: false } } }); const got = []; ch.on('broadcast', { event: 'x' }, m => got.push(m.payload));
+    const st = await new Promise(res => { const t = setTimeout(() => res('TIMEOUT'), 8000); ch.subscribe(s => { if (s !== 'CLOSED') { clearTimeout(t); res(s); } }); });
+    return { ch, st, got };
+  };
+  const code2 = (await A2.from('groups').select('invite_code').eq('id', g2).single()).data?.invite_code;
+  const ja = await join(A2, 'voce:' + s2), jb0 = await join(B, 'voce:' + s2);
+  ok('chi è nell\'uscita entra nel canale vocale', ja.st === 'SUBSCRIBED', ja.st);
+  ok('chi non è nel gruppo resta fuori', jb0.st !== 'SUBSCRIBED', jb0.st);
+  await B.removeChannel(jb0.ch); await B.rpc('join_group', { code: code2 });
+  const jb = await join(B, 'voce:' + s2);
+  ok('entrato nel gruppo, entra anche nella voce', jb.st === 'SUBSCRIBED', jb.st);
+  await jb.ch.send({ type: 'broadcast', event: 'x', payload: { a: 1 } }); await new Promise(q => setTimeout(q, 1500));
+  ok('i messaggi arrivano', ja.got.length === 1);
+  await A2.removeChannel(ja.ch); await B.removeChannel(jb.ch);
+  await A2.from('group_sessions').update({ ended_at: new Date().toISOString() }).eq('id', s2);
+  const je = await join(A2, 'voce:' + s2); ok('finita l\'uscita il canale è chiuso', je.st !== 'SUBSCRIBED', je.st); await A2.removeChannel(je.ch);
+  await A2.from('groups').delete().eq('id', g2);
+}
+
 // ---------------------------------------------------------------- backoffice: solo amministratori
 ok('un utente normale non è admin', (await B.rpc('is_admin')).data === false);
 for (const [f, args] of [['admin_overview', {}], ['admin_users', { q: '' }], ['admin_rides', {}], ['admin_diag', {}], ['admin_alerts', {}], ['admin_diag_part', { upload: gid, part: 0 }]]) {
