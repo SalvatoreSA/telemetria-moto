@@ -35,6 +35,10 @@ Le più recenti in fondo.
 | Il fantasma è **viola** (`--ghost`) | È il colore del giro di confronto nell'analisi; il rosso resta solo per il massimo. |
 | Oltre 30 s di distacco il fantasma riparte alla pari | Nel traffico il distacco cresce senza dire niente della guida (sui giri veri fino a 6 minuti). Il totale si legge a fine giro. |
 | Nel replay due moto alla pari **prima di ogni curva** | Con un distacco solo sull'intero giro le due moto si perdono di vista dopo un chilometro; così si vede chi guadagna in quella curva. |
+| Superare i concorrenti dove si può (22/12/2026) | Analisi di mercato chiesta dal proprietario. Fatti: voce nel casco, partenza senza calibrare, voto per curva, affidabilità in vista, video della curva, garage. Lasciati: navigazione (altri la fanno bene) e classifiche di velocità su strada (pericolose). |
+| Il voto della curva premia la **pulizia**, non velocità né piega | Un voto che sale andando più forte su strada spinge a rischiare. |
+| Voce spenta di serie, parla solo a curva finita | Non deve distrarre in piega; il fischio è un limite scelto dal pilota. |
+| Senza calibrazione si parte lo stesso; l'avvio resta un tocco | Si calibra da sola. Il permesso dei sensori su iPhone chiede un tocco: niente avvio automatico, ma i minuti fermi si tagliano. |
 | Frase guida: "Un grado alla volta" | Criterio per decidere cosa mostrare: ogni schermata dice di quanto sei migliorato, o dove. Non uno slogan da stampare ovunque. |
 | Nome Piega anche all'estero, con riga descrittiva nella lingua di chi legge | L'italiano in moto è un titolo di merito; i concorrenti hanno nomi inglesi con "lean". Da verificare prima di registrare marchio e dominio: esiste un marchio svizzero di diffusori audio "Piega". |
 

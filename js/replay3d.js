@@ -2,7 +2,7 @@
 // gradi misurati. Con un altro giro sulla stessa strada, le due moto affiancate: si riparte alla pari
 // prima di ogni curva. Si apre sopra la pagina del giro; Three.js (vendor/) si scarica solo qui.
 import * as T from '../vendor/three.module.min.js';
-import { esc, fmt1, fmt2, fmtInt, fmtDur, toast, I, reducedMotion } from './ui.js';
+import { esc, fmt1, fmt2, fmtInt, fmtDur, toast, sheet, shareFile, I, reducedMotion } from './ui.js';
 import { leanGaugeSVG, setLeanGauge, setLeanMax, setLeanGhost } from './charts.js';
 import { METRICS, colorAt } from './map.js';
 import { curves, matchTracks } from './track.js';
@@ -15,7 +15,8 @@ const RATES = [1, 2, 4, 0.5, 0.25];
 
 // at: campione da cui partire; compare: { samples, title } del giro da affiancare;
 // pick: chiede un altro giro (restituisce { samples, title } o null)
-export function openReplay({ samples, title, at = 0, compare = null, pick = null }) {
+// film: true registra subito il video della curva in at
+export function openReplay({ samples, title, at = 0, compare = null, pick = null, film: autoFilm = false }) {
   let gl;
   const canvas = document.createElement('canvas');
   try { gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
@@ -25,7 +26,8 @@ export function openReplay({ samples, title, at = 0, compare = null, pick = null
   const box = document.createElement('div');
   box.className = 'r3d'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Replay 3D');
   box.innerHTML = `
-    <div class="r3-top"><button class="btn icon" id="r3x" aria-label="Chiudi">${I.back}</button><div class="r3-t"><b>${esc(title)}</b><span id="r3sub"></span></div><button class="btn sm" id="r3view"></button></div>
+    <div class="r3-top"><button class="btn icon" id="r3x" aria-label="Chiudi">${I.back}</button><div class="r3-t"><b>${esc(title)}</b><span id="r3sub"></span></div><button class="btn sm" id="r3film" hidden>Video</button><button class="btn sm" id="r3view"></button></div>
+    <div class="r3-rec" id="r3rec" hidden><b>Registro il video</b><div class="progress"><i></i></div><button class="btn sm" id="r3stop">Annulla</button></div>
     <div class="r3-gap" id="r3gap" hidden><small>Dalla partenza della curva</small><b id="r3gapv">0,0 s</b><span id="r3gapl"></span></div>
     <div class="r3-bot">
       <div class="r3-num"><div><b id="r3spd">0</b><small>km/h</small></div>${leanGaugeSVG()}<div class="r"><b id="r3g">0,00</b><small>G</small></div></div>
@@ -250,6 +252,11 @@ export function openReplay({ samples, title, at = 0, compare = null, pick = null
   // ---------------------------------------------------------------- disegno
   function resize() {
     const w = box.clientWidth, h = box.clientHeight;
+    if (film) {   // il video ha la sua misura, qualunque sia lo schermo
+      gl.setPixelRatio(1); gl.setSize(FW, FH, false);
+      cam.aspect = FW / FH; cam.fov = 58; cam.setViewOffset(FW, FH, 0, FH * 0.11, FW, FH); cam.updateProjectionMatrix(); dirty = true;
+      return;
+    }
     if (!w || !h) return;
     gl.setPixelRatio(Math.min(low ? 1 : 2, devicePixelRatio || 1)); gl.setSize(w, h, false);
     cam.aspect = w / h; cam.fov = w < h ? 62 : 46;
@@ -271,7 +278,7 @@ export function openReplay({ samples, title, at = 0, compare = null, pick = null
   function draw(dt) {
     const loc = locate(pt, T0, hint); hint = loc.i;
     const p = poseAt(A, loc), tA = A.t[loc.i] + (A.t[Math.min(N - 1, loc.i + 1)] - A.t[loc.i]) * loc.f;
-    const move = playing ? dt * RATES[rate] : 0;
+    const move = playing ? dt * speed() : 0;
     const o = pair && pair.at(tA, loc.i);
     place(me, p, o ? -0.85 : 0, move);
     if (other) {
@@ -292,6 +299,7 @@ export function openReplay({ samples, title, at = 0, compare = null, pick = null
     camera(p, dt, !!o);
     sun.position.copy(me.root.position).add(SUN); sun.target.position.copy(me.root.position);
     gl.render(scene, cam);
+    if (film) filmFrame(p);
     // numeri
     txt('#r3spd', fmtInt(p.s)); txt('#r3g', fmt2(Math.hypot(p.gx, p.gy))); setLeanGauge(box, p.lean);
     const nc = cv.findIndex(c => loc.i >= c.i0 && loc.i <= c.i1);
@@ -306,7 +314,7 @@ export function openReplay({ samples, title, at = 0, compare = null, pick = null
     for (const f of fan) f.visible = k !== 'side';     // di fianco starebbe davanti alla moto
     if (cy == null || snap) cy = p.hd;
     // la vista segue la direzione con un po' di ritardo: si vede la moto girare
-    const lag = snap || reducedMotion() ? 1 : 1 - Math.exp(-dt * RATES[rate] * 3.2); cy += (p.hd - cy) * lag;
+    const lag = snap || reducedMotion() ? 1 : 1 - Math.exp(-dt * speed() * 3.2); cy += (p.hd - cy) * lag;
     cam.up.set(0, 1, 0); me.rider.visible = true; if (me.screen) me.screen.visible = k !== 'helmet';
     if (k === 'helmet') {
       me.rider.visible = false;
@@ -326,18 +334,92 @@ export function openReplay({ samples, title, at = 0, compare = null, pick = null
     cam.lookAt(look); snap = false;
   }
 
+  // ---------------------------------------------------------------- video di una curva
+  // Verticale, 720×1280: la scena 3D più i numeri misurati, col rallentatore attorno alla corda. Si
+  // registra in tempo reale dal disegno (captureStream + MediaRecorder): niente server, niente librerie.
+  const FW = 720, FH = 1280, SLOW = 0.35;
+  const mime = typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream ? null
+    : ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || null;
+  let film = null;
+  const speed = () => film ? film.rate : RATES[rate];
+  q('#r3film').hidden = !mime || !cv.length;
+  function startFilm() {
+    if (film || !mime || !cv.length) return;
+    // la curva in cui si è, o la prossima
+    const i = locate(pt, T0, hint).i, k = Math.max(0, cv.findIndex(c => c.i1 >= i)), c = cv[k];
+    const cn = document.createElement('canvas'); cn.width = FW; cn.height = FH;
+    const t0 = Math.max(curveStart(c) + 500, pt[c.apex] - 6000, 0), t1 = Math.min(END, pt[c.i1] + 1200, pt[c.apex] + 7000);
+    let rec;
+    try { rec = new MediaRecorder(cn.captureStream(30), { mimeType: mime, videoBitsPerSecond: 8e6 }); }
+    catch { toast('Questo browser non riesce a registrare il video.'); return; }
+    const parts = [];
+    rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    rec.onstop = () => { const ok = film?.ok; endFilm(); if (ok && alive) videoSheet(new Blob(parts, { type: mime.split(';')[0] }), k, c); };
+    film = { c, k, cn, g: cn.getContext('2d'), rec, t0, t1, apex: pt[c.apex], rate: 1, max: 0, ok: false, was: { T0, view, rate, playing } };
+    box.classList.add('filming'); q('#r3rec').hidden = false;
+    orb = { yaw: 0, pitch: 0, zoom: 1 }; view = 0; seek(t0); playing = true;
+    resize();
+    rec.start(500);
+  }
+  function endFilm() {
+    if (!film) return;
+    const w = film.was; film = null;
+    box.classList.remove('filming'); q('#r3rec').hidden = true;
+    if (!alive) return;
+    view = w.view; seek(w.T0); setPlay(false); resize();
+  }
+  const stopFilm = ok => { if (!film || film.rec.state === 'inactive') return; film.ok = ok; film.rec.stop(); };
+  function filmFrame(p) {
+    const { g, c } = film, side = p.lean < 0 ? '#4da3ff' : '#ffb340', a = Math.abs(p.lean);
+    const font = (px, w = 800) => { g.font = `${w} ${px}px Archivo, "Arial Narrow", sans-serif`; try { g.fontStretch = w === 800 ? 'extra-condensed' : 'normal'; } catch {} };
+    g.drawImage(canvas, 0, 0, FW, FH);
+    const top = g.createLinearGradient(0, 0, 0, 220), bot = g.createLinearGradient(0, FH - 520, 0, FH);
+    top.addColorStop(0, 'rgba(7,8,10,.85)'); top.addColorStop(1, 'rgba(7,8,10,0)'); bot.addColorStop(0, 'rgba(7,8,10,0)'); bot.addColorStop(0.45, 'rgba(7,8,10,.86)'); bot.addColorStop(1, 'rgba(7,8,10,.96)');
+    g.fillStyle = top; g.fillRect(0, 0, FW, 220); g.fillStyle = bot; g.fillRect(0, FH - 520, FW, 520);
+    g.textBaseline = 'alphabetic';
+    g.textAlign = 'left'; g.fillStyle = '#eceef1'; font(60); g.fillText(c.dir < 0 ? 'Curva a sinistra' : 'Curva a destra', 44, 104, FW - 88);
+    font(28, 500); g.fillStyle = '#a4a8b1'; g.fillText(title, 44, 146, FW - 88);
+    if (film.rate < 1) { g.textAlign = 'right'; g.fillStyle = '#eceef1'; g.fillText('rallentatore', FW - 44, 104); }
+    // piega grande al centro, velocità e G ai lati
+    g.textAlign = 'center'; font(250); g.fillStyle = a < 1 ? '#eceef1' : side; g.fillText(Math.round(a) + '°', FW / 2 + 16, FH - 190);
+    font(92); g.fillStyle = '#eceef1'; g.textAlign = 'left'; g.fillText(fmtInt(p.s), 44, FH - 190); g.textAlign = 'right'; g.fillText(fmt2(Math.hypot(p.gx, p.gy)), FW - 44, FH - 190);
+    font(26, 500); g.fillStyle = '#a4a8b1'; g.textAlign = 'left'; g.fillText('km/h', 44, FH - 152); g.textAlign = 'right'; g.fillText('G', FW - 44, FH - 152);
+    // riga della piega da -50 a 50 gradi; in rosso il massimo tenuto della curva, da quando lo si è raggiunto
+    const X = l => FW / 2 + Math.max(-50, Math.min(50, l)) / 50 * (FW / 2 - 44), y = FH - 112;
+    g.fillStyle = '#3a3d45'; g.fillRect(44, y, FW - 88, 4);
+    for (let d = -50; d <= 50; d += 10) g.fillRect(X(d) - 1, y - 8, 2, 20);
+    g.fillStyle = side; g.fillRect(Math.min(X(0), X(p.lean)), y - 5, Math.abs(X(p.lean) - X(0)), 14);
+    if (T0 >= film.apex) { g.fillStyle = '#ff2a3d'; g.fillRect(X(c.dir * c.lean) - 3, y - 18, 6, 40); }
+    font(26, 500); g.fillStyle = '#a4a8b1'; g.textAlign = 'left'; g.fillText('Piega misurata dal giroscopio', 44, FH - 44); font(40); g.fillStyle = '#eceef1'; g.textAlign = 'right'; g.fillText('PIEGA', FW - 44, FH - 42);
+    q('#r3rec i').style.width = Math.min(100, (T0 - film.t0) / (film.t1 - film.t0) * 100) + '%';
+  }
+  function videoSheet(blob, k, c) {
+    const url = URL.createObjectURL(blob), ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
+    sheet(`<h2>Il tuo video</h2><video id="vv" src="${url}" controls playsinline muted loop autoplay style="display:block;width:100%;max-height:52vh;background:#07080a"></video>
+      <p class="small muted">Curva ${k + 1}, ${fmtInt(c.lean)}° a ${c.dir < 0 ? 'sinistra' : 'destra'}. Resta sul telefono finché non lo condividi tu.</p>
+      <div class="row"><button class="btn grow" data-close>Chiudi</button><button class="btn primary grow" id="vs">${I.share} Condividi o salva</button></div>`, el => {
+      el.querySelector('#vs').onclick = () => shareFile(blob, `piega-curva-${k + 1}.${ext}`);
+    });
+  }
+  q('#r3film').onclick = startFilm; q('#r3stop').onclick = () => stopFilm(false);
+
   let raf = 0, tPrev = performance.now(), slow = 0, low = false;
   function frame(now) {
     if (!alive) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - tPrev) / 1000); tPrev = now;
     if (document.hidden) return;
-    if (playing) { T0 += dt * 1000 * RATES[rate]; if (T0 >= END) { T0 = END; setPlay(false); } dirty = true; }
+    if (film) {
+      // rallentatore da 0,9 s prima a 0,9 s dopo la corda, con passaggio morbido
+      const near = Math.abs(T0 - film.apex), k = Math.min(1, Math.max(0, (near - 900) / 500));
+      film.rate = SLOW + (1 - SLOW) * k; if (T0 >= film.t1) stopFilm(true);
+    }
+    if (playing) { T0 += dt * 1000 * speed(); if (T0 >= END) { T0 = END; setPlay(false); } dirty = true; }
     if (!dirty) return;
     dirty = false;
     draw(dt);
     // telefono in affanno (sotto i 28 fotogrammi al secondo per un po'): meno punti e niente ombre
-    if (!low && playing) { slow = dt > 0.036 ? slow + 1 : Math.max(0, slow - 2); if (slow > 40) { low = true; gl.shadowMap.enabled = false; sun.castShadow = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); resize(); } }
+    if (!low && playing && !film) { slow = dt > 0.036 ? slow + 1 : Math.max(0, slow - 2); if (slow > 40) { low = true; gl.shadowMap.enabled = false; sun.castShadow = false; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); resize(); } }
   }
 
   // ---------------------------------------------------------------- chiusura
@@ -348,7 +430,7 @@ export function openReplay({ samples, title, at = 0, compare = null, pick = null
   function close() { if (alive) history.back(); }
   function destroy() {
     if (!alive) return;
-    alive = false; cancelAnimationFrame(raf); ro.disconnect();
+    stopFilm(false); alive = false; cancelAnimationFrame(raf); ro.disconnect();
     removeEventListener('popstate', onPop); removeEventListener('keydown', key);
     scene.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } });
     sun.shadow.map?.dispose(); gl.dispose(); gl.forceContextLoss(); box.remove();
@@ -360,8 +442,9 @@ export function openReplay({ samples, title, at = 0, compare = null, pick = null
   if (c0) seek(curveStart(c0)); else seek(pt[Math.min(N - 1, Math.max(0, at))]);
   ro.observe(box);
   if (compare) setCompare(compare);
+  if (autoFilm) setTimeout(() => alive && startFilm(), 600);
   raf = requestAnimationFrame(frame);
-  return { close, destroy, setCompare, get time() { return T0; }, seek, info: () => ({ ...gl.info.render, curves: cv.length, paired: !!pair }) };
+  return { close, destroy, setCompare, get time() { return T0; }, seek, film: startFilm, info: () => ({ film: !!film, mime, ...gl.info.render, curves: cv.length, paired: !!pair }) };
 }
 
 // Moto e pilota di forme semplici (nessun modello vero), 2 m di lunghezza, davanti = −z.

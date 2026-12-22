@@ -3,7 +3,8 @@ import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp, afterPaint, leanStrip } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
-import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, toCSV, matchTracks, reopenAfter, curveBrakes } from '../track.js';
+import { decode, cumulative, thin, bodyLean, gaps, curves, toGPX, toCSV, matchTracks, reopenAfter, curveBrakes, bestStretch, leanTime } from '../track.js';
+import { rideScore, leanTrust } from '../score.js';
 import { makeMap, coloredTrack, METRICS, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { lineChart, ggChart } from '../charts.js';
 import { idb } from '../idb.js';
@@ -69,7 +70,7 @@ function renderRide(app, { ride, track, pending, shared }) {
   const body = bodyLean(samples), hasK = samples.some(p => p.k != null);
   const holes = gaps(samples), holeMs = holes.reduce((a, g) => a + g.ms, 0);
   // le curve servono solo in fondo alla pagina: si calcolano dopo che la pagina è comparsa
-  let cv = null, dead = false;
+  let cv = null, sc = null, dead = false;
   const own = me.id && ride.owner_id === me.id;
   let metric = 'speed', cmp = null;
   const fmtGain = g => `${g >= 0 ? '+' : '−'}${fmt1(Math.abs(g))} s`;
@@ -77,7 +78,7 @@ function renderRide(app, { ride, track, pending, shared }) {
   app.innerHTML = `<div class="page">
     <div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1 id="ttl">${esc(ride.title)}</h1>${own && !pending ? `<button class="btn icon ghost" id="shareBtn" aria-label="Condividi">${I.share}</button>` : ''}${samples.length >= 2 || (own && !pending) ? `<button class="btn icon ghost" id="moreBtn" aria-label="Altre azioni">${I.more}</button>` : ''}</div>
     <p class="muted small" style="margin-top:-4px">${[fmtDate(ride.started_at), ride.place, ride.profiles?.display_name, ride.groups?.name ? 'Gruppo ' + ride.groups.name : null].filter(Boolean).map(esc).join(' · ')}${pending ? ' · <b>sul telefono, non ancora caricato</b>' : ''}</p>
-    ${ride.max_lean_left || ride.max_lean_right ? `<div class="rhead paper"><div class="two"><div class="l"><small>max sx</small><b>${fmt1(ride.max_lean_left)}°</b></div><div class="r"><small>max dx</small><b>${fmt1(ride.max_lean_right)}°</b></div></div>${leanStrip(ride.max_lean_left, ride.max_lean_right)}</div>` : ''}
+    ${ride.max_lean_left || ride.max_lean_right ? `<div class="rhead paper"><div class="two"><div class="l"><small>max sx</small><b>${fmt1(ride.max_lean_left)}°</b></div><div class="r"><small>max dx</small><b>${fmt1(ride.max_lean_right)}°</b></div></div>${leanStrip(ride.max_lean_left, ride.max_lean_right)}</div><div class="trust" id="trust"></div>` : ''}
     <div class="stats" style="margin:12px 0">
       <div class="stat"><b class="cu">${fmtKm(ride.distance_m)}<small>km</small></b><span>Distanza</span></div>
       <div class="stat"><b>${fmtDur(ride.moving_s || ride.duration_s)}</b><span>In movimento</span></div>
@@ -106,6 +107,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     </div></div>
     <button class="btn block" id="cmpBtn" style="margin-top:16px">Confronta con un altro giro</button>
     <div id="cmpBox"></div>
+    <div id="style"></div>
     <h3>Curve</h3>
     <div id="curves"></div>`}
     ${shared && !me.id ? '<p class="banner info" style="margin-top:16px">Ti piace? Registra anche tu i tuoi giri con Piega. <a href="#/accedi">Crea un account</a></p>' : ''}
@@ -113,7 +115,7 @@ function renderRide(app, { ride, track, pending, shared }) {
 
   if (own && !pending) $('#shareBtn').onclick = () => shareSheet(ride);
   const more = $('#moreBtn');
-  if (more) more.onclick = () => moreSheet(ride, { own: own && !pending, samples, quality: track?.quality || null });
+  if (more) more.onclick = () => moreSheet(ride, { own: own && !pending, samples, track });
   countUp(app);
   if (samples.length < 2) return;
   if (own && !pending && realRide(ride)) coachCard($('#aiBox'), {
@@ -177,9 +179,16 @@ function renderRide(app, { ride, track, pending, shared }) {
         <h3 class="grow" style="margin:0;text-align:center">Curva ${dSel + 1} di ${cv.length} · ${c.dir > 0 ? 'destra' : 'sinistra'} · ${fmtInt(c.lean)}°</h3>
         <button class="btn icon ghost" id="cvNext" aria-label="Curva successiva">›</button></div>
         <p class="small" id="cvTxt" style="margin:4px 0 8px">${esc(parts.join(', ').replace(/^./, m => m.toUpperCase()))}.</p>
+        ${voteHtml(sc.list[dSel])}
         <div class="chart" id="cvS"></div>
         <div class="chart" id="cvL" style="margin-top:6px"></div>
-        <div class="legend"><span><i style="background:#111214"></i>velocità</span><span><i style="background:#1f6fe0"></i>piega</span><span><i style="background:#9a9da5"></i>G ×100 (sotto: rallentamento)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>`;
+        <div class="legend"><span><i style="background:#111214"></i>velocità</span><span><i style="background:#1f6fe0"></i>piega</span><span><i style="background:#9a9da5"></i>G ×100 (sotto: rallentamento)</span><span><i style="background:rgba(255,255,255,.25)"></i>curva</span></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="cvFilm">${I.play} Video di questa curva</button>${own && !pending ? '<button class="btn sm ghost" id="cvBad">Piega sbagliata?</button>' : ''}</div>`;
+      $('#cvFilm').onclick = e => replay(e.currentTarget, true);
+      if ($('#cvBad')) $('#cvBad').onclick = async () => {
+        if (!(await confirmBox(`Togliere questa curva (${fmtInt(c.lean)}°) dal conto? Serve se il telefono ha preso un colpo o il supporto si è girato. La piega di quel tratto non entra più nei massimi; il giro resta e puoi rimetterla da «Altre azioni».`, 'Toglila'))) return;
+        try { await api.skipLean(ride.id, track, [...(track.skip || []), [samples[c.i0].t - 1000, samples[c.i1].t + 1000]]); toast('Tolta: ho rifatto i massimi'); refresh(); } catch (er) { toast(api.errText(er)); }
+      };
       detail.forEach(d => d.destroy());
       dOff = i0;
       const band = [samples[c.i0].t - win[0].t, samples[c.i1].t - win[0].t];
@@ -228,22 +237,41 @@ function renderRide(app, { ride, track, pending, shared }) {
     // ------------------------------------------------ curve una per una
     const curvesBox = $('#curves');
     let cvSort = 'order', cvAll = false;
+    // come si è guidato: voto di pulizia, tempo in piega, i 10 km migliori
+    const drawStyle = () => {
+      const box = $('#style'), best = bestStretch(samples, cv), lt = leanTime(samples);
+      const sum = a => a.reduce((x, y) => x + y, 0), tot = sum(lt.left) + sum(lt.right), n1 = v => fmt1(v);
+      if (sc.n < 3 && tot < 20) return;
+      const max = Math.max(...lt.left, ...lt.right, 1), rows = [0, 1, 2, 3, 4].filter(k => lt.left[k] + lt.right[k] >= 0.5);
+      const sec = v => v < 0.5 ? '' : v < 90 ? `${Math.round(v)} s` : `${Math.round(v / 60)} min`;
+      box.innerHTML = `<h3>Come hai guidato</h3>
+        ${sc.n >= 3 ? `<div class="vote-sum"><b>${n1(sc.avg)}</b><div><div class="t">Voto di guida pulita</div><div class="small muted">Media di ${sc.n} curve${sc.left != null && sc.right != null ? `: <span style="color:var(--left)">sinistra ${n1(sc.left)}</span>, <span style="color:var(--right)">destra ${n1(sc.right)}</span>` : ''}. Conta quanto sei fluido: andare più forte o piegare di più non lo alza.</div></div></div>
+        ${sc.focus ? `<p class="focus"><b>Da allenare: ${sc.focus.what}</b>, in ${sc.focus.n} curve su ${sc.n}. ${sc.focus.how}</p>` : '<p class="focus"><b>Nessun difetto che si ripete.</b></p>'}` : ''}
+        ${rows.length ? `<div class="ltime" role="table" aria-label="Tempo passato a ogni piega">${rows.map(k => `<div role="row"><span class="v" role="cell">${sec(lt.left[k])}</span><i class="l" style="--w:${lt.left[k] / max}"></i><b role="cell">${k === 4 ? '50°+' : `${(k + 1) * 10}-${(k + 2) * 10}°`}</b><i class="r" style="--w:${lt.right[k] / max}"></i><span class="v" role="cell">${sec(lt.right[k])}</span></div>`).join('')}</div><p class="small muted" style="margin:4px 0 0">Tempo passato a ogni piega, a sinistra e a destra.</p>` : ''}
+        ${best ? `<button class="item" id="best10" style="width:100%;text-align:left;margin-top:12px"><div class="grow"><div class="t">I 10 km più guidati</div><div class="s">${best.curves} curve, dal km ${fmtInt(best.from / 1000)} al ${fmtInt((best.from + best.len) / 1000)}. Tocca per vederli.</div></div></button>` : ''}`;
+      if (best) $('#best10').onclick = () => {
+        setCursor(best.i0);
+        map.fitBounds(L.latLngBounds(samples.slice(best.i0, best.i1 + 1).map(p => [p.la, p.lo])), { padding: [30, 30], animate: false });
+        $('#map').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    };
     const drawCurves = () => {
       if (dead) return;
       if (!cv) cv = curves(samples);
+      if (!sc) { sc = rideScore(samples, cv); if ($('#trust')) $('#trust').innerHTML = trustHtml(leanTrust(samples, cv, track?.quality), track); drawStyle(); }
       // all'inizio si mostra la curva più piegata
       if (dSel < 0) { let best = 0; cv.forEach((c, k) => { if (c.lean > cv[best].lean) best = k; }); showCurve(best); }
       if (!cv.length) { curvesBox.innerHTML = '<p class="small muted">Nessuna curva con più di 12° di piega.</p>'; return; }
       const nR = cv.filter(c => c.dir > 0).length;
-      const list = cv.map((c, k) => ({ c, k })).sort((a, b) => cvSort === 'lean' ? b.c.lean - a.c.lean : cvSort === 'brake' ? b.c.brakeG - a.c.brakeG : a.k - b.k);
+      const list = cv.map((c, k) => ({ c, k })).sort((a, b) => cvSort === 'lean' ? b.c.lean - a.c.lean : cvSort === 'brake' ? b.c.brakeG - a.c.brakeG : cvSort === 'vote' ? (sc.list[a.k]?.score ?? 99) - (sc.list[b.k]?.score ?? 99) : a.k - b.k);
       const shown = cvAll ? list : list.slice(0, 8);
       curvesBox.innerHTML = `<p class="small muted" style="margin-top:0">${cv.length} curve: ${nR} a destra, ${cv.length - nR} a sinistra. Tocca una curva per vederla sulla mappa.</p>
-        <div class="seg" id="cvSort"><button data-s="order" class="${cvSort === 'order' ? 'on' : ''}">In ordine</button><button data-s="lean" class="${cvSort === 'lean' ? 'on' : ''}">Più piegate</button><button data-s="brake" class="${cvSort === 'brake' ? 'on' : ''}">Rallentamenti</button></div>
+        <div class="seg" id="cvSort"><button data-s="order" class="${cvSort === 'order' ? 'on' : ''}">In ordine</button><button data-s="lean" class="${cvSort === 'lean' ? 'on' : ''}">Più piegate</button><button data-s="brake" class="${cvSort === 'brake' ? 'on' : ''}">Frenate</button><button data-s="vote" class="${cvSort === 'vote' ? 'on' : ''}">Voto</button></div>
         <div class="list" style="margin-top:8px">${shown.map(({ c, k }) => `<button class="item curve${k === dSel ? ' on' : ''}" data-ci="${k}">
           <span class="cnum ${c.dir > 0 ? 'r' : 'l'}">${k + 1}</span>
-          <div class="grow"><div class="t">${c.dir > 0 ? 'Destra' : 'Sinistra'} · ${fmtInt(c.lean)}°</div>
+          <div class="grow"><div class="t">${c.dir > 0 ? 'Destra' : 'Sinistra'} · ${fmtInt(c.lean)}° <span class="small muted">km ${fmtKm(c.d)}</span></div>
           <div class="s">${fmtInt(c.vIn)} → ${fmtInt(c.vMin)} → ${fmtInt(c.vOut)} km/h${c.brake ? ` · ${c.brakeG >= BRAKE_G ? 'frenata' : 'rallenti'} ${fmt2(c.brakeG)} G da ${fmtInt(c.brake.v)} km/h${c.brake.trail ? ', anche dentro la curva' : `, ${fmtInt(c.brake.from)} m prima`}` : ''}</div></div>
-          <div class="k"><b>${fmtKm(c.d)}</b><span>km</span></div></button>`).join('')}</div>
+          ${sc.list[k] ? `<div class="k"><b>${voteTxt(sc.list[k].score)}</b><span>voto</span></div>` : ''}</button>`).join('')}</div>
         ${list.length > 8 ? `<button class="btn block" id="cvMore" style="margin-top:8px">${cvAll ? 'Mostra meno' : `Mostra tutte (${list.length})`}</button>` : ''}`;
       curvesBox.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { cvSort = b.dataset.s; drawCurves(); });
       const more = curvesBox.querySelector('#cvMore');
@@ -296,22 +324,23 @@ function renderRide(app, { ride, track, pending, shared }) {
       $('#cmpBtn').textContent = 'Cambia giro da confrontare';
       if (!m.stretches.length) toast('Nessun tratto in comune con quel giro.');
     };
-    $('#cmpBtn').onclick = () => pickCompare(ride, other => other && compareWith(other));
+    $('#cmpBtn').onclick = () => pickCompare(ride, other => { if (!other) return; sessionStorage.setItem('piega_cmp', ride.id + '|' + other.id); compareWith(other); });
     // appena finito un giro contro il fantasma: il confronto con quel giro è già pronto
     const [gh, ghRef] = (sessionStorage.getItem('piega_cmp') || '').split('|');
-    if (gh === ride.id) { if (!pending) sessionStorage.removeItem('piega_cmp'); compareWith({ id: ghRef }).catch(() => {}); }
+    // (la scelta resta finché si guarda questo giro: a caricamento finito la pagina si ridisegna,
+    // anche più di una volta, e il confronto andava perso)
+    if (gh === ride.id) compareWith({ id: ghRef }).catch(() => {}); else if (gh) sessionStorage.removeItem('piega_cmp');
 
     // ------------------------------------------------ replay 3D (scaricato solo quando serve)
     const cmpTitle = x => `${x.title} · ${fmtDate(x.started_at, false)}`;
-    $('#r3Btn').onclick = async () => {
-      const b = $('#r3Btn');
+    const replay = async (b, film = false) => {
       b.disabled = true;
       try {
         const { openReplay } = await import('../replay3d.js');
         if (dead) return;
         if (!cv) cv = curves(samples);
         r3 = openReplay({
-          samples, title: ride.title, at: cv[dSel] ? cv[dSel].apex : 0,
+          samples, title: ride.title, at: cv[dSel] ? cv[dSel].apex : 0, film,
           compare: cmp && cmp.m.stretches.length ? { samples: cmp.samples, title: cmpTitle(cmp.ride) } : null,
           pick: me.id ? () => new Promise(res => pickCompare(ride, async other => {
             if (!other) return res(null);
@@ -323,7 +352,21 @@ function renderRide(app, { ride, track, pending, shared }) {
       } catch (e) { console.warn('replay', e); toast('Il replay 3D non si è caricato: riprova quando hai rete.'); }
       b.disabled = false;
     };
+    $('#r3Btn').onclick = e => replay(e.currentTarget);
   }
+}
+
+const voteTxt = v => v >= 9.95 ? '10' : fmt1(v).replace(/,0$/, '');
+function voteHtml(r) {
+  if (!r) return '<p class="small muted" style="margin:0 0 8px">Curva troppo breve o con pochi dati: niente voto.</p>';
+  return `<p class="cvote"><b>${voteTxt(r.score)}</b><span>${r.tip ? esc(r.tip.text.replace(/^./, m => m.toUpperCase())) + '.' : 'Curva pulita: niente da correggere.'}</span></p>`;
+}
+// quanto fidarsi dei gradi: misurati, col margine tipico, e cosa lo allarga in questo giro
+const TRUST = { good: 'Misura buona', mid: 'Misura discreta', low: 'Da prendere con cautela', none: 'Piega non misurata' };
+function trustHtml(t, track) {
+  const skip = track?.skip?.length;
+  const txt = t.level === 'none' ? '' : `Gradi misurati dal giroscopio, margine tipico ±${t.err}°.`;
+  return `<p class="small"><i class="${t.level}"></i><b>${TRUST[t.level]}.</b> <span class="muted">${txt}${t.why.length ? ' ' + esc(t.why.join('; ').replace(/^./, m => m.toUpperCase())) + '.' : ''}${skip ? ` Hai tolto ${skip === 1 ? 'un tratto' : skip + ' tratti'} con la piega sbagliata.` : ''}</span></p>`;
 }
 
 // cb riceve il giro scelto, o null se si chiude il pannello senza scegliere
@@ -360,11 +403,14 @@ function qualityHtml(q) {
 }
 
 // Azioni meno usate, in un pannello: GPX e CSV per tutti, il resto solo per il proprietario.
-function moreSheet(ride, { own, samples, quality }) {
+function moreSheet(ride, { own, samples, track }) {
+  const quality = track?.quality;
   sheet(`<h2>Giro</h2><div class="stack">
     ${samples.length >= 2 ? `<button class="btn" id="gpxBtn">${I.share} Esporta GPX</button><button class="btn" id="csvBtn">${I.share} Esporta CSV (tutti i canali)</button>` : ''}
     ${quality ? qualityHtml(quality) : ''}
     ${own ? `<button class="btn" id="ren">Rinomina</button>
+    <div id="bikeBox"></div>
+    ${track?.skip?.length ? '<button class="btn" id="unskip">Rimetti le pieghe tolte</button>' : ''}
     ${ride.group_id ? '<p class="small muted" style="margin:0">Giro di gruppo: lo vedono tutti i membri del gruppo.</p>' : ''}
     <label class="check"><input type="checkbox" id="pub" ${ride.visibility === 'public' ? 'checked' : ''}><span><b>Pubblico</b><span class="small muted">Chiunque lo trova in Esplora.</span></span></label>
     <button class="btn danger" id="del">${I.trash} Elimina il giro</button>` : ''}
@@ -378,6 +424,18 @@ function moreSheet(ride, { own, samples, quality }) {
       await shareFile(new Blob([toCSV(ride, samples)], { type: 'text/csv' }), `${name}.csv`);
     };
     if (!own) return;
+    if (q('#unskip')) q('#unskip').onclick = async () => {
+      close();
+      try { await api.skipLean(ride.id, track, []); toast('Rimesse: ho rifatto i massimi'); refresh(); } catch (e) { toast(api.errText(e)); }
+    };
+    api.garage().then(bikes => {
+      if (!bikes.length || !q('#bikeBox')) return;
+      q('#bikeBox').innerHTML = `<label class="f">Moto<select id="rb"><option value="">Nessuna</option>${bikes.map(b => `<option value="${b.id}" ${b.id === ride.bike_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>`;
+      q('#rb').onchange = async e => {
+        const v = e.target.value || null;
+        try { await api.updateRide(ride.id, { bike_id: v }); ride.bike_id = v; toast('Salvato'); } catch (er) { e.target.value = ride.bike_id || ''; toast(api.errText(er)); }
+      };
+    }).catch(() => {});
     q('#ren').onclick = async () => {
       close();
       const t = await promptBox('Titolo del giro', { value: ride.title });

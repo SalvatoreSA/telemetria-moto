@@ -123,9 +123,34 @@ const SENSORS = () => {
   ok('senza permesso il pulsante sparisce', !(await page.$('.sheet #pw')));
   await page.click('.sheet [data-close]');
 
+  // ---------------------------------------------------------------- garage
+  await page.goto(BASE + '#/'); await page.waitForSelector('a[href="#/garage"]', { timeout: 15000 });
+  await page.click('a[href="#/garage"]'); await page.waitForSelector('#newBike');
+  await page.click('#newBike'); await page.fill('#bn', 'CBR prova'); await page.fill('#bk', '12.500'); await page.click('#bf button.primary');
+  await page.waitForSelector('[data-bike] .odo', { timeout: 15000 });
+  await page.click('[data-add]'); await page.click('[data-p="1"]'); await page.fill('#lk', '4600'); await page.click('#sf button.primary');
+  await page.waitForSelector('.svc', { timeout: 15000 });
+  await page.click('[data-add]'); await page.click('[data-p="0"]'); await page.click('#sf button.primary');
+  await page.waitForFunction(() => document.querySelectorAll('.svc').length === 2, null, { timeout: 15000 });
+  const svc = await page.$$eval('.svc', e => e.map(x => x.className + ' ' + x.textContent.replace(/\s+/g, ' ')));
+  ok('garage: moto e scadenze, quella vicina è segnata', /12\.500/.test(await page.textContent('.odo')) && svc.some(t => /soon Gomme/.test(t.replace('svc ', ''))) && svc.some(t => /ok Tagliando/.test(t.replace('svc ', ''))), svc.join(' | '));
+  await page.waitForTimeout(400); await shot('14-garage', true);
+  await page.goto(BASE + '#/'); await page.waitForTimeout(1200);
+  ok('garage: la home avvisa della scadenza', /Gomme: tra/.test(await page.textContent('a[href="#/garage"]')));
+
   // ---------------------------------------------------------------- giro in solitaria con sensori
   await page.goto(BASE + '#/registra'); await page.waitForSelector('#calBtn');
   await page.evaluate(SENSORS);
+  ok('partenza: la calibrazione è facoltativa', /Puoi partire subito/.test(await page.textContent('.page')));
+  // voce: si registra cosa direbbe e quanti fischi fa
+  await page.evaluate(() => {
+    window.__said = []; window.__beeps = 0;
+    speechSynthesis.speak = u => window.__said.push(u.text);
+    const co = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function () { window.__beeps++; return co.call(this); };
+  });
+  await page.selectOption('#vcSel', 'all'); await page.selectOption('#vlSel', '20'); await page.click('#vTest');
+  ok('voce: la prova parla', /^Destra 32/.test((await page.evaluate(() => window.__said)).pop() || ''));
+  await page.waitForTimeout(3800); await page.evaluate(() => { window.__beeps = 0; });
   await page.click('#calBtn');
   await page.waitForFunction(() => document.querySelector('#calInfo')?.textContent.includes('Calibrato'), null, { timeout: 10000 });
   ok('calibrazione', true);
@@ -191,8 +216,10 @@ const SENSORS = () => {
   // (setGeolocation ogni ~1 s), quindi la velocità e la piega richiesta oscillano di qualche grado
   ok('cruscotto: piega a destra ≈ 22°', Math.abs(dash.mxR - 22) <= 4 && dash.mxL <= 2, `dx ${dash.mxR}°, sx ${dash.mxL}°`);
   ok('cruscotto: niente "Solo GPS" con sensori calibrati', dash.gpsOnly === true);
+  ok('voce: fischio oltre la soglia di piega', await page.evaluate(() => window.__beeps) >= 1, (await page.evaluate(() => window.__beeps)) + ' fischi');
   await hold(page, '#stop');
   await page.waitForSelector('#sv', { timeout: 10000 });
+  ok('salvataggio: la moto è già scelta', await page.$eval('#bk', e => e.selectedOptions[0].textContent === 'CBR prova').catch(() => false));
   await page.click('.sheet').catch(() => {});
   ok('il pannello di salvataggio non si chiude toccando fuori', !!(await page.$('#sv')));
   await page.click('#sv button.primary');
@@ -210,6 +237,17 @@ const SENSORS = () => {
   const cvTxt = await page.textContent('#cvTxt').catch(() => '');
   ok('giro: dettaglio della curva con lettura', /alla corda a \d+ km\/h/.test(cvTxt) && !!(await page.$('#cvS canvas')) && !(await page.$('#cS')), cvTxt);
   await shot('07b-ride-curve');
+  ok('giro: voto e consiglio della curva', /\d|breve/.test(await page.textContent('.cvote, #cvD').catch(() => '')) && !!(await page.$('.cvote')), (await page.textContent('.cvote').catch(() => '')).replace(/\s+/g, ' '));
+  ok('giro: quanto è affidabile la misura', /Misura|cautela/.test(await page.textContent('#trust')) && /±\d°/.test(await page.textContent('#trust')), (await page.textContent('#trust')).trim());
+  ok('giro: tempo in piega', !!(await page.$('.ltime')));
+  // piega sbagliata: via la curva, poi rimessa
+  const maxDx = () => page.textContent('.rhead .r b').catch(() => '0');
+  const dx0 = await maxDx();
+  await page.click('#cvBad'); await page.click('.sheet button.primary, .sheet .btn.danger'); await page.waitForTimeout(3500);
+  const dx1 = await maxDx();
+  await page.click('#moreBtn'); await page.click('#unskip'); await page.waitForTimeout(3500);
+  ok('piega sbagliata: tolta dai massimi e rimessa', dx0 !== dx1 && (await maxDx()) === dx0, `${dx0} → ${dx1} → ${await maxDx()}`);
+  await page.waitForSelector('#curves .item.curve');
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#moreBtn').then(() => page.click('#gpxBtn'))]);
   await page.click('.sheet [data-close]'); await page.waitForTimeout(300);
   const gpx = require('fs').readFileSync(await dl.path(), 'utf8');
@@ -295,6 +333,31 @@ const SENSORS = () => {
   const u3 = page.url();
   await page.goBack(); await page.waitForTimeout(400);
   ok('replay 3D: Indietro chiude il replay e resta sul giro', !(await page.$('.r3d')) && page.url() === u3 && !!(await page.$('#map')));
+  // video della curva: si registra dal replay, poi si guarda e si condivide
+  await page.waitForSelector('#cvFilm', { timeout: 20000 }); await page.click('#cvFilm'); await page.waitForSelector('.r3d.filming', { timeout: 20000 });
+  await page.waitForTimeout(3000); await shot('07g-replay3d-film');
+  await page.waitForSelector('#vv', { timeout: 60000 });
+  const vid = await page.evaluate(async () => {
+    const v = document.querySelector('#vv'), b = await (await fetch(v.src)).blob(), u = new Uint8Array(await b.arrayBuffer());
+    let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768));
+    return { w: v.videoWidth, h: v.videoHeight, size: b.size, type: b.type, data: btoa(s) };
+  });
+  ok('video della curva: verticale, registrato', vid.w === 720 && vid.h === 1280 && vid.size > 100000, `${vid.w}×${vid.h}, ${(vid.size / 1024).toFixed(0)} kB, ${vid.type}`);
+  if (SS) require('fs').writeFileSync(`${SS}/curva.${vid.type.includes('mp4') ? 'mp4' : 'webm'}`, Buffer.from(vid.data, 'base64'));
+  await shot('07h-video'); await page.click('.sheet [data-close]'); await page.waitForTimeout(300);
+  await page.goBack(); await page.waitForTimeout(400);
+  // senza calibrazione: si parte senza domande e il cruscotto dice che si sta calibrando
+  const cal0 = await page.evaluate(() => { const c = localStorage.getItem('piega_cal'); localStorage.removeItem('piega_cal'); return c; });
+  await page.goto(BASE + '#/registra'); await page.waitForSelector('#startBtn'); await page.waitForTimeout(500);
+  await page.click('#startBtn'); await page.waitForSelector('.dash', { timeout: 5000 }); await page.waitForTimeout(3500);
+  const pill = await page.$eval('#gpsOnly', e => !e.hidden && e.textContent);
+  ok('senza calibrare: si parte subito e il cruscotto dice «Mi calibro»', /^Mi calibro \d\/8$/.test(pill || ''), String(pill));
+  await shot('06g-dash-autocal');
+  await hold(page, '#stop'); await page.waitForTimeout(1500);
+  if (await page.$('#sv')) { await page.click('#drop'); await page.waitForTimeout(300); await page.locator('.sheet .btn.danger').last().click(); await page.waitForTimeout(500); }
+  await page.evaluate(c => localStorage.setItem('piega_cal', c), cal0);
+  await page.goto(BASE + '#/garage'); await page.waitForSelector('.odo');
+  ok('garage: i giri salvati contano per la moto', /[12] gir/.test(await page.textContent('[data-bike]')), (await page.textContent('[data-bike] p')).trim());
   // dati diagnostici: elenco nelle impostazioni, file e invio
   await page.goto(BASE + '#/impostazioni'); await page.waitForSelector('#diagH');
   const drow = await page.$$eval('[data-diag]', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));

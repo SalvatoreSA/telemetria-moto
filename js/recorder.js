@@ -129,6 +129,47 @@ export function calibrate(ms = 3000, onProgress) {
   });
 }
 
+// Calibrazione da soli, in marcia. Chi parte senza calibrare non perde la piega: in moto la forza che il
+// telefono sente (gravità più centripeta) resta allineata alla moto anche in curva, quindi la media
+// dell'accelerometro a velocità quasi costante dà l'asse "su", come la calibrazione da fermi. Si guarda un
+// secondo alla volta (tra due fix) e bastano NEED secondi buoni. Sui 5 giri veri con diagnostica: di lato
+// entro 0,3° (metà dei casi), 2,2° (95%) e 2,9° (massimo) dal valore di tutto il giro, pronta dopo 6-50 s
+// di marcia; quel che resta lo toglie l'errore di montaggio (mountOff). Assi e versi si imparano come sempre.
+// Lo stesso controllo, con criteri più stretti, si accorge che il supporto è stato spostato rispetto alla
+// calibrazione che c'è già: oltre MOVED gradi di lato o TILTED avanti-indietro ci si ricalibra. In avanti
+// la soglia è larga: i supporti scivolano di 10-15° durante il giro (18/12 mattina) e a quello pensa già il
+// rollio 3D. Prova: test/autocal.mjs.
+export const AUTOCAL = {
+  need: 8, first: { kmh: 12, course: 15, acc: 1.5, gyro: 15 },
+  needMoved: 15, check: { kmh: 25, course: 2.5, acc: 0.7, gyro: 3 }, moved: 10, tilted: 25, spread: 6,
+};
+export class AutoCal {
+  constructor() { this.win = null; this.clear(); }
+  clear() { this.good = []; }
+  // a ogni lettura (a = accelerometro con la gravità, rr = rotationRate)
+  motion(a, rr) {
+    const w = this.win || (this.win = { n: 0, a: [0, 0, 0], g: [0, 0, 0], gn: 0 });
+    w.n++; w.a = add(w.a, a);
+    if (rr && rr.alpha != null) { w.g = add(w.g, [rr.alpha, rr.beta, rr.gamma]); w.gn++; }
+  }
+  // a ogni fix: velocità (m/s), variazione di rotta (°/s) e di velocità (m/s²) dal fix prima
+  // (null = non note); check: controllo del supporto invece della prima calibrazione.
+  // Restituisce la media dell'accelerometro quando i secondi buoni bastano.
+  fix(v, rate, dv, check) {
+    const w = this.win, C = check ? AUTOCAL.check : AUTOCAL.first, need = check ? AUTOCAL.needMoved : AUTOCAL.need;
+    this.win = null;
+    if (!w || w.n < 15 || rate == null || dv == null) return null;
+    const m = scale(w.a, 1 / w.n), g = w.gn ? norm(scale(w.g, 1 / w.gn)) : 99;
+    if (v * 3.6 < C.kmh || Math.abs(rate) > C.course || Math.abs(dv) > C.acc || g > C.gyro || norm(m) < 8.5 || norm(m) > 12.5) return null;
+    this.good.push(m); if (this.good.length > need) this.good.shift();
+    if (this.good.length < need) return null;
+    const mean = scale(this.good.reduce(add), 1 / need), u = unit(mean);
+    // dispersione delle medie di un secondo: grande = telefono che balla o tenuto in mano
+    const sp = Math.sqrt(this.good.reduce((q, x) => q + Math.acos(clamp(dot(unit(x), u), -1, 1)) ** 2, 0) / need) / RAD;
+    return sp <= AUTOCAL.spread ? mean : null;
+  }
+}
+
 // Vibrazioni misurate in calibrazione (m/s², motore acceso): giudizio indicativo sul supporto.
 export function vibLevel(v) {
   if (v == null) return null;
@@ -1028,7 +1069,9 @@ export class Recorder {
     this.diag = diag;
     this.cal = cal !== undefined ? cal : loadCalibration();
     // senza calibrazione mancano gli assi della moto: niente piega, G né rilevamento caduta
-    this.crashDetection = crashDetection && !!this.cal;
+    // (finché non si calibra da solo sul primo rettilineo, vedi AutoCal)
+    this.wantCrash = crashDetection; this.crashDetection = crashDetection && !!this.cal;
+    this.auto = new AutoCal(); this.autoCals = 0;
     // ordine degli assi del giroscopio: quello già trovato su questo telefono, se c'è
     this.gyro = new GyroOrder(gyroOrder !== undefined ? gyroOrder : loadGyroOrder());
     this.gyroGen = 0;   // cresce se l'ordine cambia durante il giro
@@ -1083,6 +1126,33 @@ export class Recorder {
     // fix GPS grezzi arrivati dall'ultimo campione salvato (per la rifinitura a fine giro, vedi refineMotion)
     this._fx = [];
   }
+
+  // Calibrazione trovata in marcia (vedi AutoCal): da qui in poi piega, G e rilevamento caduta.
+  // replaced: ce n'era già una, ma il supporto è stato spostato.
+  adoptCal(mean, now) {
+    const old = this.cal, cal = calibrationFrom(mean, old);
+    cal.auto = true;
+    if (old) {
+      // i campioni già presi hanno gli angoli del supporto di prima: tengono la piega vista dal vivo
+      for (const p of this.samples) for (const k of ['kr', 'or', 'vb', 'dr', 'dy', 'dl', 'sw', 'st', 'tr', 'gq', 'gl', 'ra', 'dv']) delete p[k];
+      // i versi dipendono dal telefono, non da come è girato: valgono ancora, salvo smentita delle curve
+      if (!cal.signs) cal.signs = { yaw: this.sYaw.known ? this.sYaw.value : 0, roll: this.sRoll.known ? this.sRoll.value : 0, long: this.sLong.known ? this.sLong.value : 0, order: this.gyro.order };
+    }
+    this.cal = cal; this.autoCals++; this.crashDetection = this.wantCrash;
+    this.fwd = cal.fwdAdj || cal.fwd; this.lat = unit(cross(cal.up, this.fwd));
+    this.alS = [0, 0, 0]; this.alW = 0; this.alN = cal.fwdAdj ? 8 : 0;
+    this.fU = cal.g0; this.fR = 0; this.offRaw = 0; this.mountOff = 0; this.straightS = 0; this.tiltDeg = 0; this.sideTilt = 0;
+    this.lean = 0; this.leanK = 0; this.kf.reset(this.sRoll.known ? this.sRoll.value : 0, 0); this._kfT = null;
+    this._yWin = []; this._blat = 0; this._blat2 = 0; this._blatN = 0; this.hgt = { h0: 0, xx: 0, xy: 0, yy: 0, n: 0, h: 0, used: 0 };
+    this._rollHist = []; this._kA = 0; this._kRaw = null; this._yawHist = []; this._gz = null; this._rLP = null; this._wfPrev = null; this._wlPrev = null;
+    for (const k in this.acc) this.acc[k] = 0;
+    try { saveCalibration(cal); } catch {}
+    if (this.diag) this.diag.event('autocal', { up: cal.up, moved: !!old });
+    this.onState && this.onState({ autocal: old ? 'moved' : 'new' });
+  }
+  // secondi buoni raccolti e necessari, per il cruscotto (null se la calibrazione c'è)
+  get autoProgress() { return this.cal || !this.motionSeen ? null : [this.auto.good.length, AUTOCAL.need]; }
+  get motionSeen() { return !!this._firstMotion; }
 
   async start(resume) {
     this.running = true;
@@ -1291,6 +1361,7 @@ export class Recorder {
       course = (rawCourse + (this.sYaw.known ? this.sYaw.value * this.omega / RAD * half : 0) + 360) % 360;
     }
     this.yawVote(now, rawCourse, gpsSpeed);
+    this.autoCalFix(now, rawCourse, coast ? null : gpsSpeed, hadSpeed);
     // apprendimento segni: imbardata misurata vs variazione di rotta GPS; accelerazione vs dv/dt GPS
     if (this.lastFix) {
       const dt = (now - this.lastFix.t) / 1000;
@@ -1364,6 +1435,25 @@ export class Recorder {
     this.onState && this.onState({ accuracy: c.accuracy, gpsOk: true });
   }
 
+  // calibrazione da soli e controllo del supporto, una volta al secondo (vedi AutoCal)
+  autoCalFix(now, course, speed, had) {
+    const P = this._acP, dt = P ? (now - P.t) / 1000 : 0;
+    this._acP = { t: now, course, speed };
+    let rate = null, dv = null;
+    if (P && dt > 0.3 && dt < 2.5 && had && speed != null && P.speed != null) {
+      dv = (speed - P.speed) / dt;
+      if (course != null && P.course != null) rate = (((course - P.course + 540) % 360) - 180) / dt;
+    }
+    const mean = this.auto.fix(speed ?? 0, rate, dv, !!this.cal);
+    if (!mean) return;
+    if (this.cal) {
+      const u = dot(mean, this.cal.up), side = Math.atan2(dot(mean, this.cal.lat), u) / RAD, fore = Math.atan2(dot(mean, this.cal.fwd), u) / RAD;
+      if (Math.abs(side) < AUTOCAL.moved && Math.abs(fore) < AUTOCAL.tilted) return;
+    }
+    this.auto.clear();
+    this.adoptCal(mean, now);
+  }
+
   motion(e, now = performance.now()) {
     const ag = e.accelerationIncludingGravity, rr = e.rotationRate;
     if (!ag || ag.x == null) return;
@@ -1371,6 +1461,7 @@ export class Recorder {
     const a = [ag.x, ag.y, ag.z];
     this.accMag = norm(a) / G;
     const cal = this.cal;
+    this.auto.motion(a, rr);
     // Senza calibrazione i sensori non entrano nella fusione: lastMotion resta fermo così
     // fix() ed emit() usano il solo GPS (altrimenti la posizione non avanzerebbe).
     if (!cal) return;

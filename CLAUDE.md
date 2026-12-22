@@ -40,6 +40,7 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 | Piega, G, calibrazione, caduta, sensori | `docs/SENSORI.md` | `js/recorder.js`, `test/sim-lib.mjs`, `test/sim-recorder.mjs`, `test/replay.mjs` |
 | Database, regole di accesso, funzioni edge, admin | `docs/DATI.md` | `supabase/migrations/`, `supabase/functions/`, `js/api.js` |
 | Test, pubblicazione, SQL, diagnostica, ambiente | `docs/OPERAZIONI.md` | `scripts/`, `test/` |
+| Voto delle curve, voce, video, garage | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/score.js`, `js/voice.js`, `js/replay3d.js`, `js/garage.js`, `js/views/garage.js` |
 | Fantasma in sella, replay 3D | `docs/ARCHITETTURA.md` (Flussi) | `js/ghost.js`, `js/path3d.js`, `js/replay3d.js` |
 | Cosa è fatto, cosa manca, limiti noti | `docs/STATO.md` | — |
 | Funzioni dal punto di vista di chi usa l'app | `README.md` | — |

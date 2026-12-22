@@ -13,6 +13,8 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `group_sessions` | uscite di gruppo (`ended_at` null = in corso) | membri |
 | `rides` | riepilogo del giro (distanza, massimi, bbox, `visibility` private/public, `share_token`, `link_shared`, gruppo/uscita) | `can_view_ride`: proprietario, pubblico, gruppo, condivisi |
 | `ride_tracks` | traccia codificata (`js/track.js`, formato `v:1`, differenze intere; da dic. 2026 anche `w` imbardata, `q` precisione GPS, `ng` senza GPS e `quality`, la qualità dei dati (con `yaw_lean`, uso della piega dalla rotazione in curva, `height`, altezza del telefono stimata, e `motion`, rifinitura di velocità e posizione a fine giro): campi in più nel JSON, nessuna migrazione) | come il giro |
+| `bikes` | moto: nome, contachilometri `odo_km` letto in data `odo_at` (da lì si sommano i giri) | solo il proprietario |
+| `bike_services` | scadenze: `every_km` e/o `every_months`, ultima volta `last_km`, `last_on` | solo il proprietario della moto |
 | `ride_shares` | condivisione con persone | proprietario e destinatario |
 | `live_positions` | ultima posizione (una riga per utente), `follow_token`, `notify_ids` | compagni dell'uscita / persone scelte |
 | `alerts` | allarmi caduta, `notify_ids`, `status` sent/resolved | autore, destinatari, gruppo dell'uscita |
@@ -31,6 +33,8 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
 
 - Gruppi: `group_preview(code)`, `join_group(code)`, `answer_invite(invite, accept)`, `is_group_member`, `is_group_owner`, `session_group`.
 - Giri: `can_view_ride(rid)`, `get_shared_ride(token)`, `search_public_rides(...)` (Esplora), trigger `check_ride_group`, `detach_group_rides` (giri restano se il gruppo è eliminato).
+- Garage: `my_garage()` (moto, chilometri di adesso, numeri dei giri, scadenze; con i permessi di chi chiama). `rides.bike_id` lega il giro
+  alla moto; il trigger `check_ride_bike` lo azzera se la moto è di un altro; eliminata la moto, il giro resta.
 - Live: `get_follow_position(token)` (link "seguimi", anche senza accesso). Il cruscotto dal vivo per chi
   segue passa da un canale Realtime broadcast `cockpit:<token>` (nessuna tabella, niente salvato; il token
   segreto del link fa da chiave, come per `get_follow_position`).

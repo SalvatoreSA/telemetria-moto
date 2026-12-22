@@ -8,7 +8,7 @@
 import { writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { readDiag, replay } from '../test/replay.mjs';
-import { encode, stats, curves } from '../js/track.js';
+import { encode, decode, stats, curves } from '../js/track.js';
 
 const args = process.argv.slice(2);
 const file = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--sql');
@@ -19,18 +19,22 @@ if (meta.resumed) console.log('Attenzione: registrazione ripresa dopo un\'interr
 
 const res = replay(data);
 // i campioni del ripasso partono da meta.startedAt; il giro salvato da meta.rideT0 (pochi ms dopo)
-const t0 = meta.rideT0 ?? meta.startedAt, sh = meta.startedAt - t0;
-const samples = res.samples.map(p => ({ ...p, t: p.t + sh }));
-const st = stats(samples); delete st.cum;
-const track = encode(samples, t0, res.quality);
 
 const q = s => JSON.parse(execFileSync(new URL('./sql.sh', import.meta.url).pathname, ['-c', s]).toString().split('\nHTTP')[0]);
 const [old] = q(`select * from public.rides where id = '${meta.rideId}'`);
 if (!old) { console.log(`Giro ${meta.rideId} non trovato sul server.`); process.exit(1); }
+// dalla v38 i minuti fermi in testa e in coda si tagliano al salvataggio: si tiene lo stesso tratto
+const r0 = meta.rideT0 ?? meta.startedAt, cut = Date.parse(old.started_at) - r0;
+const t0 = cut > 1000 ? r0 + cut : r0, sh = meta.startedAt - t0, dur = Date.parse(old.ended_at) - t0;
+const samples = res.samples.map(p => ({ ...p, t: p.t + sh })).filter(p => p.t >= 0 && p.t <= dur + 1000);
+const track = encode(samples, t0, res.quality);
+const skip = q(`select data->'skip' as s from public.ride_tracks where ride_id = '${meta.rideId}'`)[0]?.s;
+if (skip) track.skip = skip;     // pieghe tolte a mano dal proprietario: restano tolte
+const st = stats(decode(track)); delete st.cum;
 const cols = Object.keys(st);
 console.log(`Giro ${meta.rideId} «${old.title}» · ${old.started_at}`);
 for (const k of cols) if (String(old[k]) !== String(st[k])) console.log(`  ${k}: ${old[k]} → ${st[k]}`);
-const cv = curves(samples);
+const cv = curves(decode(track));
 console.log(`  curve: ${cv.length}; le 5 più piegate: ${[...cv].sort((a, b) => b.lean - a.lean).slice(0, 5).map(c => `${c.dir > 0 ? 'dx' : 'sx'} ${c.lean.toFixed(1)}°`).join(', ')}`);
 const lg = res.quality.gps.lag, lk = res.quality.leak;
 console.log(`  ritardo GPS ${lg.lag} s (${lg.from}) · quota d'imbardata ${lk?.used ?? '–'}${lk?.first ? ` (residuo senza correzione ${lk.first.s} ± ${lk.first.se}${lk.failed ? ', punto fisso non trovato' : lk.steps ? `, ${lk.steps} passi` : ', non netto'})` : ''}`);

@@ -99,6 +99,12 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   misurati, quattro viste, un secondo giro affiancato. **Da provare su un telefono vero**: fluidità (nelle
   prove solo grafica simulata dal computer; sotto 28 fotogrammi al secondo toglie da solo ombre e risoluzione).
 
+- **Oltre i concorrenti (22/12/2026, v38)**: calibrazione automatica in marcia e taglio dei minuti fermi, voce nel casco,
+  voto e consiglio per curva, tempo in piega e 10 km più guidati, affidabilità della misura, piega sbagliata da
+  togliere, video verticale della curva, garage con scadenze. **Da provare su telefono vero**: voce su iPhone con
+  musica e interfono, video su iPhone (formato e fluidità), calibrazione automatica dal vivo e su Android.
+  Le soglie del voto sono tarate su 5 giri veri: da rivedere coi prossimi.
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).

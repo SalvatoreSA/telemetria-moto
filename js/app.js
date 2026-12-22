@@ -8,6 +8,7 @@ import { viewRides, viewRide, viewShared, viewExplore } from './views/rides.js';
 import { viewGroups, viewGroup, viewJoin, viewSession } from './views/groups.js';
 import { viewHome, viewAuth, viewNotifications, viewSettings, viewAlert, viewFollow } from './views/misc.js';
 import { viewAdmin } from './views/admin.js';
+import { viewGarage } from './views/garage.js';
 
 const app = $('#app');
 // app aggiunta alla Home (niente barre del browser): alcuni ritocchi di stile
@@ -41,6 +42,7 @@ const ROUTES = [
   [/^#\/allarme\/([\w-]+)$/, viewAlert, 'bell'],
   [/^#\/segui\/([\w-]+)$/, viewFollow, null, true],
   [/^#\/admin$/, viewAdmin, 'settings'],
+  [/^#\/garage$/, viewGarage, 'home'],
 ];
 
 // Barra in basso: una sola, fuori dalle pagine. Non si ricrea a ogni pagina e la scheda toccata si

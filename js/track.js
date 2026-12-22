@@ -57,6 +57,8 @@ export function decode(o) {
     if (o.w && o.w[i] != null) p.w = o.w[i] / 10;
     if (o.q && o.q[i] != null) p.q = o.q[i] / 10;
     if (o.ng && o.ng[i]) p.ng = 1;
+    // piega dichiarata sbagliata dal proprietario (telefono urtato, supporto girato): lì non conta
+    if (o.skip && o.skip.some(([a, b]) => t >= a && t <= b)) { p.l = 0; delete p.k; p.x = 1; }
     out.push(p);
   }
   return out;
@@ -221,7 +223,7 @@ const movingAvg = (a, h) => {
 export function curves(samples, { minLean = 12, minSec = 1.5 } = {}) {
   const n = samples.length;
   if (n < 20) return [];
-  const hasLean = samples.some(p => Math.abs(p.l) > 0.5);
+  const hasLean = samples.some(p => Math.abs(p.l) > 0.5 || p.x);
   const raw = samples.map(p => (p.s < 15 ? 0 : hasLean ? p.l : Math.atan(p.gx) / RAD));
   // media su mezzo secondo, ma non sopra i punti lenti né oltre un buco di registrazione
   const x = movingAvg(raw, 2).map((v, i) => (samples[i].s < 15 || (i && samples[i].t - samples[i - 1].t >= 3000) ? 0 : v));
@@ -279,6 +281,52 @@ export function curves(samples, { minLean = 12, minSec = 1.5 } = {}) {
     prevEnd = i1;
   }
   return out;
+}
+
+// Minuti fermi prima di partire e dopo l'arrivo (si preme «Via», poi casco e guanti): si tagliano, tenendo
+// qualche secondo. Restituisce i campioni con i tempi che ripartono da zero e quanto si è tolto all'inizio.
+export function trimStill(samples, { kmh = 8, min = 20000, keep = 5000 } = {}) {
+  const n = samples.length, go = i => samples[i].s >= kmh;
+  let a = 0, b = n - 1;
+  // in marcia davvero: per almeno 2 secondi di fila (il GPS da fermi può "saltare")
+  const runs = [];
+  for (let i = 0; i < n; i++) if (go(i)) { let j = i; while (j + 1 < n && go(j + 1) && samples[j + 1].t - samples[j].t < 3000) j++; if (samples[j].t - samples[i].t >= 2000) runs.push([i, j]); i = j; }
+  if (!runs.length) return { samples, cut: 0, tail: 0 };
+  const t0 = samples[runs[0][0]].t, t1 = samples[runs[runs.length - 1][1]].t;
+  if (t0 - samples[0].t > min) while (samples[a].t < t0 - keep) a++;
+  if (samples[n - 1].t - t1 > min) while (samples[b].t > t1 + keep) b--;
+  if (!a && b === n - 1) return { samples, cut: 0, tail: 0 };
+  const cut = a ? samples[a].t : 0;
+  return { samples: samples.slice(a, b + 1).map(p => (cut ? { ...p, t: p.t - cut } : p)), cut, tail: samples[n - 1].t - samples[b].t };
+}
+
+// I 10 km più guidati: la finestra con più gradi di curva (somma delle rotazioni in curva), da un giro
+// di almeno 15 km. null se non c'è abbastanza strada o quasi nessuna curva.
+export function bestStretch(samples, cv, len = 10000) {
+  const cum = cumulative(samples), tot = cum[cum.length - 1];
+  if (tot < len * 1.5 || cv.length < 6) return null;
+  const turn = c => { let g = 0; for (let i = c.i0; i < c.i1; i++) g += Math.abs(samples[i].w || 0) * (samples[i + 1].t - samples[i].t) / 1000; return g || c.lean; };
+  const list = cv.map(c => ({ d0: cum[c.i0], d1: cum[c.i1], g: turn(c) }));
+  let best = null;
+  for (let a = 0; a < list.length; a++) {
+    let g = 0, k = a;
+    while (k < list.length && list[k].d1 - list[a].d0 <= len) g += list[k++].g;
+    if (!best || g > best.g) best = { a, b: k - 1, g, n: k - a, d0: list[a].d0 };
+  }
+  const from = Math.max(0, Math.min(tot - len, best.d0));
+  const i0 = cum.findIndex(d => d >= from), i1 = cum.findIndex(d => d >= from + len);
+  return { i0, i1: i1 < 0 ? samples.length - 1 : i1, from, len, curves: best.n, turn: best.g };
+}
+
+// Tempo passato a ogni piega (secondi, a passi di 10° per lato), in marcia sopra 20 km/h
+export function leanTime(samples) {
+  const L = [0, 0, 0, 0, 0], R = [0, 0, 0, 0, 0];
+  for (let i = 1; i < samples.length; i++) {
+    const p = samples[i], dt = (p.t - samples[i - 1].t) / 1000, a = Math.abs(p.l);
+    if (dt > 1 || p.s < 20 || a < 10) continue;
+    (p.l < 0 ? L : R)[Math.min(4, Math.floor(a / 10) - 1)] += dt;
+  }
+  return { left: L, right: R };
 }
 
 // ------------------------------------------------------------------ GPX

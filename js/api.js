@@ -1,6 +1,6 @@
 // Accesso a Supabase: login, giri, gruppi, posizione live, notifiche.
 import { SUPABASE_URL, SUPABASE_KEY, LOGIN_DOMAIN, VAPID_PUBLIC_KEY } from './config.js';
-import { encode, stats } from './track.js';
+import { encode, decode, stats } from './track.js';
 import { idb } from './idb.js';
 
 export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -164,7 +164,7 @@ export async function setAllowReset(gid, allow) {
 }
 
 // ------------------------------------------------------------ giri
-const RIDE_LIST = 'id, owner_id, group_id, session_id, title, place, visibility, link_shared, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel, start_lat, start_lon, min_lat, max_lat, min_lon, max_lon, profiles!rides_owner_id_fkey(display_name), groups(name)';
+const RIDE_LIST = 'id, owner_id, group_id, session_id, bike_id, title, place, visibility, link_shared, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel, start_lat, start_lon, min_lat, max_lat, min_lon, max_lon, profiles!rides_owner_id_fkey(display_name), groups(name)';
 
 export const myRides = cached('myRides', async () =>
   chk(await sb.from('rides').select(RIDE_LIST).eq('owner_id', me.id).order('started_at', { ascending: false }).limit(200)));
@@ -219,6 +219,15 @@ export async function getSharedRide(token) {
   return { ride: { ...r[0].ride, profiles: { display_name: r[0].owner_name } }, track: r[0].track };
 }
 export async function updateRide(id, patch) { chk(await sb.from('rides').update(patch).eq('id', id)); changed(); }
+// Piega sbagliata in un tratto: si segna nella traccia (skip, tempi in ms; i dati restano e si può
+// tornare indietro) e si rifanno i massimi del giro. skip = [] rimette tutto.
+export async function skipLean(id, track, skip) {
+  const data = { ...track, skip }; if (!skip.length) delete data.skip;
+  const st = stats(decode(data)); delete st.cum;
+  chk(await sb.from('ride_tracks').update({ data }).eq('ride_id', id));
+  chk(await sb.from('rides').update(st).eq('id', id));
+  changed();
+}
 export async function deleteRide(id) { chk(await sb.from('rides').delete().eq('id', id)); changed(); }
 export async function rideShares(id) {
   return chk(await sb.from('ride_shares').select('user_id, profiles(username, display_name)').eq('ride_id', id));
@@ -237,12 +246,12 @@ export async function unshareRide(id, uid) { chk(await sb.from('ride_shares').de
 export async function searchPublic(params) { return chk(await sb.rpc('search_public_rides', params)); }
 
 // Salvataggio: prima in locale, poi su Supabase (riprova da solo se manca la rete).
-export async function saveRide({ id, t0, samples, title, visibility, group_id, session_id, quality }) {
+export async function saveRide({ id, t0, samples, title, visibility, group_id, session_id, quality, bike_id }) {
   const st = stats(samples);
   delete st.cum;
   const ride = {
     id, title: title || 'Giro', visibility: visibility || 'private',
-    group_id: group_id || null, session_id: session_id || null,
+    group_id: group_id || null, session_id: session_id || null, bike_id: bike_id || null,
     started_at: new Date(t0).toISOString(),
     ended_at: new Date(t0 + (samples.length ? samples[samples.length - 1].t : 0)).toISOString(),
     ...st,
@@ -284,6 +293,10 @@ export function uploadPending() {
           await idb.putPending(p);
           ({ error } = await sb.from('rides').upsert({ ...p.ride, owner_id: me.id }));
         }
+        if (error && p.ride.bike_id && error.code === '23503') {   // moto eliminata nel frattempo
+          p.ride.bike_id = null; await idb.putPending(p);
+          ({ error } = await sb.from('rides').upsert({ ...p.ride, owner_id: me.id }));
+        }
         if (error) throw error;
         const { error: e2 } = await sb.from('ride_tracks').upsert({ ride_id: p.id, data: p.track });
         if (e2) throw e2;
@@ -296,6 +309,23 @@ export function uploadPending() {
   return uploading;
 }
 window.addEventListener('online', () => uploadPending());
+
+// ------------------------------------------------------------ garage
+export const garage = cached('garage', async () => chk(await sb.rpc('my_garage')) || []);
+export async function addBike(b, allRides = false) {
+  const { id } = chk(await sb.from('bikes').insert({ ...b, owner_id: me.id }).select('id').single());
+  // i giri già fatti: si collegano, ma il contachilometri scritto adesso li comprende già (odo_at = ora)
+  if (allRides) chk(await sb.from('rides').update({ bike_id: id }).eq('owner_id', me.id).is('bike_id', null));
+  changed();
+  return id;
+}
+export async function updateBike(id, patch) { chk(await sb.from('bikes').update(patch).eq('id', id)); changed(); }
+export async function deleteBike(id) { chk(await sb.from('bikes').delete().eq('id', id)); changed(); }
+export async function saveService(bike_id, id, row) {
+  chk(await (id ? sb.from('bike_services').update(row).eq('id', id) : sb.from('bike_services').insert({ ...row, bike_id })));
+  changed();
+}
+export async function deleteService(id) { chk(await sb.from('bike_services').delete().eq('id', id)); changed(); }
 
 // ------------------------------------------------------------ gruppi
 export const myGroups = cached('myGroups', async () => {

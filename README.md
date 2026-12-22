@@ -70,6 +70,11 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   curva con piega e velocità di allora; sulla mappa la sua posizione. Si sceglie nella pagina di partenza
   (automatico, un giro preciso o spento). A fine giro il riepilogo, e la pagina si apre già in confronto.
   Conta solo il tempo in marcia: i semafori non fanno perdere.
+- **Si parte senza calibrare**: Piega si calibra da sola nei primi rettilinei (il cruscotto dice «Mi calibro 3/8»), e si
+  ricalibra se il supporto si sposta. La calibrazione da fermi resta, e dà tutto dal primo metro. Si può
+  premere «Via» prima di casco e guanti: i minuti fermi all'inizio e alla fine si tagliano da soli.
+- **Voce nel casco** (a scelta): a curva finita «Destra 32, a 68 all'ora», oppure solo i nuovi massimi; il distacco
+  dal fantasma («Guadagni 3 decimi»); un fischio se si supera la piega scelta. Usa la voce del telefono, senza rete.
 - **Registrazione interrotta**: se lo schermo si spegne o Piega va in secondo piano, il telefono
   smette di registrare. Al ritorno compare «Registrazione ferma per X s» (con vibrazione), e durante
   il giro c'è l'avviso «GPS perso da N s». Nel giro salvato le interruzioni sono segnalate e sulla
@@ -86,6 +91,15 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 - **Curve una per una**: ogni curva del giro con verso, piega massima, velocità di entrata, minima e
   di uscita, e la frenata prima (G, da che velocità, quanti metri prima o se continua dentro la curva).
   Si ordinano per sequenza, piega o frenata; toccandone una la mappa ci va sopra.
+- **Voto e consiglio per ogni curva**: da 0 a 10 quanto la curva è pulita (linea, freno a moto piegata, gas), con la
+  cosa da correggere. Andare più forte o piegare di più non alza il voto. Nel giro: voto medio, a destra e a
+  sinistra, il difetto che torna più spesso, tempo passato a ogni piega e i 10 km più guidati.
+- **Quanto fidarsi dei gradi**: sotto i massimi di ogni giro il margine tipico e cosa lo allarga. Una piega
+  sbagliata (colpo al telefono) si toglie dal conto, e si può rimettere.
+- **Video della curva**: dal giro o dal replay 3D, verticale, coi gradi misurati e il rallentatore alla corda. Si
+  crea sul telefono e si condivide o si salva.
+- **Garage**: le proprie moto, il contachilometri che cresce coi giri registrati e le scadenze a chilometri o a
+  mesi (tagliando, gomme, catena, revisione). Lo vede solo il proprietario; la home avvisa quando una è vicina.
 - **Analisi AI** (con un pulsante, poi resta salvata): un istruttore di guida sportiva. Nel giro, un
   giudizio in breve sul tuo stile, cosa migliorare in frenata e ingresso e in piega e uscita (ognuno con
   il come; giudica soprattutto le curve più impegnate, perché su strada non tutte si possono fare in modo
@@ -123,7 +137,7 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 - **Posizione live in solitaria**: link «seguimi» a scelta. Chi apre il link vede **il tuo cruscotto dal
   vivo** (piega, velocità, G, massimi, mappa), come se fosse in moto con te, con circa un secondo e mezzo
   di ritardo; se la diretta non arriva resta la posizione aggiornata ogni 10-15 s.
-- **Allarme caduta** (serve la calibrazione): urto mentre si va, poi moto a terra e ferma → 30 s per
+- **Allarme caduta** (serve la calibrazione, anche quella fatta da soli in marcia): urto mentre si va, poi moto a terra e ferma → 30 s per
   annullare → notifica push al gruppo o alle persone scelte, con la posizione. Buche, semafori e
   telefono staccato dal supporto da fermi non fanno scattare l'allarme.
 - **Password dimenticata** (non c'è email): codice di recupero personale, mostrato alla registrazione e

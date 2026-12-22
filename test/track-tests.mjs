@@ -1,6 +1,9 @@
 // Test delle analisi del giro su percorsi sintetici (node test/track-tests.mjs):
 // curve una per una, interruzioni, GPX, stesso tratto in due giri.
-import { curves, gaps, toGPX, toCSV, encode, decode, matchTracks, cumulative, ggProfile, GG_SECTORS, reopenAfter, curveBrakes } from '../js/track.js';
+import { curves, gaps, toGPX, toCSV, encode, decode, matchTracks, cumulative, ggProfile, GG_SECTORS, reopenAfter, curveBrakes, trimStill, bestStretch, leanTime, stats } from '../js/track.js';
+import { curveScore, rideScore, leanTrust } from '../js/score.js';
+import { Narrator } from '../js/voice.js';
+import { serviceState } from '../js/garage.js';
 
 import { Ghost, ghostRef } from '../js/ghost.js';
 import { buildPath, centreline, pairer, locate, poseAt } from '../js/path3d.js';
@@ -217,6 +220,74 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   const t0 = pr.anchors[1], s0 = pr.at(P.t[t0.iA], t0.iA);
   check('due moto: al via affiancate', Math.abs(s0.gap) < 0.02 && Math.abs(P.cum[t0.iA] - s0.d) < 0.5, `${(P.cum[t0.iA] - s0.d).toFixed(2)} m`);
   const { i: li, f } = locate(P.t, 5050); check('replay: istante tra due campioni', li === 50 && Math.abs(f - 0.5) < 1e-9 && Math.abs(poseAt(P, { i: li, f }).s - 57.6) < 1);
+}
+
+// ---------------------------------------------------------------- minuti fermi, voto, voce, garage
+{
+  const still = (n, t0, p) => Array.from({ length: n }, (_, i) => ({ ...p, t: t0 + i * 100, s: 0, l: 0, gx: 0, gy: 0 }));
+  const rt = route([[300, 0], [80, 60], [200, 0], [80, -60], [300, 0]]);
+  const mv = ride(rt, () => 14), last = mv[mv.length - 1];
+  const S = [...still(1800, 0, mv[0]), ...mv.map(p => ({ ...p, t: p.t + 180000 })), ...still(1200, last.t + 180100, last)];
+  const r = trimStill(S);
+  check('minuti fermi: tagliati in testa e in coda, con qualche secondo di margine', Math.abs(r.cut - 175000) < 1500 && Math.abs(r.tail - 115000) < 1500 && r.samples[0].t === 0, `${r.cut / 1000} s e ${r.tail / 1000} s`);
+  check('minuti fermi: le curve restano', curves(r.samples).length === 2);
+  const mid = [...mv.slice(0, 300), ...still(3000, mv[299].t + 100, mv[299]), ...mv.slice(300).map(p => ({ ...p, t: p.t + 300000 }))];
+  check('minuti fermi: la sosta a metà giro resta', trimStill(mid).cut === 0 && trimStill(mid).samples.length === mid.length);
+  check('minuti fermi: tutto fermo non si tocca', trimStill(still(600, 0, mv[0])).samples.length === 600);
+}
+{
+  // curva di 8 s a 30°, ingresso e uscita di 2 s; f(x) cambia piega e G lungo la curva (x 0..1)
+  const curve = (lean, gy, dir = 1) => {
+    const S = []; let v = 60;
+    for (let i = 0; i < 160; i++) {
+      const x = (i - 40) / 80, on = x >= 0 && x <= 1, sh = on ? Math.min(1, x * 4, (1 - x) * 4) : 0, g = gy(x);
+      v += g * 9.81 * 0.1 * 3.6; const l = dir * (on ? lean(x) * sh : 0);
+      S.push({ t: i * 100, la: 45 + i * 1.5e-5, lo: 9, s: v, l, k: l, w: l, gx: Math.tan(l * RAD), gy: g, al: 0 });
+    }
+    return S;
+  };
+  const sc = S => { const c = curves(S)[0]; return c && curveScore(S, c); };
+  const clean = sc(curve(() => 30, x => x < 0 ? -0.12 : x < 0.45 ? -0.02 : 0.1));
+  const wob = sc(curve(x => 30 - 11 * Math.max(0, 1 - Math.abs(x - 0.5) * 7), x => x < 0 ? -0.12 : x < 0.45 ? -0.02 : 0.1));
+  const late = sc(curve(() => 30, x => x < 0 ? -0.12 : x < 0.95 ? -0.03 : 0.1));
+  const deep = sc(curve(() => 45, x => x < 0 ? -0.12 : x < 0.45 ? -0.02 : 0.1));
+  const f = r => r ? `${r.score}${r.tip ? ' ' + r.tip.key : ''}` : 'niente';
+  check('voto: la curva pulita sta in alto', clean?.score >= 8.5, f(clean));
+  check('voto: piega corretta a metà curva, lo dice', wob && wob.score <= clean.score - 1.5 && wob.loss.some(l => l.key === 'linea'), f(wob));
+  check('voto: gas riaperto tardi, lo dice', late && late.score < clean.score && late.loss.some(l => l.key === 'gas'), f(late));
+  check('voto: piegare di più non alza il voto', deep && deep.score <= clean.score + 0.5, f(deep));
+  const blind = curve(() => 30, () => 0).map(p => ({ ...p, ng: 1 }));
+  check('voto: senza GPS niente voto', sc(blind) == null);
+  const S = curve(() => 30, () => 0), sum = rideScore(S, curves(S)), tr = leanTrust(S, curves(S), { imu: { hz: 60, lost_s: 0 }, gps: { acc50: 5 } });
+  check('voto: riepilogo del giro', sum.n === 1 && sum.right != null && sum.left == null && sum.best === 0);
+  check('affidabilità: giro normale buono, solo GPS non misurato, sensori lenti segnalati', tr.level === 'good' && leanTrust(S.map(p => ({ ...p, l: 0, k: undefined })), []).level === 'none'
+    && leanTrust(S, curves(S), { imu: { hz: 12 } }).level === 'low', tr.why.join('; '));
+  // piega tolta a mano: sparisce dai massimi e dalle curve, i dati restano
+  const tk = encode(S, 0), cut = decode({ ...tk, skip: [[3000, 13000]] });
+  check('piega sbagliata: tolta dal conto e recuperabile', stats(cut).max_lean_right === 0 && curves(cut).length === 0 && stats(decode(tk)).max_lean_right > 25, `${stats(cut).max_lean_right}° e ${curves(cut).length} curve, prima ${stats(decode(tk)).max_lean_right}°`);
+  const lt = leanTime(S);
+  check('tempo in piega: lato giusto', lt.right[2] + lt.right[1] > 3 && lt.left.every(v => v === 0), lt.right.map(v => v.toFixed(1)).join(' '));
+
+  const say = (o, S, ok = true, gs = null) => { const N = new Narrator(o), out = []; for (const p of S) { const r = N.update(p, ok, gs && gs(p)); if (r) out.push({ t: p.t, l: p.l, ...r }); } return out; };
+  const v1 = say({ limit: 25 }, S);
+  check('voce: una frase a curva finita e moto quasi dritta', v1.filter(x => x.say).length === 1 && /^Destra (29|30), a \d+ all'ora$/.test(v1.find(x => x.say).say) && Math.abs(v1.find(x => x.say).l) < 12, JSON.stringify(v1));
+  check('voce: un solo fischio per curva oltre la soglia', v1.filter(x => x.beep).length === 1 && say({ limit: 40 }, S).every(x => !x.beep));
+  check('voce: finché non sa destra e sinistra non le dice', /^Curva /.test(say({}, S, false)[0].say));
+  const res = { gain: 0.31 }, gs = p => ({ on: true, result: p.t >= 12300 ? res : null });
+  check('voce: distacco dal fantasma', /Guadagni 3 decimi$/.test(say({ curves: 'off', ghost: true }, S, true, gs)[0]?.say || ''), JSON.stringify(say({ curves: 'off', ghost: true }, S, true, gs)));
+  check('voce: spenta non dice niente', say({ curves: 'off', ghost: false }, S, true, gs).length === 0);
+}
+{
+  const rt = route([[6000, 0], ...Array.from({ length: 30 }, (_, k) => [[60, k % 2 ? 50 : -50], [150, 0]]).flat(), [8000, 0]]);
+  const S = ride(rt, () => 14).map((p, i, a) => ({ ...p, w: i ? p.gx * 9.81 / 14 / RAD : 0 })), b = bestStretch(S, curves(S));
+  check('10 km più guidati: trova il pezzo di curve', b && b.curves >= 28 && b.from > 2000 && b.from < 6500, b && `dal metro ${Math.round(b.from)}, ${b.curves} curve`);
+}
+{
+  const now = new Date(2026, 11, 22), km = { every_km: 6000, last_km: 10000 };
+  check('garage: scadenza a chilometri', serviceState(km, 12000, now).level === 'ok' && serviceState(km, 15600, now).level === 'soon' && serviceState(km, 16100, now).level === 'late');
+  const m = { every_months: 12, last_on: '2025-12-20' };
+  check('garage: scadenza a mesi, scaduta', serviceState(m, 0, now).level === 'late' && serviceState({ ...m, last_on: '2026-06-01' }, 0, now).level === 'ok');
+  check('garage: 31 agosto + 6 mesi = 28 febbraio', /28\/0?2\/2026/.test(serviceState({ every_months: 6, last_on: '2025-08-31' }, 0, now).txt[0]), serviceState({ every_months: 6, last_on: '2025-08-31' }, 0, now).txt[0]);
 }
 
 const fails = results.filter(r => !r.ok).length;

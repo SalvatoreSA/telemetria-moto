@@ -6,6 +6,7 @@ import { listDiag, deleteDiag, diagBlob, diagName, blobToBase64Parts } from '../
 import { idb } from '../idb.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
+import { dueServices } from '../garage.js';
 import { crashAlarm } from './record.js';
 import { coachCard, realRide } from '../coach.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
@@ -16,10 +17,11 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 export async function viewHome(app) {
-  const [rides, active, invites, pending, hasCode] = await Promise.all([
+  const [rides, active, invites, pending, hasCode, garage] = await Promise.all([
     api.myRides().catch(() => []), api.activeSessions().catch(() => []), api.myInvites().catch(() => []), api.myPending(),
-    api.hasRecoveryCode().catch(() => true),
+    api.hasRecoveryCode().catch(() => true), api.garage().catch(() => null),
   ]);
+  const due = dueServices(garage || []);
   const total = rides.reduce((s, r) => s + r.distance_m, 0);
   const real = rides.filter(realRide);
   const maxL = Math.max(0, ...rides.map(r => r.max_lean_left || 0)), maxR = Math.max(0, ...rides.map(r => r.max_lean_right || 0));
@@ -47,6 +49,7 @@ export async function viewHome(app) {
     <a class="btn primary go" href="#/registra" style="margin-top:14px">Inizia un giro <i aria-hidden="true">›</i></a>
     ${real.length >= 3 ? '<div id="aiHome" style="margin-top:12px"></div>' : rides.length ? `<p class="small muted" style="margin:12px 2px 0">Il tuo coach AI arriva dopo 3 giri veri (oltre 1 km): ${real.length ? `ne hai ${real.length}` : 'per ora nessuno'}.</p>` : ''}
     ${pending.length ? `<p class="banner" style="margin-top:12px">${pending.length} ${pending.length === 1 ? 'giro da caricare' : 'giri da caricare'}: partono da soli appena c'è rete.</p>` : ''}
+    ${garage ? `<h3>Garage</h3><a class="item" href="#/garage"><div class="grow">${garage.length ? `<div class="t">${garage.map(b => esc(b.name)).join(', ')}</div><div class="s">${due.length ? due.slice(0, 2).map(x => `<span class="${x.st.level === 'late' ? 'late' : ''}">${esc(x.s.name)}: ${x.st.txt.join(', ')}</span>`).join(' · ') : garage.map(b => fmtInt(b.km) + ' km').join(' · ') + (garage.some(b => b.services.length) ? ' · nessuna scadenza vicina' : '')}</div>` : '<div class="t">Aggiungi la tua moto</div><div class="s">Chilometri che crescono da soli e scadenze di tagliando, gomme e catena</div>'}</div></a>` : ''}
     <h3>Ultimi giri</h3>
     <div class="list">${rides.length ? rides.slice(0, 5).map(r => rideItem(r)).join('') : '<p class="empty">Ancora nessun giro.</p>'}</div>
     ${rides.length > 5 ? '<a class="btn block ghost" href="#/giri" style="margin-top:8px">Tutti i giri</a>' : ''}
@@ -184,7 +187,7 @@ export async function viewSettings(app) {
     </div>
     <h3>Sensori</h3>
     <div class="card stack">
-      <p style="margin:0" class="small">${cal ? `Calibrato il ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. ${signsUsable(cal) ? 'L\'orientamento dei sensori è già stato appreso.' : 'L\'orientamento dei sensori si impara da solo nei primi minuti di guida.'}` : 'Non ancora calibrato: lo fai prima di partire.'}</p>
+      <p style="margin:0" class="small">${cal ? `Calibrato il ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. ${signsUsable(cal) ? 'L\'orientamento dei sensori è già stato appreso.' : 'L\'orientamento dei sensori si impara da solo nei primi minuti di guida.'}` : 'Non ancora calibrato: Piega si calibra da sola in marcia, o lo fai tu prima di partire.'}</p>
       ${cal ? '<button class="btn" id="resetSigns">Azzera l\'orientamento appreso</button><p class="small muted" style="margin:0">Fallo se cambi telefono o supporto e destra/sinistra risultano invertite.</p>' : ''}
       <button class="btn" id="testAlarm">Prova l'allarme caduta</button>
     </div>

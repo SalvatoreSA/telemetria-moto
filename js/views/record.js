@@ -8,7 +8,8 @@ import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { Ghost, ghostRef } from '../ghost.js';
 import { realRide } from '../coach.js';
 import { idb } from '../idb.js';
-import { cumulative, decode, dist, bearing } from '../track.js';
+import { cumulative, decode, dist, bearing, trimStill } from '../track.js';
+import { Narrator, voiceSupported, prime, speak, beep as limitBeep, hush } from '../voice.js';
 import { RIDER_COLORS } from '../map.js';
 import { startDiag, linkDiag } from '../diag.js';
 
@@ -47,10 +48,11 @@ export async function viewRecord(app, { params: [sid] }) {
   app.innerHTML = `<div class="page">${topbar(session ? 'Uscita di gruppo' : 'Nuovo giro', '#/')}
     ${session ? `<div class="card"><span class="pill live">In corso</span><h2 style="margin-top:6px">${esc(session.name)}</h2><p class="muted small">${esc(session.groups?.name || '')}: la tua posizione sarà visibile al gruppo per tutta l'uscita e il giro verrà condiviso con il gruppo.</p></div>` : ''}
     ${!geoOk ? '<p class="banner">Questo browser non dà accesso al GPS.</p>' : ''}
-    <h3>1. Sensori e calibrazione</h3>
+    <h3>1. Sensori</h3>
     <div class="card stack">
-      <p style="margin:0">Fissa il telefono al manubrio con lo schermo verso di te, <b>moto dritta e ferma</b> (non sul cavalletto laterale), meglio <b>a motore acceso</b>, poi calibra. Serve per piega, forze G e rilevamento caduta. Se resta un po' storta, l'app si corregge da sola sui rettilinei.</p>
-      <p class="small muted" id="calInfo" style="margin:0">${cal ? `Ultima calibrazione: ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. Rifalla se hai spostato il supporto.` : 'Non ancora calibrato.'}</p>
+      <p style="margin:0">Fissa il telefono al manubrio con lo schermo verso di te. <b>Puoi partire subito</b>: Piega si calibra da sola nei primi rettilinei.</p>
+      <p class="small muted" style="margin:0">Calibrare qui prende dieci secondi e dà piega, forze G e rilevamento caduta dal primo metro. Moto dritta e ferma, non sul cavalletto laterale, meglio a motore acceso.</p>
+      <p class="small muted" id="calInfo" style="margin:0">${cal ? `Ultima calibrazione: ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. Rifalla se hai spostato il supporto.` : 'Non ancora calibrato: lo faccio in marcia.'}</p>
       <ol class="calsteps" id="calSteps">${calStepsHtml(calState(cal))}</ol>
       <div class="progress" id="calBar" hidden><i></i></div>
       <div class="probe stack" id="probe" hidden>
@@ -65,7 +67,7 @@ export async function viewRecord(app, { params: [sid] }) {
     </div>
     ${session ? '' : `<h3>2. Posizione e sicurezza</h3>
     <label class="check"><input type="checkbox" id="shareLive" ${p.shareLive ? 'checked' : ''}><span><b>Condividi la posizione live</b><span class="small muted">Ottieni un link da mandare a chi vuoi: vedrà dove sei mentre registri.</span></span></label>`}
-    <label class="check" style="margin-top:8px"><input type="checkbox" id="crash" ${p.crash !== false ? 'checked' : ''}><span><b>Rilevamento caduta</b><span class="small muted">Se dopo un urto la moto resta a terra e ferma, il telefono suona e hai 30 secondi per annullare. Poi parte l'avviso ${session ? 'al gruppo' : 'alle persone scelte qui sotto'}, con la tua posizione. Funziona solo dopo la calibrazione, col telefono fissato alla moto.</span></span></label>
+    <label class="check" style="margin-top:8px"><input type="checkbox" id="crash" ${p.crash !== false ? 'checked' : ''}><span><b>Rilevamento caduta</b><span class="small muted">Se dopo un urto la moto resta a terra e ferma, il telefono suona e hai 30 secondi per annullare. Poi parte l'avviso ${session ? 'al gruppo' : 'alle persone scelte qui sotto'}, con la tua posizione. Funziona col telefono fissato alla moto; se non hai calibrato, parte appena Piega si è calibrata in marcia.</span></span></label>
     ${session ? '' : `<div id="friendsBox" class="card" style="margin-top:8px">
       <b>Chi avvisare in caso di caduta</b>
       <p class="small muted" style="margin:4px 0 0">Ricevono una notifica con il punto in cui sei. Se condividi la posizione live, anche il link per seguirti.</p>
@@ -79,7 +81,15 @@ export async function viewRecord(app, { params: [sid] }) {
       <option value="off" ${ghostSel === 'off' ? 'selected' : ''}>Nessuno</option></select></label>
     <p class="small muted" style="margin:6px 0 0">Quando passi da una strada già fatta, il cruscotto mostra il distacco in secondi, la piega che avevi lì (punta viola sull'arco) e com'è andata ogni curva. Le soste non contano.</p>`
     : '<p class="small muted" style="margin:0">Dal prossimo giro, sulle strade già fatte vedrai il distacco da te stesso e la piega che avevi in ogni curva.</p>'}
-    <h3>${session ? '3' : '4'}. Schermo</h3>
+    <h3>${session ? '3' : '4'}. Voce nel casco</h3>
+    ${voiceSupported() ? `<div class="stack"><label class="f">A fine curva dimmi piega e velocità<select id="vcSel">
+      ${[['off', 'Mai'], ['all', 'Ogni curva da 15° in su'], ['best', 'Solo quando faccio un nuovo massimo']].map(([v, t]) => `<option value="${v}" ${(p.voice || 'off') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="f">Fischio se supero<select id="vlSel"><option value="0">Mai</option>${[20, 25, 30, 35, 40, 45, 50].map(v => `<option value="${v}" ${p.limit === v ? 'selected' : ''}>${v}° di piega</option>`).join('')}</select></label>
+    ${past.length ? `<label class="check"><input type="checkbox" id="vgSel" ${p.voiceGhost ? 'checked' : ''}><span><b>Dimmi il distacco dal fantasma</b><span class="small muted">Dopo ogni curva fatta insieme: «Guadagni 3 decimi».</span></span></label>` : ''}
+    <button class="btn" id="vTest">Prova la voce</button>
+    <p class="small muted" style="margin:0">Parla solo a curva finita. Collega il casco o gli auricolari al telefono come per la musica e alza il volume.</p></div>`
+    : '<p class="small muted" style="margin:0">Questo browser non sa parlare.</p>'}
+    <h3>${session ? '4' : '5'}. Schermo</h3>
     <p class="banner">${isIOS ? 'Su iPhone il browser non registra a schermo spento. L\'app tiene lo schermo acceso da sola; per sicurezza imposta anche Impostazioni → Schermo e luminosità → Blocco automatico → Mai, e collega il telefono alla presa USB della moto. Col telefono in verticale sul supporto conviene attivare anche il blocco rotazione dal Centro di Controllo: il cruscotto resta fermo comunque, ma così iOS non prova nemmeno a girarlo in piega.' : 'Lo schermo resta acceso durante la registrazione: se si spegne o cambi app, la registrazione si ferma. Meglio collegare il telefono alla presa USB della moto.'}</p>
     <button class="btn primary go" id="startBtn" style="margin-top:18px" ${geoOk ? '' : 'disabled'}>Via</button>
     <p class="small muted" style="text-align:center">Per fermare la registrazione tieni premuto il pulsante Stop.</p>
@@ -154,18 +164,25 @@ export async function viewRecord(app, { params: [sid] }) {
   app.querySelectorAll('[data-friend]').forEach(c => c.onchange = () => {
     c.checked ? notifyIds.add(c.dataset.friend) : notifyIds.delete(c.dataset.friend);
   });
+  if ($('#vTest')) $('#vTest').onclick = () => {
+    prime('Destra 32, a 68 all\'ora' + ($('#vgSel')?.checked ? '. Guadagni 3 decimi' : ''));
+    if (+$('#vlSel').value) setTimeout(limitBeep, 3500);
+  };
   $('#startBtn').onclick = async () => {
     stopProbe?.();
+    const voice = $('#vcSel')?.value || 'off', limit = +($('#vlSel')?.value || 0), voiceGhost = $('#vgSel') ? $('#vgSel').checked : !!p.voiceGhost;
+    // la voce si sblocca solo dentro un tocco: va fatto qui, prima di qualsiasi attesa
+    if (voice !== 'off' || limit || voiceGhost) prime();
     const shareLive = !session && $('#shareLive')?.checked;
     const crash = $('#crash').checked, diag = $('#diag').checked;
     // in un'uscita le scelte per i giri in solitaria non sono sullo schermo: restano com'erano
     const ghost = $('#ghostSel')?.value || ghostSel;
+    savePrefs({ voice, limit, voiceGhost });
     savePrefs(session ? { crash, diag, ghost } : { shareLive, crash, diag, ghost, notify: [...notifyIds] });
     // su iPhone il permesso per i sensori va chiesto con un tocco
     if (motionNeedsPermission()) await requestMotion();
-    if (!loadCalibration() && !(await confirmBox(`Senza calibrazione registri solo col GPS: velocità e percorso, niente piega e forze G${crash ? ', e il rilevamento caduta resta spento' : ''}. Vuoi partire lo stesso?`, 'Parti lo stesso'))) return;
     // in un'uscita avvisi e posizione vanno al gruppo, come dice la schermata
-    startRide(app, { session, shareLive, crash, diag, ghost: past.length ? ghost : 'off', notifyIds: session ? [] : [...notifyIds] });
+    startRide(app, { session, shareLive, crash, diag, ghost: past.length ? ghost : 'off', voice: { curves: voice, limit, ghost: voiceGhost }, notifyIds: session ? [] : [...notifyIds] });
   };
 }
 
@@ -309,7 +326,7 @@ export async function dashNotice(n) {
   return true;
 }
 
-export async function startRide(app, { session, shareLive, crash, diag, notifyIds, resume, ghost = 'off', followToken: prevToken }) {
+export async function startRide(app, { session, shareLive, crash, diag, notifyIds, resume, ghost = 'off', voice = null, followToken: prevToken }) {
   // ripresa dopo un'interruzione: stesso link, così chi ti segue non lo perde
   const followToken = shareLive ? prevToken || crypto.randomUUID() : null;
   const dash = document.createElement('div');
@@ -317,7 +334,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   dash.className = 'dash' + (session ? ' has-grp' : '') + (ghosts ? ' has-gh' : '');
   dash.innerHTML = cockpitHTML({
     mode: session ? 'Gruppo' : 'Solo', ghost: !!ghosts,
-    bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">Cerco GPS…</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden title="Sensori di movimento non attivi o telefono non calibrato: niente piega, forze G e rilevamento caduta">Solo GPS</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span>`,
+    bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">Cerco GPS…</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden>Solo GPS</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span>`,
     acts: `${followToken ? `<button class="btn sm" id="shareLink">${I.share} Link</button>` : ''}<button class="hold" id="stop"><i></i><span>Tieni premuto per fermare</span></button>`,
   });
   document.body.appendChild(dash);
@@ -350,6 +367,9 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   // massimi come a fine giro (stats in track.js): valore tenuto per 3 campioni di fila (0,3 s),
   // piega solo sopra i 10 km/h. Un picco di un solo campione non è una piega
   const recent = [];
+  // voce nel casco (js/voice.js): solo se scelta
+  const newVoice = () => voice && (voice.curves !== 'off' || voice.limit || voice.ghost) ? new Narrator(voice) : null;
+  let nar = newVoice();
   const peaks = (s, ys) => {
     const l = s.s > 10 ? s.l * ys : 0;
     recent.push({ l, g: Math.abs(s.gx) }); if (recent.length > 3) recent.shift();
@@ -371,9 +391,9 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     onSample: (s, r) => {
       if (!last) last = s; else if (s.t !== last.t) { const dt = (s.t - last.t) / 1000; distM += dt < 5 ? ((s.s + last.s) / 2 / 3.6) * dt : dist(last.la, last.lo, s.la, s.lo); last = s; }
       // appena il telefono capisce il proprio verso, i massimi già raccolti vanno scambiati
-      if (!yawKnown && r.sYaw.known) { yawKnown = true; if (r.sYaw.value === -1) [maxL, maxR] = [maxR, maxL]; recent.length = 0; }
+      if (!yawKnown && r.sYaw.known) { yawKnown = true; if (r.sYaw.value === -1) { [maxL, maxR] = [maxR, maxL]; if (nar) nar.max = { l: nar.max.r, r: nar.max.l }; } recent.length = 0; }
       // ordine degli assi del giroscopio corretto durante il giro: piega e G di prima erano sbagliate
-      if (r.gyroGen !== gyroGen) { gyroGen = r.gyroGen; maxL = maxR = gmax = 0; recent.length = 0; yawKnown = r.sYaw.known; }
+      if (r.gyroGen !== gyroGen) { gyroGen = r.gyroGen; maxL = maxR = gmax = 0; recent.length = 0; yawKnown = r.sYaw.known; nar = newVoice(); }
       const lean = r.liveLean();  // anche da fermi; i massimi usano s.l (da 10 km/h)
       ui.frame(s.s, lean, s.gx, s.gy);
       peaks(s, 1);
@@ -383,6 +403,9 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       // mappa: una volta al secondo (il GPS non va più veloce)
       const gs = ghosts && ghosts.me(s, r.heading);
       if (gs) ui.ghost(gs, r.sYaw.known);
+      const vo = nar && nar.update(s, r.sYaw.known, gs);
+      if (vo?.beep) limitBeep();
+      if (vo?.say && !document.querySelector('.alarm')) speak(vo.say);
       if (s.t - lastMap >= 1000) { lastMap = s.t; road.me(s.la, s.lo, r.heading, s.s); if (gs) road.ghost(gs.on ? gs.pos : null, gs.heading); }
       grp && grp.me(s, r);
       // chi segue il link vede il cruscotto: 10 istanti al secondo, mandati a pacchetti ogni secondo
@@ -394,7 +417,12 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
           feedBuf = [];
         }
       }
-      el('gpsOnly').hidden = r.sensorsActive && !!r.cal;
+      const go1 = r.autoProgress, pill = el('gpsOnly');
+      pill.hidden = r.sensorsActive && !!r.cal;
+      if (!pill.hidden) {
+        pill.textContent = go1 ? `Mi calibro ${go1[0]}/${go1[1]}` : 'Solo GPS';
+        pill.title = go1 ? 'Vai dritto per qualche secondo: poi compaiono piega e forze G' : 'Sensori di movimento non attivi: niente piega, forze G e rilevamento caduta';
+      }
       // posizione live: ogni 10 s durante le uscite, ogni 15 s in solitaria
       const now = Date.now();
       if ((session || followToken) && now - lastLive > (session ? 10000 : 15000)) {
@@ -404,6 +432,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       }
     },
     onState: st => {
+      if (st.autocal) { toast(st.autocal === 'new' ? 'Calibrato: da adesso misuro la piega' : 'Il telefono si è spostato: mi sono ricalibrato', 4000); return; }
       const acc = st.accuracy;
       if (st.gpsError) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = st.gpsError; return; }
       if (acc != null) {
@@ -438,7 +467,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     const quiet = rec.lastFix ? performance.now() - rec.lastFix.t : 0;
     if (quiet > 6000) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = `GPS perso da ${quiet < 90000 ? Math.round(quiet / 1000) + ' s' : Math.round(quiet / 60000) + ' min'}`; }
   }, 1000);
-  await idb.setMeta('rec', { t0: rec.t0, active: true, session_id: session?.id || null, shareLive, crash, diag: !!diag, notifyIds, followToken, ghost });
+  await idb.setMeta('rec', { t0: rec.t0, active: true, session_id: session?.id || null, shareLive, crash, diag: !!diag, notifyIds, followToken, ghost, voice });
 
   if (followToken) el('shareLink').onclick = () => share({ title: 'Dove sono', text: `Segui il mio giro in moto su Piega`, url: location.origin + location.pathname + '#/segui/' + followToken });
 
@@ -456,6 +485,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     if (finishing) return;
     finishing = true;
     up();
+    hush();
     clearInterval(heart);
     const { t0, samples, quality } = await rec.stop();
     grp && grp.stop();
@@ -592,6 +622,13 @@ function ghostSummary(g) {
 }
 
 async function saveDialog({ t0, samples, session, quality = null, ghost = null }) {
+  // si preme «Via» prima di casco e guanti: i minuti fermi in testa e in coda non fanno parte del giro
+  const recT0 = t0, tr = trimStill(samples);
+  samples = tr.samples; t0 += tr.cut;
+  const cutMin = Math.round((tr.cut + tr.tail) / 60000);
+  // le moto del garage (anche senza rete: ultime lette); si parte da quella dell'ultimo giro
+  const bikes = await Promise.race([api.garage().catch(() => []), new Promise(r => setTimeout(r, 1500, []))]);
+  const lastBike = localStorage.getItem('piega_bike');
   if (samples.length < 20) {
     await idb.clearChunks(); await idb.delMeta('rec');
     toast('Giro troppo corto: non salvato.');
@@ -603,6 +640,8 @@ async function saveDialog({ t0, samples, session, quality = null, ghost = null }
     ${ghost ? ghostSummary(ghost) : ''}
     <label class="f">Titolo<input type="text" id="tt" maxlength="100" value="${esc(defTitle)}"></label>
     ${session ? '<p class="small muted">Il giro sarà visibile a tutto il gruppo.</p>' : `<label class="f">Chi può vederlo<select id="vis"><option value="private">Solo io (posso condividerlo dopo)</option><option value="public">Pubblico: chiunque lo trova in Esplora</option></select></label>`}
+    ${bikes.length ? `<label class="f">Moto<select id="bk">${bikes.map((b, i) => `<option value="${b.id}" ${lastBike === b.id || (!bikes.some(x => x.id === lastBike) && lastBike !== 'none' && !i) ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}<option value="" ${lastBike === 'none' ? 'selected' : ''}>Nessuna di queste</option></select></label>` : ''}
+    ${cutMin ? `<p class="small muted" style="margin:0">Ho tolto ${cutMin} ${cutMin === 1 ? 'minuto' : 'minuti'} da fermo all'inizio e alla fine.</p>` : ''}
     <div class="row"><button type="button" class="btn danger" id="drop">Scarta</button><button class="btn primary grow">Salva</button></div></form>`,
     (el, close) => {
       el.querySelector('#drop').onclick = async () => {
@@ -613,10 +652,11 @@ async function saveDialog({ t0, samples, session, quality = null, ghost = null }
         e.preventDefault();
         const id = crypto.randomUUID();
         const ride = { id, t0, samples, quality, title: el.querySelector('#tt').value.trim() || defTitle,
-          visibility: session ? 'private' : el.querySelector('#vis').value, group_id: session?.group_id, session_id: session?.id };
+          visibility: session ? 'private' : el.querySelector('#vis').value, group_id: session?.group_id, session_id: session?.id, bike_id: el.querySelector('#bk')?.value || null };
+        if (bikes.length) localStorage.setItem('piega_bike', ride.bike_id || 'none');
         el.querySelector('button.primary').disabled = true;
         await api.saveRide(ride);
-        await linkDiag(t0, id, ride.title).catch(() => {});
+        await linkDiag(recT0, id, ride.title).catch(() => {});
         await idb.clearChunks(); await idb.delMeta('rec');
         close();
         toast(navigator.onLine ? 'Giro salvato' : 'Salvato sul telefono: verrà caricato appena c\'è rete.');
@@ -643,8 +683,9 @@ export async function checkInterrupted() {
     (el, close) => {
       el.querySelector('#res').onclick = async () => {
         close();
+        if (meta.voice) prime();
         const session = meta.session_id ? await api.getSession(meta.session_id).catch(() => null) : null;
-        startRide(document.querySelector('#app'), { session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, diag: !!meta.diag, ghost: meta.ghost, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
+        startRide(document.querySelector('#app'), { session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, diag: !!meta.diag, ghost: meta.ghost, voice: meta.voice, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
       };
       el.querySelector('#sav').onclick = async () => {
         close(); stopLive();

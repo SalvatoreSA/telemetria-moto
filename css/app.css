@@ -218,7 +218,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .body-note b.in { color: var(--ok); } .body-note b.out { color: var(--warn); }
 .readout { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; text-align: center; padding: 8px 0; }
 .gap-note { margin: -2px 0 10px; border-left: 3px solid var(--warn); padding-left: 8px; }
-button.item { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+button.item { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; background: none; border-width: 0 0 1px; }
 .item.curve .s { white-space: normal; }
 .item.curve.on { background: var(--raised); box-shadow: inset 3px 0 0 var(--text); }
 .cnum { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: extra-condensed 700 15px/1 var(--display); background: var(--raised); }
@@ -552,3 +552,36 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 }
 @media (min-width: 960px) { .r3-bot { padding-inline: max(24px, calc(50% - 460px)); } .r3-num { grid-template-columns: 1fr 230px 1fr; } }
 .r3-open { min-height: 56px; margin: 4px 0 8px; align-items: center; } .r3-open i svg { display: block; width: 24px; height: 24px; }
+
+/* ---------------------------------------------------------------- voto, affidabilità, tempo in piega */
+.trust p { margin: 8px 0 0; } .trust i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--ok); }
+.trust i.mid { background: #c98a00; } .trust i.low, .trust i.none { background: var(--bad); }
+.vote-sum { display: flex; gap: 16px; align-items: center; margin-top: 6px; }
+.vote-sum > b { font: extra-condensed 800 64px/.9 var(--display); font-variant-numeric: tabular-nums; }
+.vote-sum .t { font-weight: 650; }
+.focus { margin: 10px 0 14px; }
+.cvote { display: flex; gap: 12px; align-items: center; margin: 0 0 10px; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.cvote b { flex: none; min-width: 38px; font: extra-condensed 800 32px/1 var(--display); font-variant-numeric: tabular-nums; } .cvote span { font-size: 14px; }
+.ltime > div { display: grid; grid-template-columns: 46px 1fr 58px 1fr 46px; align-items: center; gap: 6px; height: 26px; }
+.ltime b { text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ltime .v { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; } .ltime .v:first-child { text-align: right; }
+.ltime i { height: 12px; min-width: 0; } .ltime i.l { justify-self: end; background: var(--left); width: calc(var(--w) * 100%); } .ltime i.r { background: var(--right); width: calc(var(--w) * 100%); }
+
+/* ---------------------------------------------------------------- garage */
+.bike { padding: 14px 0 22px; } .bike + .bike { border-top: 1.5px solid var(--rule); }
+.odo { display: flex; align-items: baseline; gap: 10px; padding: 12px 0 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.odo b { font: extra-condensed 800 72px/.85 var(--display); font-variant-numeric: tabular-nums; } .odo span { color: var(--muted); font-size: 14px; }
+.svcs { margin-bottom: 14px; }
+.svc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.svc .t { font-weight: 650; } .svc .d { color: var(--muted); font-size: 14px; text-align: right; }
+.svc i { grid-column: 1 / -1; height: 5px; background: linear-gradient(var(--text), var(--text)) 0 / calc(var(--u) * 100%) 100% no-repeat var(--raised); }
+.svc.soon .d { color: var(--warn); font-weight: 650; } .svc.late .d, .item .s .late { color: var(--bad); font-weight: 650; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-size: 14px; padding: 9px 12px; min-height: 42px; border-radius: var(--r); cursor: pointer; }
+.chip:active { background: var(--raised); }
+
+/* ---------------------------------------------------------------- video dal replay 3D */
+.r3d.filming > canvas { object-fit: contain; pointer-events: none; }
+.r3d.filming .r3-top, .r3d.filming .r3-bot, .r3d.filming .r3-gap { visibility: hidden; }
+.r3-rec { position: absolute; left: 16px; right: 16px; bottom: calc(20px + var(--safe-b)); z-index: 2; display: grid; gap: 10px; padding: 14px; max-width: 420px; margin: 0 auto; background: rgba(12,13,16,.94); border: 1px solid #3a3d45; }
+.r3-rec[hidden] { display: none; }

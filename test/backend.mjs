@@ -113,6 +113,23 @@ ok('il giro resta ad A, staccato dal gruppo', rg && rg.group_id === null && rg.s
 await A2.from('rides').delete().in('id', [rPriv, rGrp]);
 await B.from('live_positions').delete().eq('user_id', b.id);
 
+// ---------------------------------------------------------------- garage: privato
+const bk = (await A2.from('bikes').insert({ name: 'Moto prova', odo_km: 12000, odo_at: new Date(Date.now() - 864e5).toISOString() }).select('id').single()).data?.id;
+ok('A aggiunge una moto', !!bk);
+ok('A aggiunge una scadenza', !(await A2.from('bike_services').insert({ bike_id: bk, name: 'Olio', every_km: 6000, last_km: 10000 })).error);
+ok('una scadenza senza chilometri né mesi è rifiutata', !!(await A2.from('bike_services').insert({ bike_id: bk, name: 'Vuota' })).error);
+const rb = crypto.randomUUID(), rbB = crypto.randomUUID(), rideRow = { title: 'g', started_at: new Date().toISOString(), ended_at: new Date().toISOString(), distance_m: 25000 };
+ok('A lega un giro alla moto', !(await A2.from('rides').insert({ ...rideRow, id: rb, bike_id: bk })).error);
+const gar = (await A2.rpc('my_garage')).data;
+ok('i chilometri crescono col giro', gar?.length === 1 && Math.abs(gar[0].km - 12025) < 0.01 && gar[0].rides === 1 && gar[0].services.length === 1, JSON.stringify(gar)?.slice(0, 140));
+ok('B non vede la moto di A', rows(await B.from('bikes').select().eq('id', bk)) === 0 && rows(await B.from('bike_services').select().eq('bike_id', bk)) === 0 && (await B.rpc('my_garage')).data?.length === 0);
+ok('B non modifica né aggiunge scadenze alla moto di A', rows(await B.from('bikes').update({ name: 'x' }).eq('id', bk).select()) === 0 && !!(await B.from('bike_services').insert({ bike_id: bk, name: 'x', every_km: 1000 })).error);
+await B.from('rides').insert({ ...rideRow, id: rbB, bike_id: bk });
+ok('B non lega un suo giro alla moto di A', (await B.from('rides').select('bike_id').eq('id', rbB).single()).data?.bike_id === null);
+ok('senza accesso il garage è chiuso', !!(await anon.rpc('my_garage')).error && rows(await anon.from('bikes').select()) === 0);
+ok('eliminata la moto, il giro resta', !(await A2.from('bikes').delete().eq('id', bk)).error && (await A2.from('rides').select('bike_id').eq('id', rb).single()).data?.bike_id === null);
+await A2.from('rides').delete().eq('id', rb); await B.from('rides').delete().eq('id', rbB);
+
 // ---------------------------------------------------------------- backoffice: solo amministratori
 ok('un utente normale non è admin', (await B.rpc('is_admin')).data === false);
 for (const [f, args] of [['admin_overview', {}], ['admin_users', { q: '' }], ['admin_rides', {}], ['admin_diag', {}], ['admin_alerts', {}], ['admin_diag_part', { upload: gid, part: 0 }]]) {

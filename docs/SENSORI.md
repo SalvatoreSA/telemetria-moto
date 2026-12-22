@@ -239,6 +239,12 @@ sul cruscotto con deviazione standard.
   - accelera/frena: accelerometro vs variazione di velocità GPS.
 - **Calibrazione** (`calibrate`, 3 s fermi, moto dritta): gravità di riferimento, deriva del giroscopio
   (`cal.gyro0`), livello di vibrazione. Salvata in `localStorage` `piega_cal`.
+- **Calibrazione da soli in marcia** (`AutoCal`, dic. 2026): senza calibrazione si raccolgono i secondi in cui la moto va
+  dritta e costante (soglie in `AUTOCAL`); dopo 8 concordi la gravità media diventa la calibrazione (`cal.auto`).
+  Con una calibrazione già presente si ricalibra solo se il supporto si è spostato: oltre 10° di lato o 25°
+  avanti-indietro (un giro vero aveva il supporto scivolato di ~14° in avanti: non è un errore di piega).
+  `test/autocal.mjs` rigioca i file diagnostici senza calibrazione: sui 5 giri veri nessuna curva persa su 157,
+  differenza dalla calibrazione da fermi 0,1-1,8° rms, massimi entro 2,6°. Provata solo con iPhone sul manubrio.
 - **Passi facoltativi** (`MountProbe`, `probeStep`, `applyProbe`): "inclina la moto a destra" (verso
   del rollio, ordine assi, asse "avanti" `fwdAdj` dall'asse di rotazione) e "gira il manubrio"
   (telefono sullo sterzo o no, verso dell'imbardata). L'esito va in `cal.probe` (anche nella diagnostica).

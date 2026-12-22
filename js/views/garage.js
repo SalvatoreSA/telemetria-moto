@@ -1,0 +1,106 @@
+// Garage: le moto, i chilometri che crescono da soli coi giri registrati, le scadenze.
+import * as api from '../api.js';
+import { $, $$, esc, toast, sheet, confirmBox, fmtInt, fmtDate, I } from '../ui.js';
+import { nav, topbar, refresh } from '../app.js';
+import { serviceState } from '../garage.js';
+
+// Scadenze proposte: valori tipici, da correggere col libretto della propria moto.
+const PRESETS = [
+  ['Tagliando (olio e filtro)', 10000, 12], ['Gomme', 8000, null], ['Catena: pulisci e ingrassa', 700, null],
+  ['Catena, corona e pignone', 25000, null], ['Liquido freni', null, 24], ['Pastiglie freni', 15000, null], ['Revisione', null, 24], ['Assicurazione', null, 12],
+];
+const km = v => fmtInt(v) + ' km';
+const parseKm = v => { const n = parseFloat(String(v).replace(/[.\s]/g, '').replace(',', '.')); return isFinite(n) ? n : null; };
+
+export async function viewGarage(app) {
+  const list = await api.garage();
+  app.innerHTML = `<div class="page">${topbar('Garage', '#/')}
+    ${list.length ? list.map(b => `<section class="bike" data-bike="${b.id}">
+      <div class="row" style="align-items:flex-start"><div class="grow"><h2 style="margin:0">${esc(b.name)}</h2>
+        <p class="small muted" style="margin:2px 0 0">${b.rides ? `${b.rides} ${b.rides === 1 ? 'giro' : 'giri'} con Piega, ${km(b.rides_m / 1000)} · ultimo ${fmtDate(b.last_ride, false).toLowerCase()}` : 'Ancora nessun giro con questa moto.'}${b.max_lean_left || b.max_lean_right ? ` · piega max ${fmtInt(b.max_lean_left)}° sx, ${fmtInt(b.max_lean_right)}° dx` : ''}</p></div>
+        <button class="btn icon ghost" data-edit aria-label="Modifica ${esc(b.name)}">${I.more}</button></div>
+      <button class="odo" data-odo aria-label="Correggi il contachilometri"><b>${fmtInt(b.km)}</b><span>km · tocca per correggere</span></button>
+      <div class="svcs">${b.services.map(s => { const st = serviceState(s, +b.km); return `<button class="svc ${st.level}" data-svc="${s.id}"><span class="t">${esc(s.name)}</span><span class="d">${st.txt.join(' · ')}</span><i style="--u:${Math.max(0.01, Math.min(1, st.used)).toFixed(3)}"></i></button>`; }).join('')}</div>
+      <button class="btn sm" data-add>${I.plus} Aggiungi una scadenza</button></section>`).join('')
+    : '<p class="empty" style="text-align:left">Aggiungi la tua moto: i chilometri crescono da soli a ogni giro registrato, e Piega ti avvisa quando si avvicinano tagliando, gomme e catena.</p>'}
+    <button class="btn ${list.length ? '' : 'primary go'} block" id="newBike" style="margin-top:18px">${list.length ? 'Aggiungi un\'altra moto' : 'Aggiungi la moto'}</button>
+    ${list.length ? '<p class="small muted" style="margin-top:14px">I chilometri contano solo i giri registrati con Piega: se hai fatto strada senza, correggi il numero e si riparte da lì. Il garage lo vedi solo tu.</p>' : ''}
+  </div>${nav('home')}`;
+  $('#newBike').onclick = () => bikeSheet(null, list.length);
+  $$('[data-bike]').forEach(el => {
+    const b = list.find(x => x.id === el.dataset.bike), q = s => el.querySelector(s);
+    q('[data-edit]').onclick = () => bikeSheet(b);
+    q('[data-odo]').onclick = () => odoSheet(b);
+    q('[data-add]').onclick = () => svcSheet(b, null);
+    el.querySelectorAll('[data-svc]').forEach(x => x.onclick = () => svcSheet(b, b.services.find(s => s.id === x.dataset.svc)));
+  });
+}
+
+const run = async (fn, close, msg) => {
+  try { await fn(); close(); toast(msg); refresh(); } catch (e) { toast(api.errText(e)); }
+};
+
+function bikeSheet(b, others = 0) {
+  sheet(`<form id="bf" class="stack"><h2>${b ? 'Modifica la moto' : 'La tua moto'}</h2>
+    <label class="f">Nome<input type="text" id="bn" maxlength="60" required value="${esc(b?.name || '')}" placeholder="Per esempio CBR 600RR"></label>
+    ${b ? '' : `<label class="f">Chilometri di adesso<input type="text" id="bk" inputmode="numeric" placeholder="Quelli sul contachilometri" required></label>
+    ${others ? '' : '<label class="check"><input type="checkbox" id="bp" checked><span><b>I giri già registrati sono suoi</b><span class="small muted">Li collego a questa moto. Il contachilometri resta quello che hai scritto.</span></span></label>'}`}
+    <div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">Salva</button></div>
+    ${b ? `<button type="button" class="btn danger" id="bd">${I.trash} Elimina la moto</button>` : ''}</form>`, (el, close) => {
+    const q = s => el.querySelector(s);
+    q('#bf').onsubmit = e => {
+      e.preventDefault();
+      const name = q('#bn').value.trim();
+      if (!name) return;
+      if (b) return run(() => api.updateBike(b.id, { name }), close, 'Salvato');
+      const k = parseKm(q('#bk').value);
+      if (k == null || k < 0 || k > 999999) return toast('Scrivi i chilometri, per esempio 12500.');
+      run(() => api.addBike({ name, odo_km: k }, q('#bp')?.checked), close, 'Moto aggiunta');
+    };
+    if (b) q('#bd').onclick = async () => {
+      close();
+      if (!(await confirmBox(`Eliminare ${b.name}? Si perdono contachilometri e scadenze, i giri restano.`, 'Elimina', true))) return;
+      run(() => api.deleteBike(b.id), () => {}, 'Moto eliminata');
+    };
+  });
+}
+
+function odoSheet(b) {
+  sheet(`<form id="of" class="stack"><h2>Contachilometri</h2><label class="f">Chilometri di adesso, ${esc(b.name)}<input type="text" id="ok" inputmode="numeric" value="${Math.round(b.km)}"></label>
+    <div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">Salva</button></div></form>`, (el, close) => {
+    el.querySelector('#of').onsubmit = e => {
+      e.preventDefault();
+      const k = parseKm(el.querySelector('#ok').value);
+      if (k == null || k < 0 || k > 999999) return toast('Scrivi i chilometri, per esempio 12500.');
+      run(() => api.updateBike(b.id, { odo_km: k, odo_at: new Date().toISOString() }), close, 'Contachilometri corretto');
+    };
+  });
+}
+
+const isoDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function svcSheet(b, s) {
+  sheet(`<form id="sf" class="stack"><h2>${s ? esc(s.name) : 'Nuova scadenza'}</h2>
+    ${s ? `<button type="button" class="btn primary" id="done">Fatta oggi a ${km(b.km)}</button>` : `<div class="chips">${PRESETS.map(([n], k) => `<button type="button" class="chip" data-p="${k}">${esc(n)}</button>`).join('')}</div>`}
+    <label class="f">Cosa<input type="text" id="n" maxlength="60" required value="${esc(s?.name || '')}"></label>
+    <div class="row"><label class="f grow" style="flex:1">Ogni (km)<input type="text" id="k" inputmode="numeric" value="${s?.every_km || ''}"></label><label class="f grow" style="flex:1">Ogni (mesi)<input type="text" id="m" inputmode="numeric" value="${s?.every_months || ''}"></label></div>
+    <div class="row"><label class="f grow" style="flex:1">Ultima volta a (km)<input type="text" id="lk" inputmode="numeric" value="${Math.round(s ? s.last_km : b.km)}"></label><label class="f grow" style="flex:1">Il<input type="date" id="lo" value="${s ? s.last_on : isoDay()}"></label></div>
+    ${s ? '' : '<p class="small muted" style="margin:0">Gli intervalli proposti sono indicativi: vale quello che dice il libretto della tua moto.</p>'}
+    <div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn ${s ? '' : 'primary'} grow">Salva</button></div>
+    ${s ? `<button type="button" class="btn danger" id="del">${I.trash} Elimina</button>` : ''}</form>`, (el, close) => {
+    const q = x => el.querySelector(x);
+    el.querySelectorAll('[data-p]').forEach(p => p.onclick = () => { const [n, k, m] = PRESETS[+p.dataset.p]; q('#n').value = n; q('#k').value = k || ''; q('#m').value = m || ''; });
+    q('#sf').onsubmit = e => {
+      e.preventDefault();
+      const k = parseKm(q('#k').value), m = parseKm(q('#m').value);
+      if (!k && !m) return toast('Scrivi ogni quanti chilometri o ogni quanti mesi.');
+      if (k && (k < 100 || k > 200000)) return toast('I chilometri vanno da 100 a 200.000.');
+      if (m && (m < 1 || m > 120)) return toast('I mesi vanno da 1 a 120.');
+      const row = { name: q('#n').value.trim(), every_km: k ? Math.round(k) : null, every_months: m ? Math.round(m) : null, last_km: parseKm(q('#lk').value) || 0, last_on: q('#lo').value || isoDay() };
+      if (!row.name) return;
+      run(() => api.saveService(b.id, s?.id || null, row), close, 'Salvato');
+    };
+    if (!s) return;
+    q('#done').onclick = () => run(() => api.saveService(b.id, s.id, { last_km: Math.round(b.km), last_on: isoDay() }), close, 'Fatto: si riparte da adesso');
+    q('#del').onclick = () => run(() => api.deleteService(s.id), close, 'Eliminata');
+  });
+}

@@ -620,6 +620,24 @@ for (const ios of [false, true]) {
     smp.length > 150 && smp.every(p => p.l === 0 && p.gx === 0) && gyBrake < -0.25, `${smp.length} campioni, frenata ${gyBrake.toFixed(2)} G`);
 }
 
+// ---------------------------------------------------------------- partenza senza calibrare
+// Nessuna calibrazione da fermi: si parte e il registratore la trova da solo in marcia, col telefono
+// storto sul supporto e le vibrazioni vere. Poi: supporto che gira di lato a metà giro.
+for (const ios of [false, true]) {
+  clock.reset(); setSeed(21); try { localStorage.removeItem('piega_cal'); } catch {}
+  const { rec, drive, log } = makeRun({ ios, cal: false, vibe: 'real', mount: { tilt: 25 * RAD, roll: 6 * RAD } });
+  const prog0 = !!rec.cal;
+  drive(5, { v: 0 }); drive(20, { v: 50 / 3.6, accel: 2.5 });
+  const at = clock.T, when = !!rec.cal;
+  for (let k = 0; k < 6; k++) { drive(6, { v: 55 / 3.6, R: k % 2 ? 45 : -45 }); drive(5, { v: 55 / 3.6 }); }
+  const fin = new Map(rec.finalize().map(p => [p.t, p]));
+  const e = log.filter(q => q.t > at && Math.abs(q.trueLean) > 12).map(q => [fin.get(q.t), q]).filter(x => x[0]).map(([p, q]) => p.l - q.trueLean);
+  const rms = Math.sqrt(mean(e.map(x => x * x)));
+  check(`${ios ? 'iPhone' : 'Android'}: senza calibrare si calibra da solo in marcia`, !prog0 && when && !!rec.cal?.auto, `dopo 25 s: ${when ? 'sì' : 'no'}`);
+  check(`${ios ? 'iPhone' : 'Android'}: senza calibrare la piega è giusta`, e.length > 100 && rms < 3.5, `errore ${rms.toFixed(1)}° su ${e.length} campioni in curva`);
+}
+try { localStorage.removeItem('piega_cal'); } catch {}
+
 const fails = results.filter(r => !r.ok);
 console.log(`\n${results.length - fails.length}/${results.length} controlli superati`);
 process.exit(fails.length ? 1 : 0);

@@ -32,6 +32,9 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/recorder.js` | Fusione sensori, calibrazione, rilevamento caduta → `docs/SENSORI.md`. |
 | `js/track.js` | Formato traccia (codifica a differenze), statistiche, curve, interruzioni, GPX, confronto tratti. |
 | `js/ghost.js` | **Fantasma in sella** (puro, senza DOM): `ghostRef` prepara un giro salvato (punti ogni 10 m, curve), `Ghost` riceve i campioni dal vivo e dà distacco, sua piega e prossima curva. |
+| `js/score.js` | **Voto delle curve** (`curveScore`, `rideScore`) e affidabilità della piega (`leanTrust`). Puro, locale, niente AI. |
+| `js/voice.js` | **Voce nel casco**: `Narrator` (puro: campioni → frasi e fischi) e uscita audio (`speechSynthesis`, `prime()` va chiamata dentro un tocco). |
+| `js/garage.js`, `js/views/garage.js` | Scadenze (conti puri) e pagina `#/garage`. |
 | `js/path3d.js` | Strada in 3D dalla traccia (puro): posizione, quota e direzione lisciate (`buildPath`), linea ogni metro (`centreline`), due giri affiancati (`pairer`). |
 | `js/replay3d.js` | **Replay 3D** a tutto schermo (`openReplay`, blocco `.r3d`): scena, moto, telecamere, comandi. Importa `vendor/three.module.min.js` (Three.js 0.170, MIT); si carica con `import()` solo quando si preme «Rivedi in 3D». |
 | `js/diag.js` | Registrazione diagnostica (dati grezzi su IndexedDB, compressi, invio a pezzi) e misure di consumo. |
@@ -59,6 +62,13 @@ GitHub Pages serve i file così come sono (nessuna build).
 - **Allarme caduta**: `Recorder` rileva urto + moto a terra + ferma → schermata `.alarm` 30 s → riga
   `alerts` + funzione `notify` (push a gruppo o persone scelte).
 - **Notifiche**: tabella `notifications` (realtime → badge e toast) + push dal service worker.
+
+- **Video della curva**: `startFilm` in `js/replay3d.js`: la scena WebGL a 720×1280 si copia a ogni fotogramma su una tela 2D
+  coi numeri, `captureStream(30)` + `MediaRecorder` (mp4 dove c'è, altrimenti webm). Tempo reale, rallentatore a 0,35×
+  attorno alla corda. Il pulsante c'è solo se il browser sa registrare.
+- **Fine giro**: `trimStill` (`js/track.js`) toglie i minuti fermi in testa e in coda e sposta `t0`; la diagnostica resta legata
+  all'istante originale (`linkDiag(recT0…)`), e `scripts/ricalcola.mjs` rifà lo stesso taglio.
+- **Piega sbagliata**: `api.skipLean` scrive `skip` (intervalli in ms) nella traccia; `decode` azzera la piega lì, i dati restano.
 
 ## Layout
 
