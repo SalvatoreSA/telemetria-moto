@@ -37,6 +37,16 @@ Le più recenti in fondo.
 | Nel replay due moto alla pari **prima di ogni curva** | Con un distacco solo sull'intero giro le due moto si perdono di vista dopo un chilometro; così si vede chi guadagna in quella curva. |
 | Superare i concorrenti dove si può (22/12/2026) | Analisi di mercato chiesta dal proprietario. Fatti: voce nel casco, partenza senza calibrare, voto per curva, affidabilità in vista, video della curva, garage. Lasciati: navigazione (altri la fanno bene) e classifiche di velocità su strada (pericolose). |
 | Il voto della curva premia la **pulizia**, non velocità né piega | Un voto che sale andando più forte su strada spinge a rischiare. |
+| **Tutto ciò che mancava rispetto ai concorrenti** (23/12/2026, v39) | Richiesta del proprietario («fai tutto ciò che hai elencato»): strade belle e giro ad anello, percorso da seguire, mappa e riepilogo dei propri giri, confronto a tre, foto, meteo, bordo gomma, voce fra piloti, moto del garage nel replay. |
+| Lasciati fuori apposta: navigazione svolta per svolta, autovelox, mappe offline, classifiche di velocità, impennate, soccorsi automatici | Altri lo fanno bene (navigazione), oppure spinge a rischiare (classifiche), oppure non si può garantire (soccorsi: Piega avvisa le persone scelte, non le ambulanze). Il navigatore si apre con un tocco. |
+| Niente ordine per velocità in Esplora, niente velocità massima nel riepilogo | Una classifica di velocità su strada spinge a correre. Nel riepilogo contano strade nuove, curve e piega. |
+| Replay e video con la **forma vera della strada** (mappa) e non con la linea del GPS | Richiesta del proprietario: il GPS taglia i tornanti. Vero: forma, posizione, rilievo, case. Disegno: larghezza, corsia, alberi. Lo dice anche l'app. |
+| Moto scelta per **tipo e colore** (8 tipi), non per modello | Un modello preciso sarebbe un marchio altrui e un catalogo da mantenere. Chi guarda un giro vede tipo e colore, mai nome e chilometri. |
+| Il fanalino del replay è rosso | Eccezione alla regola del rosso: è un oggetto vero, e si accende solo quando i dati dicono che si frena. |
+| Pagina del giro a **schede** (Curve, Guida, Strada, Confronto) con la mappa sempre in vista | Con le funzioni nuove la pagina era lunga dieci schermate. Una domanda per scheda. |
+| Preparazione: **Via** subito, sotto una riga per ogni scelta col suo valore di adesso | Prima di partire si ha il casco in mano: chi non cambia niente fa un tocco solo. |
+| Un pulsante nero solo per pagina | È la cosa da fare adesso; il resto è testo o contorno. |
+| Voce fra piloti da telefono a telefono, senza registrare niente | Il server vede solo gli accordi per collegarsi; se il collegamento diretto non riesce passano i pacchetti di voce, mai salvati. Nessun server di appoggio a pagamento. |
 | Voce spenta di serie, parla solo a curva finita | Non deve distrarre in piega; il fischio è un limite scelto dal pilota. |
 | Senza calibrazione si parte lo stesso; l'avvio resta un tocco | Si calibra da sola. Il permesso dei sensori su iPhone chiede un tocco: niente avvio automatico, ma i minuti fermi si tagliano. |
 | Frase guida: "Un grado alla volta" | Criterio per decidere cosa mostrare: ogni schermata dice di quanto sei migliorato, o dove. Non uno slogan da stampare ovunque. |
@@ -56,6 +66,8 @@ Le più recenti in fondo.
 | GPS non usato per la piega | Sottostima di ~5° in curva (1 punto al secondo). |
 | Massimo di piega = piega tenuta almeno 0,5 s, senza togliere un rumore stimato (dic. 2026) | Toglie metà dell'eccesso del massimo senza ipotesi sul rumore di ogni giro. Provati anche 1 s (le rotonde scendono sotto il vero) e «massimo − rumore misurato sui rettilinei» (il rumore sui rettilinei è più alto di quello in curva: correggeva troppo, 2-4° sotto il vero). |
 | Diagnostica facoltativa con dati grezzi, ultime 5 per persona sul server | Analizzare giri veri senza appesantire il database. |
+| Strade, percorsi e forma vera da **OpenStreetMap**, calcolati prima o sul telefono (23/12/2026) | Nessuna chiave, nessun servizio di percorsi, nessun costo, funziona anche senza rete dove si è già passati. Dettagli in `docs/STRADE.md`. |
+| Foto rifatte sul telefono prima di caricarle | Tolgono posizione, data e modello del telefono nascosti nel file. |
 | Three.js in `vendor/`, fuori da `SHELL` (22/12/2026) | 173 kB compressi che servono solo a chi apre il replay 3D: si scarica alla prima apertura e poi resta in cache. |
 | Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
 | Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |

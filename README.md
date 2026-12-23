@@ -2,6 +2,7 @@
 
 Telemetria per moto dal telefono: velocità, piega, forze G, giri da soli e in gruppo.
 App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.github.io/telemetria-moto/
+Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
 
 ## Cosa fa
 
@@ -81,6 +82,8 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   mappa il tratto mancante è tratteggiato in grigio (in galleria, dove la posizione è stimata, il tratto
   resta colorato ma tratteggiato); dopo un'interruzione la velocità non viene
   ricavata dal punto vecchio.
+- **Pagina del giro**: mappa sempre in vista e quattro schede: **Curve** (una alla volta, col voto), **Guida** (cerchio G, tempo a ogni
+  piega, bordo gomma, consigli), **Strada** (strade belle percorse, foto, meteo, replay 3D) e **Confronto**.
 - **Analisi**: mappa colorata per velocità, piega o G con legenda (sfondo OpenStreetMap scurito, senza
   chiavi; con una chiave CARTO in `js/config.js` si usa la mappa scura di CARTO); dettaglio di una curva alla volta (velocità, piega e frenata/gas ingranditi
   sulla curva, con una frase che la racconta: frenata prima o dentro la curva (sotto 0,35 G «rallenti»,
@@ -98,8 +101,13 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   sbagliata (colpo al telefono) si toglie dal conto, e si può rimettere.
 - **Video della curva**: dal giro o dal replay 3D, verticale, coi gradi misurati e il rallentatore alla corda. Si
   crea sul telefono e si condivide o si salva.
-- **Garage**: le proprie moto, il contachilometri che cresce coi giri registrati e le scadenze a chilometri o a
-  mesi (tagliando, gomme, catena, revisione). Lo vede solo il proprietario; la home avvisa quando una è vicina.
+- **Garage**: le proprie moto, col tipo (naked, sportiva, turistica, enduro, motard, classica, custom, scooter) e il colore: è quella che si
+  vede nel replay e nel video. Il contachilometri cresce coi giri registrati, le scadenze sono a chilometri o a mesi (tagliando, gomme,
+  catena, revisione) e la home avvisa quando una è vicina. Nome e chilometri li vede solo il proprietario.
+- **Bordo gomma**: dalla larghezza della gomma dietro e dalla piega, quanto bordo resta mai toccato (stima, a destra e a sinistra).
+- **Foto lungo il giro**: al massimo 12, al loro posto sulla mappa (dall'ora dello scatto, o trascinate a mano). Prima di
+  caricarle Piega le rifà: posizione, data e modello del telefono nascosti nel file spariscono.
+- **Meteo** alla partenza (Open-Meteo): temperatura, cielo, vento e se la strada poteva essere bagnata.
 - **Analisi AI** (con un pulsante, poi resta salvata): un istruttore di guida sportiva. Nel giro, un
   giudizio in breve sul tuo stile, cosa migliorare in frenata e ingresso e in piega e uscita (ognuno con
   il come; giudica soprattutto le curve più impegnate, perché su strada non tutte si possono fare in modo
@@ -107,15 +115,16 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   come verificarli nell'app; in Home, «Il tuo coach» sull'andamento di tutti i giri (da 3 giri veri in
   su: le prove sotto 1 km non contano): cosa sta migliorando, cosa ti limita, cosa allenare. All'AI vanno
   solo numeri, mai la posizione. Usa modelli gratuiti tramite OpenRouter: a volte sono occupati, si riprova.
-- **Confronto sullo stesso tratto**: si sceglie un altro giro (prima quelli passati dalla stessa zona,
+- **Confronto sullo stesso tratto**: si scelgono uno o due altri giri (prima quelli passati dalla stessa zona,
   anche di altri); Piega trova i tratti percorsi da entrambi nello stesso verso (anche se i giri
   partono in punti diversi o fanno strade in parte diverse), li colora sulla mappa dove si guadagna o
   si perde, e mostra tempi e grafico del distacco metro per metro.
-- **Replay 3D** («Rivedi in 3D» nella pagina del giro): la strada ricostruita dalla traccia, con salite e
-  discese, e la moto che piega dei gradi misurati. Viste da dietro, dal casco, di fianco e dal drone; si gira
-  attorno col dito, si avvicina con due. Rallentatore fino a 0,25×, salto da una curva all'altra, piega di tutto
-  il giro sulla linea del tempo. Con «Affianca un giro» compare una seconda moto viola: partono alla pari
-  prima di ogni curva e si legge chi guadagna. La posizione nella corsia non è misurata, la piega sì.
+- **Replay 3D** («Rivedi in 3D» nella pagina del giro): la **strada vera**, con la forma e le proporzioni della mappa, il rilievo, le case,
+  i boschi, l'acqua e il sole all'ora del giro, e la tua moto che piega dei gradi misurati. Viste da dietro, dal casco, di
+  fianco, dal drone e dall'alto; si gira attorno col dito, si avvicina con due. Rallentatore fino a 0,25×, salto da una curva
+  all'altra, piega di tutto il giro sulla linea del tempo. Con «Affianca» e «Aggiungi» si corre contro uno o due altri giri, tuoi o dei tuoi amici:
+  partono alla pari prima di ogni curva e si legge chi guadagna. La larghezza della strada, la posizione nella corsia e i singoli
+  alberi sono disegno; forma, posizione, quote e piega no. Strade © OpenStreetMap (OpenFreeMap), rilievo Mapterhorn.
 - **Esportazione GPX** (con velocità, piega e G per punto), per Strava, Komoot, Google Earth e simili.
 - **Esportazione CSV**: tutti i canali, un campione per riga (velocità, piega, piega richiesta, G laterale
   calcolata, G longitudinale, imbardata, raggio di curva, quota, precisione GPS), per Excel o altri software.
@@ -127,12 +136,24 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   poco precisi pesano poco: la piega segue il giroscopio finché il GPS torna affidabile.
 - **Registrazione diagnostica** (attiva di serie, si spegne nella pagina di partenza): copia dei dati grezzi di
   sensori e GPS, salvata sul telefono (circa 6 MB l'ora; si tengono le ultime 6). Da Impostazioni →
-  Dati diagnostici si scarica il file o lo si invia per l'analisi (tabelle `diag_uploads` e
+  Registrazioni diagnostiche si scarica il file o lo si invia per l'analisi (tabelle `diag_uploads` e
   `diag_parts`, ultime 5 per persona). Il file si ripassa nel registratore con
   `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`, che rifà la fusione dei sensori e
   stampa cosa ha imparato, piega, urti e curve; `scripts/diag.sh` elenca e scarica quelli inviati.
+- **Strade belle**: 2.936 tratti pieni di curve in Italia, Corsica e subito oltre il confine, scelti dalla forma della strada: curve,
+  tornanti, quota, lunghezza, quanto distano da te. Ogni strada dice quante volte l'hai fatta e con che piega, e i piloti ci segnano asfalto
+  e traffico. Il punteggio non sa niente dell'asfalto: quello lo dicono loro.
+- **Giro ad anello**: «da dove» e quanti chilometri, e Piega mette in fila le strade belle riportandoti a casa evitando le autostrade.
+  Si apre nel navigatore (Google Maps, Mappe di Apple, Waze), si scarica in GPX o si segue sul cruscotto.
+- **Percorso sul cruscotto**: una strada bella, un anello o un giro già fatto (tuo o di un altro) diventa la linea davanti a te, con quanto
+  manca e, se esci, da che parte sta. Niente indicazioni di svolta: per quelle c'è il navigatore.
+- **Mappa delle tue strade e riepilogo**: tutte le strade fatte colorate per piega, e per ogni mese o anno chilometri, strade nuove, curve,
+  piega tipica e voto, con un'immagine da condividere. La velocità non c'è, apposta.
 - **Gruppi**: si creano liberamente, si invita con codice, link o nome utente (notifica).
 - **Uscite di gruppo**: posizione live dei compagni, giri condivisi col gruppo, replay di tutti insieme.
+- **Voce fra piloti** (a scelta): nell'uscita di gruppo ci si parla nel casco, e chi ti segue da casa può parlare con te. Il microfono si
+  apre quando parli e si chiude su vento e motore. L'audio va da telefono a telefono; se la rete non lo permette passa dal server.
+  Niente si registra.
 - **Condivisione**: giri privati, condivisi con persone o con un link, oppure pubblici e cercabili in Esplora.
 - **Posizione live in solitaria**: link «seguimi» a scelta. Chi apre il link vede **il tuo cruscotto dal
   vivo** (piega, velocità, G, massimi, mappa), come se fosse in moto con te, con circa un secondo e mezzo
@@ -144,7 +165,8 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   rigenerabile nelle impostazioni; 5 codici sbagliati bloccano il recupero dell'account per un'ora.
   In più, chi lo permette dalla pagina di un gruppo può farsi reimpostare la password da chi l'ha creato
   (e riceve una notifica quando succede).
-- **Senza rete**: i giri restano sul telefono e si caricano appena c'è connessione.
+- **Senza rete**: i giri restano sul telefono e si caricano appena c'è connessione; gli ultimi 12 giri aperti e le strade già
+  viste si riguardano lo stesso.
 - **Reattività**: l'app si apre dalla copia salvata sul telefono, senza aspettare la rete (una
   versione nuova si scarica in sottofondo e la pagina si ricarica da sola, mai durante un giro: per
   questo a ogni pubblicazione va cambiato `CACHE` in `sw.js`). Le schede si disegnano subito con gli
@@ -163,13 +185,15 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
 
 ## Documentazione per chi ci lavora
 
-`CLAUDE.md` (punto di partenza, regole fisse) e `docs/`: `ARCHITETTURA.md`, `DATI.md`, `SENSORI.md`,
+`CLAUDE.md` (punto di partenza, regole fisse) e `docs/`: `ARCHITETTURA.md`, `DATI.md`, `SENSORI.md`, `STRADE.md`,
 `DECISIONI.md`, `OPERAZIONI.md`, `STATO.md`.
 
 ## Struttura
 
 - `index.html`, `css/`, `js/`: l'app (JavaScript senza build). `js/recorder.js` contiene la fusione dei sensori.
-- `vendor/`: Leaflet e supabase-js.
+- `vendor/`: Leaflet, supabase-js e Three.js.
+- `data/strade/`: catalogo delle strade belle e dei luoghi (`scripts/strade.mjs`), da OpenStreetMap (licenza ODbL).
+- `media/`: video di presentazione.
 - `sw.js`, `manifest.webmanifest`, `icons/`: installazione e notifiche push.
 - `supabase/migrations/`: schema del database e regole di sicurezza (RLS).
 - `supabase/functions/`: `notify` (notifiche push), `account-recovery` (codice di recupero; pubblicata con
@@ -182,7 +206,7 @@ App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.gith
   diagnostico; `track-tests.mjs` controlla curve, interruzioni, GPX e confronto dei tratti (`npm test`
   li esegue entrambi); `replay.mjs` ripassa un file diagnostico; `perf.cjs` misura la reattività su un
   telefono simulato lento (avvio, schede, giro lungo, grafici, mappa, cruscotto);
-  `backend.mjs` controlla regole di accesso e funzioni sul backend vero; `e2e.cjs` prova l'app nel browser.
+  `backend.mjs` controlla regole di accesso e funzioni sul backend vero; `e2e.cjs` prova l'app nel browser, a parti (`test/e2e/`).
   Gli ultimi due creano utenti `zz_…` da cancellare dopo.
 
 ## Backend

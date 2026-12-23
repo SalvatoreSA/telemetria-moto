@@ -1,6 +1,6 @@
 # Stato del progetto
 
-Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 22/12/2026.
+Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 23/12/2026.
 
 ## Fatto e pubblicato
 
@@ -105,6 +105,22 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   musica e interfono, video su iPhone (formato e fluidità), calibrazione automatica dal vivo e su Android.
   Le soglie del voto sono tarate su 5 giri veri: da rivedere coi prossimi.
 
+- **Tutto ciò che mancava rispetto agli altri (23/12/2026, v39)**, chiesto dal proprietario:
+  - **Strade belle**: catalogo di 2.936 tratti (Italia, Corsica, passi di confine) da OpenStreetMap, sulla mappa di Esplora con
+    curve, tornanti, quota e distanza; pagina di ogni strada coi propri passaggi, le medie dei giri pubblici e i giudizi su
+    asfalto e traffico; **giro ad anello** da un punto e per i chilometri chiesti; percorso sul cruscotto (`docs/STRADE.md`).
+  - **Diario**: mappa di tutte le strade fatte colorate per piega, riepilogo di mese e anno con immagine da condividere.
+  - **Pagina del giro**: quattro schede, confronto fra tre giri, bordo gomma usato, foto lungo il percorso, meteo.
+  - **Voce fra piloti** nell'uscita di gruppo e con chi segue il link, da telefono a telefono.
+  - **Moto del garage** (8 tipi, colore) nel replay, nel video e sul fantasma.
+  - **Replay e video con la forma vera della strada**: la traccia si aggancia alla mappa, coi tornanti, il rilievo, le case e la
+    luce dell'ora del giro.
+  - **Revisione dell'interfaccia**: navigazione, preparazione del giro, pagina del giro e impostazioni rifatte per un'app più grande.
+  - **Senza rete**: gli ultimi 12 giri aperti si rivedono; l'app non resta in attesa più di 5 secondi.
+  - **Video di presentazione** (76 s, `media/piega.mp4`), anche nella pagina di accesso.
+  **Mai provati su un telefono vero o in moto**: fantasma, replay 3D (fluidità), voce fra piloti (consumo, interfono, rete mobile), video della curva su
+  iPhone, calibrazione automatica, foto dalla galleria. La prova del backoffice nel browser non è stata rifatta (vedi `docs/OPERAZIONI.md`).
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).
@@ -146,9 +162,13 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   Verificata con le strade di OpenStreetMap su 27 curve: non peggiora nulla, ma i dati esterni non distinguono
   il valore esatto (sposta la media in curva di 0,2-0,3°). Pesa sui picchi: piazza Sannazaro 31,1° → 29,4°.
 
-- Replay 3D: strada larga 6,4 m uguale ovunque e quote dal GPS del telefono (qualche metro di errore); il terreno
-  attorno è un'interpolazione delle quote della strada, non la montagna vera. Nei giri di prima del 17/12, senza posizione rifinita,
-  la linea viene lisciata di più.
+- Replay 3D: larghezza dell'asfalto, posizione nella corsia e alberi sono disegno (la mappa non li dice). Senza rete, o dove nessuna
+  strada della mappa torna con la traccia, resta la linea del GPS su un terreno liscio.
+- Voce fra piloti: senza un server di appoggio, quando due reti mobili non si lasciano collegare la voce passa a pacchetti dal canale
+  Realtime: circa mezzo secondo di ritardo e un tetto di traffico al mese (piano gratuito di Supabase: 2 milioni di messaggi).
+- Strade belle: il punteggio viene dalla forma, non sa niente di asfalto e traffico (li dicono i giudizi). Le strade nuove o chiuse
+  arrivano solo rifacendo il catalogo.
+- Giri salvati prima del 23/12: il numero di curve nell'elenco può essere diverso di una da quello della pagina del giro.
 - Fantasma: serve un giro già salvato sulla stessa strada e nello stesso verso; il distacco ha l'errore del GPS (qualche decimo).
 
 ## Idee non ancora decise

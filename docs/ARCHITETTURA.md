@@ -23,10 +23,17 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/app.js` | Avvio, tabella `ROUTES` (hash `#/...`), barra di navigazione unica (`nav(tab)`), `topbar()`, ridisegno "soft" quando arrivano dati nuovi, ascolto realtime delle notifiche, ricarica quando il service worker ha una versione nuova (mai durante un giro). |
 | `js/api.js` | Tutto l'accesso a Supabase. `cached(name, fn)` = letture con cache in memoria + `localStorage` (`piega_cache`), la pagina si disegna subito coi dati vecchi e si ridisegna se cambiano (`onFresh`). **Ogni scrittura chiama `changed()`**. Anche upload dei giri in sospeso, diagnostica, funzioni admin. |
 | `js/ui.js` | `$`, `esc` (sempre per l'HTML!), toast, `sheet`/`confirmBox`/`promptBox`, formati numerici italiani, icone `I`, `isComputer()`, il segno `LOGO` e la striscia della piega `leanStrip` (firma dell'identità). |
-| `js/views/misc.js` | Home, accesso/registrazione/recupero, notifiche, impostazioni (diagnostica, link admin), allarme, "segui". |
+| `js/views/home.js` | Home: cosa fare adesso, massimi e andamento degli ultimi 10 giri, inviti, scadenze della moto. |
+| `js/views/misc.js` | Accesso/registrazione/recupero (con il video di presentazione, `media/`), notifiche, allarme, «segui» (`viewFollow`). |
+| `js/views/settings.js` | Impostazioni, una riga per argomento con la sua pagina. |
 | `js/cockpit.js` | Il cruscotto, uno solo: markup (`cockpitHTML`), scrittura dei valori (`cockpitUI`) e mappa con la strada davanti in alto (`roadMap`). Lo usano il pilota (`record.js`) e chi segue il link (`viewFollow` in `misc.js`). |
-| `js/views/record.js` | Preparazione (calibrazione, passi facoltativi, opzioni), giro (sensori → cruscotto, posizione live, diretta per chi segue), compagni dell'uscita sulla mappa, allarme caduta, salvataggio. Su computer mostra solo la spiegazione. |
-| `js/views/rides.js` | Elenco giri, pagina del giro (mappa + grafici + curve + confronto + GPX), Esplora, giro condiviso via link. |
+| `js/views/start.js` | Preparazione del giro: calibrazione e passi facoltativi, moto, fantasma, percorso, voce, chi ti segue. Su computer mostra solo la spiegazione. |
+| `js/views/record.js` | Il giro: sensori → cruscotto, posizione live, diretta per chi segue, compagni dell'uscita sulla mappa, voce fra piloti, allarme caduta, salvataggio. |
+| `js/views/rides.js` | Elenco dei giri. |
+| `js/views/ride.js` | Pagina del giro, a schede: Curve, Guida, Strada, Confronto; mappa sempre in vista. Vale anche per il giro condiviso via link. |
+| `js/views/ride-sheets.js` | Pannelli della pagina del giro: scelta del giro da confrontare, menu ⋯ (qualità dei dati, esportazioni, moto, elimina), condivisione. |
+| `js/views/diary.js`, `js/recap.js` | Diario: mappa di tutte le proprie strade colorate per piega, riepilogo di mese e anno, immagine da condividere. `recap.js` è puro. |
+| `js/views/explore.js`, `js/views/road.js` | Esplora (strade belle, giro ad anello, giri dei piloti) e pagina di una strada bella → `docs/STRADE.md`. |
 | `js/views/groups.js` | Gruppi, inviti, membri, uscite di gruppo (live + replay). |
 | `js/views/admin.js` | Backoffice (`#/admin`): panoramica, utenti, giri, diagnostica (scaricabile), allarmi. |
 | `js/recorder.js` | Fusione sensori, calibrazione, rilevamento caduta → `docs/SENSORI.md`. |
@@ -35,7 +42,12 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/score.js` | **Voto delle curve** (`curveScore`, `rideScore`) e affidabilità della piega (`leanTrust`). Puro, locale, niente AI. |
 | `js/voice.js` | **Voce nel casco**: `Narrator` (puro: campioni → frasi e fischi) e uscita audio (`speechSynthesis`, `prime()` va chiamata dentro un tocco). |
 | `js/garage.js`, `js/views/garage.js` | Scadenze (conti puri) e pagina `#/garage`. |
-| `js/path3d.js` | Strada in 3D dalla traccia (puro): posizione, quota e direzione lisciate (`buildPath`), linea ogni metro (`centreline`), due giri affiancati (`pairer`). |
+| `js/bikes.js`, `js/bike3d.js` | Gli otto tipi di moto (misure, colori) e il modello 3D disegnato dal codice: nessun file 3D da scaricare. Serve al garage, al replay e al video. |
+| `js/radio.js`, `js/voice-gate.js` | **Voce fra piloti**: collegamento diretto da telefono a telefono (WebRTC) con ripiego a pacchetti dal canale Realtime; microfono che si apre sulla voce e chiude su vento e motore (puro, provato in Node). |
+| `js/roads.js`, `js/roadnet.js`, `js/places.js`, `js/route.js`, `js/mvt.js`, `js/polyline.js`, `js/sketch.js` | Catalogo delle strade belle, percorsi, luoghi, percorso da seguire, lettore dei riquadri vettoriali, linee compatte → `docs/STRADE.md`. |
+| `js/roadfit.js`, `js/world3d.js`, `js/terrain.js` | Forma vera della strada, mondo e rilievo del replay 3D → `docs/STRADE.md`. |
+| `js/photos.js`, `js/weather.js`, `js/tyre.js` | Foto lungo il giro (rimpicciolite e senza dati nascosti), meteo alla partenza (Open-Meteo), bordo gomma usato stimato dalla piega. |
+| `js/path3d.js` | Strada in 3D dalla traccia (puro): posizione, quota e direzione lisciate (`buildPath`), linea ogni metro (`centreline`), giri affiancati (`pairer`). |
 | `js/replay3d.js` | **Replay 3D** a tutto schermo (`openReplay`, blocco `.r3d`): scena, moto, telecamere, comandi. Importa `vendor/three.module.min.js` (Three.js 0.170, MIT); si carica con `import()` solo quando si preme «Rivedi in 3D». |
 | `js/diag.js` | Registrazione diagnostica (dati grezzi su IndexedDB, compressi, invio a pezzi) e misure di consumo. |
 | `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; piega del cruscotto ad arco di segmenti (`leanGaugeSVG`, `setLeanGauge`, `setLeanMax`) e molla smorzata `follower` per i segmenti e il pallino G; mappa Leaflet (OSM scurita, o CARTO con chiave). |
@@ -53,10 +65,16 @@ GitHub Pages serve i file così come sono (nessuna build).
   sulla stessa strada e nello stesso verso, sgancio dopo 5 s fuori strada. Il distacco conta solo il tempo in
   marcia, **+ = vantaggio** (come nel confronto); oltre 30 s si riparte alla pari ma il totale resta. Fra più
   giri vince il più veloce sui prossimi 3 km. A giro salvato `sessionStorage.piega_cmp` apre la pagina già in confronto.
-- **Replay 3D**: usa i campioni già caricati dalla pagina del giro (quindi anche dei giri condivisi). Il tempo
-  salta soste e buchi; con due giri si riparte alla pari prima di ogni curva (`pairer`). La seconda moto corre
-  sulla linea della prima, spostata di lato: il GPS non distingue la traiettoria nella corsia. Tasto Indietro =
-  chiude il replay (`history.pushState`); `.r3d` blocca ridisegni e ricariche come `.dash`.
+- **Replay 3D**: usa i campioni già caricati dalla pagina del giro (quindi anche dei giri condivisi). La moto corre sulla strada
+  della mappa (`docs/STRADE.md`), col tipo e il colore del garage (`bike_look`). Il tempo salta soste e buchi; con due o tre giri si
+  riparte alla pari prima di ogni curva (`pairer`). Le altre moto corrono sulla linea della prima, spostate di lato: il GPS non
+  distingue la traiettoria nella corsia. Tasto Indietro = chiude il replay (`history.pushState`); `.r3d` blocca ridisegni e ricariche come `.dash`.
+  Il mondo si costruisce a pezzi, **un lavoro per fotogramma** (`js/world3d.js`): mai fare tutto un tratto in una volta, scatta. Sotto le
+  gomme c'è un'ombra di contatto disegnata (`touch` in `bike3d.js`): resta anche quando il telefono spegne le ombre vere.
+- **Letture**: `api.cached` unisce le richieste uguali in corso (`flying`) e, durante il disegno di una pagina, `app.js` segna ciò che ha letto
+  (`loadingReads`): se intanto arriva un dato più fresco la pagina si ridisegna una volta sola, alla fine.
+- **Senza rete**: `api.getRide` tiene in IndexedDB gli ultimi 12 giri aperti (`KEPT`) e li usa se la rete manca o non risponde entro 5 s;
+  `api.noNet(e)` riconosce l'errore di rete dagli altri. Strade belle e riquadri di mappa già visti restano nelle cache del service worker.
 - **Uscita di gruppo**: `group_sessions`; durante il giro `live_positions` ogni pochi secondi; la vista
   gruppo legge le posizioni dei compagni; il giro salvato porta `group_id`/`session_id`.
 - **Allarme caduta**: `Recorder` rileva urto + moto a terra + ferma → schermata `.alarm` 30 s → riga
@@ -93,8 +111,8 @@ GitHub Pages serve i file così come sono (nessuna build).
   così scorrono fluidi anche con la rete che va a scatti.
 - **Computer / schermi ≥ 960 px**: la stessa `.nav` diventa barra laterale (logo, schede,
   Impostazioni in fondo; gli elementi `.nside` esistono solo lì), `#app` parte dopo la barra,
-  pagine fino a 1120 px, elenchi su due colonne, pagina del giro con mappa (fissa) e grafici
-  affiancati (`.rgrid`), pannelli come finestre centrate, hover col mouse. Si registra solo dal
+  pagine fino a 1120 px, elenchi su due colonne, pagina del giro con mappa (fissa) e schede
+  affiancate (`.rgrid`), pannelli come finestre centrate, hover col mouse. Si registra solo dal
   telefono: `isComputer()` (nessun puntatore "a dito" e nessun punto di tocco) mostra la spiegazione.
 
 ## Convenzioni di codice

@@ -11,11 +11,14 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `group_members` | `role` owner/member, `allow_reset` (il creatore può reimpostare la password) | membri dello stesso gruppo |
 | `group_invites` | inviti per nome utente | invitato e chi invita |
 | `group_sessions` | uscite di gruppo (`ended_at` null = in corso) | membri |
-| `rides` | riepilogo del giro (distanza, massimi, bbox, `visibility` private/public, `share_token`, `link_shared`, gruppo/uscita) | `can_view_ride`: proprietario, pubblico, gruppo, condivisi |
+| `rides` | riepilogo del giro (distanza, massimi, bbox, `visibility` private/public, `share_token`, `link_shared`, gruppo/uscita) e, da v39, i conti per elenchi e mappe: `sketch` (traccia leggera con la piega, `js/sketch.js`), `curves`, `score` (voto medio), `lean_typ` (piega tipica), `weather` (meteo alla partenza), `roads_v` (versione del catalogo con cui si sono cercate le strade belle) | `can_view_ride`: proprietario, pubblico, gruppo, condivisi |
 | `ride_tracks` | traccia codificata (`js/track.js`, formato `v:1`, differenze intere; da dic. 2026 anche `w` imbardata, `q` precisione GPS, `ng` senza GPS e `quality`, la qualità dei dati (con `yaw_lean`, uso della piega dalla rotazione in curva, `height`, altezza del telefono stimata, e `motion`, rifinitura di velocità e posizione a fine giro): campi in più nel JSON, nessuna migrazione) | come il giro |
-| `bikes` | moto: nome, contachilometri `odo_km` letto in data `odo_at` (da lì si sommano i giri) | solo il proprietario |
+| `bikes` | moto: nome, `kind` (8 tipi, `js/bikes.js`), `color`, `tyre_w` (gomma dietro, mm), contachilometri `odo_km` letto in data `odo_at` (da lì si sommano i giri) | solo il proprietario; chi vede un giro riceve solo tipo e colore (`bike_look`) |
 | `bike_services` | scadenze: `every_km` e/o `every_months`, ultima volta `last_km`, `last_on` | solo il proprietario della moto |
 | `ride_shares` | condivisione con persone | proprietario e destinatario |
+| `ride_photos` | foto del giro (al massimo 12): percorso nel contenitore privato `foto`, punto e istante sulla traccia | chi vede il giro; le aggiunge, sposta e toglie il proprietario |
+| `road_rides` | strade belle percorse da un giro: verso, curve, piega tipica e massima, voto | il proprietario e, per i giri pubblici, tutti |
+| `road_reviews` | giudizio di un pilota su una strada: asfalto e traffico da 1 a 3 (con nome e posizione della strada) | solo il proprio; gli altri vedono le medie con `roads_info` |
 | `live_positions` | ultima posizione (una riga per utente), `follow_token`, `notify_ids` | compagni dell'uscita / persone scelte |
 | `alerts` | allarmi caduta, `notify_ids`, `status` sent/resolved | autore, destinatari, gruppo dell'uscita |
 | `notifications` | notifiche in app (invite, alert, session, share) | solo il destinatario |
@@ -32,12 +35,25 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
 ## Funzioni SQL (RPC) principali
 
 - Gruppi: `group_preview(code)`, `join_group(code)`, `answer_invite(invite, accept)`, `is_group_member`, `is_group_owner`, `session_group`.
-- Giri: `can_view_ride(rid)`, `get_shared_ride(token)`, `search_public_rides(...)` (Esplora), trigger `check_ride_group`, `detach_group_rides` (giri restano se il gruppo è eliminato).
+- Gruppi: `my_invites()` dà i propri inviti in attesa col nome del gruppo e di chi invita. Serve perché chi è invitato non è ancora
+  membro e non può leggere `groups`; il codice del gruppo non esce mai da qui.
+- Giri: `can_view_ride(rid)`, `get_shared_ride(token)` (con aspetto della moto e foto), `search_public_rides(...)` (Esplora: con `sketch`, curve e voto;
+  **nessun ordine per velocità**), trigger `check_ride_group`, `detach_group_rides` (giri restano se il gruppo è eliminato).
+  I conti del giro si fanno sulla traccia **come si salva** (`saveRide`: `decode(encode(…))`): così elenco, pagina e riepilogo dicono lo stesso numero di curve.
+- Strade: `roads_info(ids)` (al massimo 100): medie dei giri pubblici, giudizi senza dire di chi, i propri giri e il proprio giudizio.
+- `bike_look(rides)`: campo calcolato, tipo e colore della moto del giro. Vale il permesso di vedere quel giro.
 - Garage: `my_garage()` (moto, chilometri di adesso, numeri dei giri, scadenze; con i permessi di chi chiama). `rides.bike_id` lega il giro
   alla moto; il trigger `check_ride_bike` lo azzera se la moto è di un altro; eliminata la moto, il giro resta.
 - Live: `get_follow_position(token)` (link "seguimi", anche senza accesso). Il cruscotto dal vivo per chi
   segue passa da un canale Realtime broadcast `cockpit:<token>` (nessuna tabella, niente salvato; il token
   segreto del link fa da chiave, come per `get_follow_position`).
+- **Voce** (`js/radio.js`, `api.voiceChannel`): nell'uscita di gruppo il canale Realtime `voce:<uscita>` è **privato**, ed entra solo chi è del gruppo
+  finché l'uscita è in corso (`can_join_voice(topic)`, regole su `realtime.messages`); con chi segue il link il canale è `voce-link:<token>`, e il token
+  segreto fa da chiave come per la diretta. Ci passano gli accordi per collegarsi e, se due telefoni non riescono a parlarsi direttamente, i
+  pacchetti di voce compressi. Niente si salva.
+- **Foto**: contenitore privato `foto` (`utente/giro/id.jpg`, solo JPEG fino a 1,5 MB). `can_view_photo(file)`: chi vede il giro vede le sue foto; con
+  il solo link si apre una foto di cui si conosce il nome, ma non si può chiedere l'elenco. L'app rifà l'immagine prima di caricarla
+  (`js/photos.js`): dentro non restano posizione, data né modello del telefono.
 - Account: `username_taken`, `has_recovery_code`, `recovery_check`, `claim_push_subscription`.
 - Diagnostica: trigger `diag_keep_last`.
 - **Admin** (tutte `security definer`, controllano `is_admin()` e altrimenti errore `not_admin`):

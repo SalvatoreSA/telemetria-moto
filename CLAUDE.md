@@ -40,18 +40,21 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 | Piega, G, calibrazione, caduta, sensori | `docs/SENSORI.md` | `js/recorder.js`, `test/sim-lib.mjs`, `test/sim-recorder.mjs`, `test/replay.mjs` |
 | Database, regole di accesso, funzioni edge, admin | `docs/DATI.md` | `supabase/migrations/`, `supabase/functions/`, `js/api.js` |
 | Test, pubblicazione, SQL, diagnostica, ambiente | `docs/OPERAZIONI.md` | `scripts/`, `test/` |
-| Voto delle curve, voce, video, garage | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/score.js`, `js/voice.js`, `js/replay3d.js`, `js/garage.js`, `js/views/garage.js` |
-| Fantasma in sella, replay 3D | `docs/ARCHITETTURA.md` (Flussi) | `js/ghost.js`, `js/path3d.js`, `js/replay3d.js` |
+| Pagine del giro, home, impostazioni, preparazione | `docs/ARCHITETTURA.md` | `js/views/ride.js`, `js/views/ride-sheets.js`, `js/views/home.js`, `js/views/settings.js`, `js/views/start.js`, `js/views/diary.js`, `js/recap.js` |
+| Voto delle curve, voce nel casco, garage | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/score.js`, `js/voice.js`, `js/garage.js`, `js/bikes.js`, `js/views/garage.js` |
+| Voce fra piloti | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/radio.js`, `js/voice-gate.js`, `api.voiceChannel` |
+| Strade belle, giro ad anello, percorsi, luoghi | `docs/STRADE.md` | `js/roads.js`, `js/roadnet.js`, `js/places.js`, `js/route.js`, `js/views/explore.js`, `js/views/road.js`, `scripts/strade.mjs` |
+| Fantasma in sella, replay 3D, video della curva | `docs/ARCHITETTURA.md` (Flussi), `docs/STRADE.md` | `js/ghost.js`, `js/path3d.js`, `js/replay3d.js`, `js/roadfit.js`, `js/world3d.js`, `js/bike3d.js` |
 | Cosa è fatto, cosa manca, limiti noti | `docs/STATO.md` | — |
 | Funzioni dal punto di vista di chi usa l'app | `README.md` | — |
 
 ## Prima di chiudere un lavoro (checklist)
 
 - `npm test` (simulatore sensori + tracce): tutti i controlli devono passare.
-- Se tocchi l'interfaccia: e2e locale (`SAFE=1 node test/e2e.cjs`, con server su :8080) e guarda le
-  schermate (`SHOTS=cartella`), sia telefono sia PC.
+- Se tocchi l'interfaccia: e2e locale (`SAFE=1 node test/e2e.cjs`, con server su :8080; o solo le parti toccate, es.
+  `node test/e2e.cjs giro pc`) e guarda le schermate (`SHOTS=cartella`), sia telefono sia PC.
 - Se tocchi il database: migrazione nuova + registrata + `node test/backend.mjs` + riassunto al proprietario.
-- **Cambia `CACHE` in `sw.js`** a ogni pubblicazione (altrimenti i telefoni tengono la versione vecchia).
+- **Cambia `CACHE` in `sw.js`** a ogni pubblicazione (altrimenti i telefoni tengono la versione vecchia); i file js nuovi vanno in `SHELL`.
 - Aggiorna i documenti toccati (questo file, `docs/*`, `README.md`) e `docs/STATO.md`.
 - Commit in italiano, push su `main`, verifica che Pages serva il nuovo `sw.js`, e2e sul sito vero,
   poi cancella gli utenti di prova `zz_…`. Dettagli in `docs/OPERAZIONI.md`.
