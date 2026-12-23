@@ -523,14 +523,21 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 /* replay 3D (js/replay3d.js): strumento nero a tutto schermo, la scena sotto e i numeri sopra */
 .r3d { position: fixed; inset: 0; z-index: 110; background: #07080a; overflow: hidden; user-select: none; -webkit-user-select: none; }
 .r3d > canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-.r3-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: calc(8px + var(--safe-t)) calc(12px + var(--safe-r)) 18px calc(8px + var(--safe-l)); background: linear-gradient(#07080a, rgba(7,8,10,0)); pointer-events: none; }
+.r3-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: calc(8px + var(--safe-t)) calc(12px + var(--safe-r)) 40px calc(8px + var(--safe-l)); background: linear-gradient(rgba(7,8,10,.94), rgba(7,8,10,.72) 52%, rgba(7,8,10,0)); pointer-events: none; }
 .r3-top .btn { pointer-events: auto; } .r3-top .btn.icon { border-color: transparent; }
 .r3-top .btn.sm { background: rgba(23,24,28,.85); border-color: #3a3d45; min-height: 42px; }
 .r3-t { flex: 1; min-width: 0; } .r3-t b, .r3-t span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.r3-t span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.r3-gap { position: absolute; left: calc(12px + var(--safe-l)); top: calc(74px + var(--safe-t)); padding: 8px 14px 8px 12px; background: rgba(12,13,16,.86); border-left: 3px solid var(--ghost); max-width: 60%; pointer-events: none; }
+.r3-t span { font-size: 13px; color: #d3d6dc; font-variant-numeric: tabular-nums; }
+.r3-side { position: absolute; left: calc(12px + var(--safe-l)); right: calc(12px + var(--safe-r)); top: calc(74px + var(--safe-t)); pointer-events: none; display: flex; gap: 8px; align-items: flex-start; }
+.r3-map { width: 116px; height: 116px; display: block; flex: none; }
+.r3-gap { padding: 8px 12px 4px; background: rgba(12,13,16,.86); min-width: 0; }
+.r3-gap > div { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 14px; }
+.r3-gap[hidden] { display: none; }
+.r3-load { position: absolute; left: 0; right: 0; top: 42%; margin: 0; text-align: center; color: #eceef1; pointer-events: none; } .r3-load[hidden] { display: none; }
+.r3-load span { padding: 10px 16px; background: rgba(12,13,16,.86); }
+.r3-cr { position: absolute; right: calc(10px + var(--safe-r)); bottom: calc(100% + 0px); font-size: 10px; color: rgba(236,238,241,.75); text-shadow: 0 1px 2px #000; pointer-events: none; }
 .r3-gap small, .r3-gap span { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.r3-gap span { color: var(--ghost); } .r3-gap b { font: extra-condensed 800 40px/1 var(--display); font-variant-numeric: tabular-nums; }
+.r3-gap span { margin-bottom: 4px; } .r3-gap p { margin: 0; min-width: 0; } .r3-gap p[hidden] { display: block; visibility: hidden; } .r3-gap b { display: block; font: extra-condensed 800 38px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .r3-gap b.ok { color: var(--ok); } .r3-gap b.ko { color: var(--bad); }
 .r3-bot { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px calc(14px + var(--safe-r)) calc(12px + var(--safe-b)) calc(14px + var(--safe-l)); background: linear-gradient(rgba(7,8,10,0), rgba(7,8,10,.9) 34%); pointer-events: none; }
 .r3-bot button, .r3-bot input { pointer-events: auto; }
@@ -584,7 +591,7 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 
 /* ---------------------------------------------------------------- video dal replay 3D */
 .r3d.filming > canvas { object-fit: contain; pointer-events: none; }
-.r3d.filming .r3-top, .r3d.filming .r3-bot, .r3d.filming .r3-gap { visibility: hidden; }
+.r3d.filming .r3-top, .r3d.filming .r3-bot, .r3d.filming .r3-side, .r3d.filming .r3-cr { visibility: hidden; }
 .r3-rec { position: absolute; left: 16px; right: 16px; bottom: calc(20px + var(--safe-b)); z-index: 2; display: grid; gap: 10px; padding: 14px; max-width: 420px; margin: 0 auto; background: rgba(12,13,16,.94); border: 1px solid #3a3d45; }
 .r3-rec[hidden] { display: none; }
 

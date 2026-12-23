@@ -241,10 +241,14 @@ export function fitPath(A, net, i0, i1, m0 = i0, m1 = i1) {
     }
     for (let a = 0; a < sObs.length; a++) if (isNaN(sObs[a])) { let b = a; while (isNaN(sObs[b])) b++; const d0 = pts[r.j0 + a - 1].d, d1 = pts[r.j0 + b].d, s0 = sObs[a - 1]; for (let q = a; q < b; q++) sObs[q] = s0 + (sObs[b] - s0) * (pts[r.j0 + q].d - d0) / (d1 - d0 || 1); a = b; }
     const D0 = pts[r.j0].d, D1 = pts[r.j0 + sObs.length - 1].d; if (P.length < 2 || len < 25 || D1 - D0 < 25) continue;
-    const c = spline(P), m = c.x.length, soft = new Float64Array(m).fill(1.4);
+    // dove la mappa ha pochi punti la curva si concentra sui vertici: si arrotonda in proporzione al passo fra loro
+    const c = spline(P), m = c.x.length, soft = new Float64Array(m), gapv = P.map((p, i) => Math.max(1.4, Math.min(6, 0.24 * Math.min(i ? Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1]) : 1e9, i < P.length - 1 ? Math.hypot(P[i + 1][0] - p[0], P[i + 1][1] - p[1]) : 1e9))));
+    for (let a = 0; a < m;) { let b = a; while (b < m - 1 && c.v[b + 1] === c.v[a]) b++; const u = gapv[c.v[a]], w = gapv[Math.min(P.length - 1, c.v[a] + 1)]; for (let k = a; k <= b; k++) soft[k] = u + (w - u) * (k - a) / (b - a + 1); a = b + 1; }
     for (const h of c.hard) for (let k = 0; k < m; k++) { const u = Math.abs(c.s[k] - h); if (u < 22) soft[k] = Math.max(soft[k], 1.4 + 2.8 * Math.exp(-((u / 9) ** 2))); }
     const X = blur(c.x, i => soft[i]), Y = blur(c.y, i => soft[i]);
     const wd = blur(c.v.map(i => { const l = att[i + 1] || att[i]; return roadWidth(l.cls, l.one, l.ramp); }), () => 5), ln = blur(c.v.map(i => { const l = att[i + 1] || att[i]; return laneOf(roadWidth(l.cls, l.one, l.ramp), l.one); }), () => 7);
+    // in un tornante a destra molto stretto non si sta al centro della corsia: si allarga verso la mezzeria
+    const lk = Float64Array.from(ln, (v, k) => { const h = Math.min(5, k, m - 1 - k); if (h < 2 || v <= 0) return v; const u = Math.atan2(X[k] - X[k - h], Y[k] - Y[k - h]) - Math.atan2(X[k + h] - X[k], Y[k + h] - Y[k]), t = ((u + 3 * Math.PI) % (2 * Math.PI)) - Math.PI, c = t / h; return c > 0.03 ? Math.min(v, Math.max(0.1, 1 / c - 5)) : v; }), lane = blur(lk, () => 6);
     // metri lungo la strada a ogni punto osservato: l'errore del GPS si media, la velocità resta quella misurata,
     // e il punto esatto lo dice la piega (la strada gira dove la moto era piegata)
     const e = blur(sObs.map((s, j) => s - (pts[r.j0 + j].d - D0)), () => 4), ia = idx[r.j0], ib = idx[r.j0 + sObs.length - 1];
@@ -259,7 +263,7 @@ export function fitPath(A, net, i0, i1, m0 = i0, m1 = i1) {
       while (kk < m - 2 && c.s[kk + 1] <= s) kk++; const w = c.s[kk + 1] - c.s[kk], f = kk + (w > 0 ? Math.max(0, Math.min(1, (s - c.s[kk]) / w)) : 0);
       const o = i - m0; ox[o] = lerpAt(X, f); oz[o] = lerpAt(Y, f); on[o] = 1;
       if (i >= i0 && i <= i1) {
-        A.w[i] = lerpAt(wd, f); A.lane[i] = lerpAt(ln, f); A.lv[i] = (att[c.v[Math.round(f)] + 1] || att[c.v[Math.round(f)]]).lv; A.fit[i] = 1;
+        A.w[i] = lerpAt(wd, f); A.lane[i] = lerpAt(lane, f); A.lv[i] = (att[c.v[Math.round(f)] + 1] || att[c.v[Math.round(f)]]).lv; A.fit[i] = 1;
         const a = Math.max(0, f - 2), b = Math.min(m - 1, f + 2), h = Math.atan2(lerpAt(X, b) - lerpAt(X, a), -(lerpAt(Y, b) - lerpAt(Y, a)));
         let u = (h - A.raw.hd[i]) % (2 * Math.PI); if (u > Math.PI) u -= 2 * Math.PI; if (u < -Math.PI) u += 2 * Math.PI; A.hd[i] = A.raw.hd[i] + u;
       }

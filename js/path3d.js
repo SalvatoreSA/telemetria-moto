@@ -134,10 +134,10 @@ export function locate(arr, t, hint = 0) {
   const w = arr[i + 1] - arr[i];
   return { i, f: w > 0 ? Math.max(0, Math.min(1, (t - arr[i]) / w)) : 0 };
 }
-const KEYS = ['x', 'y', 'z', 'hd', 'lean', 'body', 's', 'gx', 'gy'];
+const KEYS = ['x', 'y', 'z', 'hd', 'lean', 'body', 's', 'gx', 'gy'], ROAD = [...KEYS, 'w', 'lane'];
 export function poseAt(p, { i, f }) {
   const j = Math.min(p.n - 1, i + 1), o = { i };
-  for (const k of KEYS) o[k] = p[k][i] + (p[k][j] - p[k][i]) * (p.seg[i] === p.seg[j] ? f : 0);
+  for (const k of p.lane ? ROAD : KEYS) o[k] = p[k][i] + (p[k][j] - p[k][i]) * (p.seg[i] === p.seg[j] ? f : 0);
   return o;
 }
 
