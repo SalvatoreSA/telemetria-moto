@@ -1,5 +1,5 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v41';
+const CACHE = 'piega-v42';
 // tile delle mappe: cache a parte, che resta fra una versione e l'altra. 'piega-tiles' (vecchia) conteneva le tile CARTO
 // con la filigrana "API KEY REQUIRED" e viene buttata all'aggiornamento.
 const TILES = 'piega-tiles-2';
@@ -11,7 +11,7 @@ const ROADS = 'piega-strade-1';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'vendor/fonts/archivo.woff2',
   'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js',
-  'js/api.js', 'js/app.js', 'js/bike3d.js', 'js/bikes.js', 'js/charts.js', 'js/coach.js', 'js/cockpit.js',
+  'js/api.js', 'js/app.js', 'js/avvio.js', 'js/bike3d.js', 'js/bikes.js', 'js/charts.js', 'js/coach.js', 'js/cockpit.js',
   'js/config.js', 'js/diag.js', 'js/garage.js', 'js/ghost.js', 'js/idb.js', 'js/map.js', 'js/mvt.js', 'js/path3d.js',
   'js/photos.js', 'js/places.js', 'js/polyline.js', 'js/radio.js', 'js/recap.js', 'js/recorder.js', 'js/replay3d.js',
   'js/roadfit.js', 'js/roadnet.js', 'js/roads.js', 'js/route.js', 'js/score.js', 'js/sketch.js', 'js/terrain.js',

@@ -24,7 +24,13 @@ function watch(page, who, allow) {
   page.on('pageerror', e => errs.push(`${who}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource|WebSocket connection/.test(m.text()) && !(allow && allow.test(m.text()))) errs.push(`${who}: ${m.text().slice(0, 200)}`); });
   page.on('requestfailed', r => { if (OURS(r.url()) && !/ERR_ABORTED|ERR_INTERNET_DISCONNECTED/.test(r.failure()?.errorText || '') && !(allow && allow.test(r.url()))) errs.push(`${who}: non riuscita ${r.url()} ${r.failure()?.errorText}`); });
-  page.on('response', r => { if (r.status() >= 400 && OURS(r.url()) && !(allow && allow.test(r.url()))) errs.push(`${who}: HTTP ${r.status()} ${r.url()}`); });
+  // un file del sito rifiutato una volta (GitHub Pages: 503 nei minuti dopo una pubblicazione) e poi arrivato si scrive, ma non è un errore
+  const late = new Map();
+  page.on('response', r => {
+    const u = r.url(); if (!OURS(u) || (allow && allow.test(u))) return;
+    if (r.status() >= 400) { const m = `${who}: HTTP ${r.status()} ${u}`; errs.push(m); if (r.status() === 503 && u.startsWith(BASE)) late.set(u, m); }
+    else if (late.has(u)) { errs.splice(errs.indexOf(late.get(u)), 1); late.delete(u); console.log(`NOTA il sito ha rifiutato una volta ${u}, poi l'ha dato`); }
+  });
 }
 
 // Un telefono (o un computer, con pc) con la sua pagina. allow: indirizzi o messaggi che in questa prova possono fallire.

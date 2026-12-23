@@ -4,6 +4,16 @@ part(async browser => {
   // il 400 del codice sbagliato è voluto; e uscendo da un account appena cancellato il server risponde che non c'è
   const t = await open(browser, { allow: /functions\/v1\/account-recovery|auth\/v1\/(token|logout)/ }), { page } = t, eye = () => page.getAttribute('#p', 'type');
 
+  // ---------------------------------------------------------------- il sito rifiuta un file alla prima visita
+  {
+    const v = await open(browser, { who: 'prima visita', allow: /js\/app\.js/, extra: { serviceWorkers: 'block' } }); let n = 0, refuse = 1;
+    await v.ctx.route('**/js/app.js', r => (n++ < refuse ? r.fulfill({ status: 503, body: '' }) : r.continue()));
+    await v.go('', '#af'); ok('il sito rifiuta un file una volta: la pagina si ricarica da sola', n === 2, `chiesto ${n} volte`);
+    n = 0; refuse = 1e9; await v.page.reload(); const box = await v.page.waitForSelector('#avvio', { timeout: 15000 }).then(e => e.innerText()).catch(() => '');
+    ok('se continua a rifiutarlo lo dice, senza girare a vuoto', /non si è caricata tutta.*Riprova/s.test(box) && n <= 2, `${box.replace(/\s+/g, ' ')} · chiesto ${n} volte`); await v.shot('00-sito-che-rifiuta');
+    refuse = 0; await v.page.click('#avvio button'); ok('«Riprova» la fa partire', !!(await v.page.waitForSelector('#af', { timeout: 15000 }).catch(() => null))); await v.ctx.close();
+  }
+
   // ---------------------------------------------------------------- pagina di accesso
   await t.go('', '#af'); await t.shot('01-accesso', true);
   ok('accesso: dice che cosa fa Piega', (await t.texts('.pitch dt')).length === 5 && !!(await page.$('.pitch video[poster]')));

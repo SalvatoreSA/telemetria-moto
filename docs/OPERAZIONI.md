@@ -51,7 +51,8 @@ con l'API dell'archivio, poi gli utenti `zz_…`) e scrive chi resta: solo le pe
 2. Commit in italiano (autore `Claude <noreply@anthropic.com>` se lo fa l'assistente), push su `main`:
    `git -c push.negotiate=true push -u origin main` (riprova se la rete cade).
 3. `./scripts/online.sh` aspetta che GitHub Pages serva il `CACHE` di questa cartella (di solito meno di un minuto).
-4. E2E sul sito vero, poi `node scripts/pulizia.mjs`.
+4. E2E sul sito vero, poi `node scripts/pulizia.mjs`. Nei primi minuti GitHub Pages può rifiutare qualche file (503): se poi arriva, la
+   prova lo scrive come `NOTA` e non è un errore; se resta `FAIL`, si rifà quella parte dopo qualche minuto.
 5. I telefoni prendono la versione nuova da soli alla prossima apertura (mai durante un giro).
 
 ## Database

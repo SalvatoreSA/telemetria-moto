@@ -145,6 +145,10 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   zero, misurato). La scala della mappa cambiava 111 volte in mezz'ora, ora 19. La piega di quel giro non ne ha risentito in modo visibile
   (−1,3° ± 3,2° contro la fisica). **Da confermare col prossimo giro vero**: i vuoti devono tornare a 0-3.
 
+- **Pagina bianca alla prima visita (v42)**: nei minuti dopo la pubblicazione della v41 GitHub Pages ha rifiutato (503) due file su
+  centinaia. Se capitava ad `app.js`, a Leaflet o allo stile, chi non aveva ancora l'app vedeva una pagina bianca, senza mappe o senza
+  stile. Ora si ricarica da sola una volta e, se non basta, lo dice (`js/avvio.js`).
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).

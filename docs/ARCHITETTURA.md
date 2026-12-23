@@ -53,6 +53,7 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; piega del cruscotto ad arco di segmenti (`leanGaugeSVG`, `setLeanGauge`, `setLeanMax`) e molla smorzata `follower` per i segmenti e il pallino G; mappa Leaflet (OSM scurita, o CARTO con chiave). |
 | `js/idb.js` | IndexedDB `chunks`/`meta` (giro in corso, sopravvive a chiusure), `pending` (giri da caricare), `diag`/`diagmeta`. |
 | `sw.js` | Cache dell'app (`CACHE`, **da cambiare a ogni pubblicazione**, e `SHELL` deve elencare ogni file js), riquadri di mappa, notifiche push. |
+| `js/avvio.js` | Il primo script della pagina, semplice e senza import: se il sito rifiuta un file (capita nei minuti dopo una pubblicazione) ricarica una volta, poi lo dice con «Riprova». Senza, alla prima visita la pagina restava bianca. |
 | `index.html` | La pagina, una sola: protezione (Content-Security-Policy), carattere e moduli dell'avvio chiesti subito (`modulepreload`, elenco rifatto da `scripts/controlla.mjs --moduli`). |
 
 ## Flussi principali
