@@ -283,6 +283,7 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('voce: finché non sa destra e sinistra non le dice', /^Curva /.test(say({}, S, false)[0].say));
   const res = { gain: 0.31 }, gs = p => ({ on: true, result: p.t >= 12300 ? res : null });
   check('voce: distacco dal fantasma', /Guadagni 3 decimi$/.test(say({ curves: 'off', ghost: true }, S, true, gs)[0]?.say || ''), JSON.stringify(say({ curves: 'off', ghost: true }, S, true, gs)));
+  { const un = { gain: -1.02 }, dice = say({ curves: 'off', ghost: true }, S, true, p => ({ on: true, result: p.t >= 12300 ? un : null }))[0]?.say; check('voce: un secondo al singolare', dice === 'Perdi un secondo', dice); }
   check('voce: spenta non dice niente', say({ curves: 'off', ghost: false }, S, true, gs).length === 0);
 }
 {

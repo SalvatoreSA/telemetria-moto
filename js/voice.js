@@ -64,7 +64,7 @@ export class Narrator {
 function gainText(g) {
   const d = Math.round(Math.abs(g) * 10);
   if (d < 1) return 'Pari col fantasma';
-  return `${g > 0 ? 'Guadagni' : 'Perdi'} ${d < 10 ? (d === 1 ? 'un decimo' : d + ' decimi') : (d / 10).toFixed(1).replace('.', ',').replace(',0', '') + ' secondi'}`;
+  return `${g > 0 ? 'Guadagni' : 'Perdi'} ${d < 10 ? (d === 1 ? 'un decimo' : d + ' decimi') : d === 10 ? 'un secondo' : (d / 10).toFixed(1).replace('.', ',').replace(',0', '') + ' secondi'}`;
 }
 
 // Le pagine web possono parlare solo dopo un tocco: prime() va chiamata dentro il tocco su «Via».

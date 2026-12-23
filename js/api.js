@@ -293,16 +293,16 @@ export async function searchPublic(params) { return chk(await sb.rpc('search_pub
 
 // Salvataggio: prima in locale, poi su Supabase (riprova da solo se manca la rete).
 export async function saveRide({ id, t0, samples, title, visibility, group_id, session_id, quality, bike_id }) {
-  const st = stats(samples);
+  // i conti si fanno sulla traccia come si salva (arrotondata): così elenco, pagina del giro e riepilogo dicono lo stesso numero di curve
+  const track = encode(samples, t0, quality || null), saved = decode(track), st = stats(saved);
   delete st.cum;
   const ride = {
     id, title: title || 'Giro', visibility: visibility || 'private',
     group_id: group_id || null, session_id: session_id || null, bike_id: bike_id || null,
     started_at: new Date(t0).toISOString(),
     ended_at: new Date(t0 + (samples.length ? samples[samples.length - 1].t : 0)).toISOString(),
-    ...st, ...rideSummary(samples),
+    ...st, ...rideSummary(saved),
   };
-  const track = encode(samples, t0, quality || null);
   // owner: sullo stesso telefono può poi accedere un altro account, che non deve caricarlo come suo
   await idb.putPending({ id, owner: me.id, ride, track });
   uploadPending();

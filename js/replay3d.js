@@ -66,7 +66,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   }));
   sky.frustumCulled = false; scene.add(sky);
   scene.add(new T.HemisphereLight(L.up, L.down, L.fill));
-  const sun = new T.DirectionalLight(L.sun, L.power); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
+  const sun = new T.DirectionalLight(L.sun, L.power); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.045;
   Object.assign(sun.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 190 }); scene.add(sun, sun.target);
   // di notte una luce di taglio stacca la moto dal fondo, e il faro illumina la strada davanti
   const lamp = L.night > 0.4 ? new T.SpotLight(0xfff1d6, 420, 95, 0.5, 0.75, 1.35) : null;

@@ -83,9 +83,10 @@ export function makeBike(look, { ghost = null } = {}) {
   { const [a, b, r] = B.exhaust, S = kind === 'sport' || kind === 'cruiser' || kind === 'classic' ? [1, kind === 'cruiser' ? 1 : -1] : [1]; for (const s of new Set(S)) { rod([a[0], a[1], a[2] * s], [a[0] + (b[0] - a[0]) * 0.35, a[1] + (b[1] - a[1]) * 0.35, (a[2] + (b[2] - a[2]) * 0.35) * s], r * 0.62, 'metal'); rod([a[0] + (b[0] - a[0]) * 0.4, a[1] + (b[1] - a[1]) * 0.4, (a[2] + (b[2] - a[2]) * 0.4) * s], [b[0], b[1], b[2] * s], r, 'metal'); } rod([0.3, 0.42, 0.06], [a[0], a[1], a[2] * 0.9], r * 0.55, 'metal'); }
   if (B.lamp) { const [f, h, r] = B.lamp; ball([f - 0.03, h], r, 'dark', sprung, [1, 1, 0.8]); const g = new T.SphereGeometry(r * 0.93, 22, 8, 0, Math.PI * 2, 0, 1.1); g.deleteAttribute('uv'); g.scale(1, 0.5, 1); g.rotateX(-Math.PI / 2); g.translate(...P([f + r * 0.16, h]).toArray()); put(g, 'lamp'); }
   // fanalino in fondo alla coda: si accende quando i dati dicono che si frena
-  { let end = [9, 0]; for (const [m, , pts] of B.parts) if (m === 'paint' || m === 'seat') for (const p of pts) if (p[1] > 0.66 && p[0] < end[0]) end = p; const g = new T.BoxGeometry(0.13, 0.035, 0.03); g.deleteAttribute('uv'); g.translate(...P([end[0] - 0.005, end[1] - 0.025]).toArray()); put(g, 'stop'); }
+  let end = [9, 0], tail = null; for (const [m, , pts, , pair] of B.parts) if (!pair && (m === 'paint' || m === 'seat')) for (const p of pts) if (p[1] > 0.66 && p[0] < end[0]) { end = p; tail = pts; }
+  { const g = new T.BoxGeometry(0.13, 0.035, 0.03); g.deleteAttribute('uv'); g.translate(...P([end[0] - 0.005, end[1] - 0.025]).toArray()); put(g, 'stop'); }
   // targa e portatarga
-  if (kind !== 'cruiser') rod([rf - 0.1, 0.78], [rf - 0.32, 0.62], 0.014, 'dark'); { const g = new T.BoxGeometry(0.17, 0.12, 0.006); g.deleteAttribute('uv'); g.rotateX(-0.35); g.translate(...P([rf - 0.34, 0.63]).toArray()); put(g, 'trim'); }
+  if (kind !== 'cruiser' && kind !== 'classic') { const x = end[0] + 0.2, y = Math.min(...tail.map((a, i) => { const b = tail[(i + 1) % tail.length]; return (a[0] - x) * (b[0] - x) < 0 ? a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) : 9; })); rod([x, y + 0.03], [rf - 0.33, 0.67], 0.016, 'dark'); } { const g = new T.BoxGeometry(0.17, 0.12, 0.006); g.deleteAttribute('uv'); g.rotateX(-0.35); g.translate(...P([rf - 0.34, 0.63]).toArray()); put(g, 'trim'); }
   // plexi curvo: più arretrato ai lati
   let screen = null;
   if (B.screen && !ghost) {
@@ -108,10 +109,17 @@ export function makeBike(look, { ghost = null } = {}) {
     rod(hp, kn, 0.082, 'suit', rider); rod(kn, [fo[0], fo[1] + 0.08, fo[2]], 0.058, 'suit', rider); ball(kn, 0.074, 'dark', rider, [0.95, 1, 1.05]); rod([fo[0] - 0.05, fo[1], fo[2]], [fo[0] + 0.13, fo[1] - 0.02, fo[2]], 0.042, 'skin', rider); rod([fo[0], fo[1], s * 0.1], [fo[0], fo[1] - 0.03, s * (R.foot[2] + 0.04)], 0.012, 'metal');
   }
   flush();
+  // ombra di contatto: una macchia morbida dove le gomme toccano, che c'è anche quando il telefono spegne le ombre vere
+  let touch = null;
+  if (!ghost) {
+    const N = 32, px = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { const x = (i % N + 0.5) / N * 2 - 1, y = (Math.floor(i / N) + 0.5) / N * 2 - 1, d = Math.max(0, 1 - Math.hypot(x, y)); px[i * 4 + 3] = 255 * Math.min(1, d * d * 1.7); }
+    const map = new T.DataTexture(px, N, N); map.minFilter = map.magFilter = T.LinearFilter; map.needsUpdate = true; touch = new T.MeshBasicMaterial({ map, color: 0x000000, transparent: true, opacity: 0.75, depthWrite: false });
+    for (const [f, , t] of [B.front, B.rear]) { const g = new T.PlaneGeometry(t * 4.4, 0.62); g.rotateX(-Math.PI / 2); const o = new T.Mesh(g, touch); o.position.set(0, 0.004, -f); o.renderOrder = 1; root.add(o); }
+  }
   return {
     root, tilt, sprung, rider, wheels, screen, radius: [fr, rr], eye: new T.Vector3(0, hh + 0.02, -(hf + 0.05)), kind, color,
     fade(k) { for (const m of Object.values(mats)) if (ghost) m.opacity = 0.62 * k; },
     brake(on) { if (!ghost) mats.stop.emissiveIntensity = on ? 3 : 0.15; },
-    dispose() { root.traverse(o => o.geometry?.dispose()); for (const m of Object.values(mats)) m.dispose(); screen?.material.dispose(); },
+    dispose() { root.traverse(o => o.geometry?.dispose()); for (const m of Object.values(mats)) m.dispose(); screen?.material.dispose(); touch?.map.dispose(); touch?.dispose(); },
   };
 }
