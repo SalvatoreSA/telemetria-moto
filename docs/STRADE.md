@@ -57,13 +57,22 @@ Il GPS sbaglia di qualche metro e taglia i tornanti; la mappa no. `js/roadfit.js
 con un Viterbi (distanza, direzione, metri percorsi contro metri di strada) e la moto corre sulla strada disegnata alla
 velocità misurata, al centro della sua corsia. Dove nessuna strada torna (piazzali, sterrati non mappati) resta il GPS.
 
-`js/world3d.js` costruisce il mondo a tratti di 2,5 km attorno alla moto: strada, altre strade, case con la loro
-altezza, boschi, acqua, rilievo, sole all'ora del giro. Senza rete: traccia GPS su terreno liscio.
+`js/world3d.js` costruisce il mondo a tratti di 2,5 km attorno alla moto: strada, altre strade, case, boschi, acqua,
+rilievo, sole all'ora del giro. Tutto è in metri (1 unità = 1 metro), moto comprese. Senza rete: traccia GPS su terreno liscio.
 
 - **Vero** (dai dati): forma e posizione della strada, incroci, case, contorni di boschi e acqua, quote, nomi, ora e
   posizione del sole, piega, velocità e G.
 - **Disegno nostro**: larghezza dell'asfalto (tipica per tipo di strada: la mappa quasi mai la dice), posizione nella
-  corsia, singoli alberi, colori.
+  corsia, singoli alberi, colori, e quasi sempre **l'altezza delle case**: vedi sotto.
+
+### Quanto è preciso (misurato il 23/12/2026 su sei giri veri)
+
+- Il 96-100% della strada è agganciato alla mappa; la metà dei punti si sposta di 4-8 m rispetto al GPS, il 95% di meno di 11-18 m.
+- Le moto sono giuste: 2,07-2,42 m di lunghezza, 1,65-1,97 m col pilota.
+- **Le case no**: per il 94-99% la mappa non dà l'altezza (76% su un passo alpino) e la fonte mette 5 m a tutte. In città un palazzo di sei
+  piani viene alto come una villetta, e i muri senza porte né finestre non danno il senso della misura: è il motivo per cui la
+  moto sembra fuori scala. Oltre 200 m (120 in città fitta) le case sono solo dipinte a terra.
+- Le strade laterali si spezzano agli incroci e in città mancano marciapiedi, muretti e lampioni.
 
 Il lavoro è diviso in pezzi, al massimo uno per fotogramma: altrimenti il replay scatta quando entra un tratto nuovo.
 

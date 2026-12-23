@@ -150,6 +150,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   dolci: è l'errore della piega stessa. I giri salvati prima conservano il massimo vecchio nella lista
   (colonne `max_lean_*`) finché non si ricalcolano; curve e confronti usano già il nuovo.
 - A velocità alte (> 90 km/h) con molte vibrazioni una curva dolce può leggere troppo (caso 7:41 del 16/12: 14° contro ~5°).
+- Replay 3D: la forma della strada e la moto sono in scala, i palazzi di città quasi mai (la mappa non ne dice l'altezza e risultano alti
+  5 m). Misure e motivi in `docs/STRADE.md`, «Quanto è preciso».
 - Su iPhone la registrazione si ferma a schermo spento o app in secondo piano (limite del browser): l'app lo segnala.
 - Consumo misurato: ~8% di batteria in 36 minuti con diagnostica attiva (non urgente).
 - Giri ricalcolati con la fase 1 dalla diagnostica il 17/12 (`scripts/ricalcola.mjs`, copie in `ride_tracks_backup`):
