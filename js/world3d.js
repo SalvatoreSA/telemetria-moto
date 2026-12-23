@@ -1,0 +1,306 @@
+// Il mondo del replay 3D: la strada vera (js/roadfit.js) con la sua larghezza, le altre strade, le case con
+// la loro altezza, i boschi, l'acqua e il rilievo, tutto in metri veri e nella posizione della mappa. Si carica
+// a tratti di 2,5 km attorno alla moto; senza rete resta la traccia del GPS su un terreno liscio.
+// Strade, case, boschi e acqua: © OpenStreetMap (OpenFreeMap). Rilievo: Mapterhorn. Disegno nostro: la
+// posizione dei singoli alberi, la larghezza tipica per tipo di strada, i colori.
+import * as T from '../vendor/three.module.min.js';
+import { loadTile, lonToX, latToY, xToLon, yToLat } from './mvt.js';
+import { terrainTile } from './terrain.js';
+import { Z, prepare, frame, tilesOf, netFor, fitPath, roadWidth, spline } from './roadfit.js';
+
+const RAD = Math.PI / 180, E = 4096, LEN = 2500, MARGIN = 500, SIDE = 230;
+const LAYERS = ['transportation', 'landcover', 'landuse', 'water', 'waterway', 'building', 'place', 'mountain_peak'];
+export const CREDIT = '© OpenStreetMap, OpenFreeMap, Mapterhorn';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
+
+// ------------------------------------------------------------------ luce dell'ora del giro
+// Direzione del sole: az dal nord verso est, el sull'orizzonte (gradi). Errore sotto il mezzo grado.
+export function sunAt(ms, lat, lon) {
+  const d = ms / 864e5 - 10957.5, g = (357.529 + 0.98560028 * d) * RAD, L = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * RAD, e = 23.439 * RAD;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L)), H = ((18.697374558 + 24.06570982441908 * d) % 24 * 15 + lon) * RAD - ra, f = lat * RAD;
+  return { el: Math.asin(Math.sin(f) * Math.sin(dec) + Math.cos(f) * Math.cos(dec) * Math.cos(H)) / RAD, az: Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(f) - Math.sin(f) * Math.cos(H)) / RAD };
+}
+const DAY = { ground: '#d9d8c8', wood: '#b3bd9e', farm: '#dedbc2', grass: '#c8d0ac', rock: '#cbc6ba', ice: '#f3f6f8', sand: '#e6dcbd', wet: '#bccab4', water: '#96b9cf', town: '#d6d3ca', road: '#575a61', other: '#73767c', line: '#f6f6f2', edge: '#b9b5a4', wall: '#efece3', roof: '#c79f85', leaf: '#74885c', pine: '#5b7257', trunk: '#8a7a66', path: '#c4b99d', contour: [0.36, 0.27, 0.16, 0.34] };
+const NIGHT = { ground: '#191d21', wood: '#131a17', farm: '#1c1f1d', grass: '#18201b', rock: '#23262b', ice: '#3b4653', sand: '#25241f', wet: '#16211f', water: '#14283c', town: '#1f2329', road: '#25282e', other: '#2c3037', line: '#b9bdc6', edge: '#31353b', wall: '#2c323b', roof: '#38302e', leaf: '#1d2a24', pine: '#17231f', trunk: '#2a2723', path: '#2b2c2b', contour: [0.55, 0.66, 0.8, 0.2] };
+// cielo per altezza del sole: [gradi, zenit, orizzonte, colore del sole, forza del sole, luce diffusa dall'alto, dal basso, forza]
+const SKY = [[-9, '#05070c', '#151d2b', '#9db4e8', 0.85, '#5f739a', '#14171d', 1.25], [-3, '#1b2740', '#5c5563', '#b9a7c9', 0.8, '#7484a8', '#2a2a30', 1.3], [2, '#4a6590', '#e8b184', '#ff9d52', 1.7, '#a9b4cc', '#7d6f60', 1.35], [10, '#6f97c1', '#f1dcc0', '#ffcf94', 2.3, '#cbd8e6', '#a89a84', 1.4], [24, '#7ea9d0', '#dfe8ec', '#fff0d8', 2.5, '#dbe7f2', '#b5ae98', 1.5], [90, '#7ea9d0', '#dfe8ec', '#fff6e8', 2.5, '#dbe7f2', '#b5ae98', 1.5]];
+export function lightAt(ms, lat, lon) {
+  const s = ms ? sunAt(ms, lat, lon) : { el: 38, az: 140 }; let k = 0; while (k < SKY.length - 2 && SKY[k + 1][0] <= s.el) k++;
+  const [a, b] = [SKY[k], SKY[k + 1]], t = clamp((s.el - a[0]) / (b[0] - a[0]), 0, 1), mix = i => (typeof a[i] === 'number' ? a[i] + (b[i] - a[i]) * t : new T.Color(a[i]).lerp(new T.Color(b[i]), t)), n = 1 - ease((s.el + 7) / 9), C = {};
+  for (const key in DAY) C[key] = key === 'contour' ? DAY.contour.map((v, i) => v + (NIGHT.contour[i] - v) * n) : new T.Color(DAY[key]).lerp(new T.Color(NIGHT[key]), n);
+  // di notte la luce viene dalla luna (posizione finta); col sole basso le ombre non spariscono dietro ai monti
+  const el = s.el < -4 ? 48 : Math.max(16, s.el), az = (s.el < -4 ? s.az + 150 : s.az) * RAD;
+  return { ...s, night: n, C, zenith: mix(1), horizon: mix(2), sun: mix(3), power: mix(4), up: mix(5), down: mix(6), fill: mix(7), dir: new T.Vector3(Math.sin(az) * Math.cos(el * RAD), Math.sin(el * RAD), -Math.cos(az) * Math.cos(el * RAD)) };
+}
+
+export class World {
+  // A: percorso (js/path3d.js), cv: curve, light: lightAt(…), colors: { left, right }, lod: 1 pieno, 0 leggero
+  constructor({ scene, A, cv, light, speedColor, signs, onReady = () => {}, offline = false }) {
+    Object.assign(this, { scene, A: prepare(A), cv, light, speedColor, signs, onReady, offline }); this.F = frame(A); this.group = new T.Group(); scene.add(this.group);
+    this.low = false; this.dead = false; this.parts = []; this.hash = new Map(); this.tiles = new Map(); this.dems = new Map(); this.base = null; this.now = -1; this.fans = [];
+    const end = A.cum[A.n - 1]; let i0 = 0;
+    for (let k = 0; i0 < A.n - 1; k++) { let i1 = i0; while (i1 < A.n - 1 && A.cum[i1] < (k + 1) * LEN) i1++; if (end - A.cum[i1] < 400) i1 = A.n - 1; this.parts.push({ k, i0, i1, state: 0 }); i0 = i1; }
+    this.sectionOf = i => { let a = 0, b = this.parts.length - 1; while (a < b) { const m = (a + b) >> 1; if (this.parts[m].i1 <= i) a = m + 1; else b = m; } return a; };
+    this.mats(); this.land();
+  }
+  mats() {
+    const { C } = this.light, lam = (color, o = {}) => new T.MeshLambertMaterial({ color, side: T.DoubleSide, ...o });
+    this.M = {
+      road: lam(C.road), other: lam(C.other, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), dirt: lam(C.path, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), side: lam(C.edge), line: new T.MeshBasicMaterial({ color: C.line.clone().multiplyScalar(this.light.night > 0.5 ? 0.85 : 0.97), side: T.DoubleSide }),
+      vc: new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }), fan: new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }), veil: new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, transparent: true, opacity: 0.2, depthWrite: false }), tick: new T.LineBasicMaterial({ color: C.line }),
+      house: new T.MeshLambertMaterial({ vertexColors: true }), leaf: new T.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), pole: new T.MeshBasicMaterial({ color: C.edge }), concrete: lam(C.edge),
+    };
+    // chioma tonda e abete: pochi triangoli, se ne disegnano migliaia
+    const trunk = h => { const g = new T.CylinderGeometry(0.07, 0.1, h, 4, 1, true); g.translate(0, h / 2, 0); return g; };
+    const round = new T.IcosahedronGeometry(0.5, 0); round.scale(1, 0.95, 1); round.translate(0, 0.62, 0); const pine = new T.ConeGeometry(0.3, 0.86, 6, 1, true); pine.translate(0, 0.57, 0);
+    this.G = { round: merge([round.toNonIndexed(), trunk(0.3).toNonIndexed()]), pine: merge([pine.toNonIndexed(), trunk(0.2).toNonIndexed()]) };
+  }
+
+  // ---------------------------------------------------------------- quote
+  // Riquadri di rilievo z12 (13 m a punto) attorno alla strada, uno z9 per i monti all'orizzonte
+  demKey(x, z, zoom) { const [la, lo] = this.F.ll(x, z); return [Math.floor(lonToX(lo, zoom)), Math.floor(latToY(la, zoom))]; }
+  async demLoad(x0, z0, x1, z1, zoom) {
+    if (this.offline) return; const [a, b] = this.demKey(x0, z0, zoom), [c, d] = this.demKey(x1, z1, zoom), jobs = [];
+    for (let x = a; x <= c; x++) for (let y = b; y <= d; y++) { const k = `${zoom}/${x}/${y}`; if (!this.dems.has(k)) jobs.push(terrainTile(zoom, x, y).then(t => { if (t) this.dems.set(k, t); })); }
+    await Promise.all(jobs);
+  }
+  dem(x, z, zoom = 12) {
+    const [la, lo] = this.F.ll(x, z), X = lonToX(lo, zoom), Y = latToY(la, zoom), tx = Math.floor(X), ty = Math.floor(Y), t = this.dems.get(`${zoom}/${tx}/${ty}`); if (!t) return NaN;
+    const n = t.n, u = clamp((X - tx) * n - 0.5, 0, n - 1.001), v = clamp((Y - ty) * n - 0.5, 0, n - 1.001), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, h = t.h;
+    return (h[j * n + i] * (1 - f) + h[j * n + i + 1] * f) * (1 - g) + (h[(j + 1) * n + i] * (1 - f) + h[(j + 1) * n + i + 1] * f) * g;
+  }
+  // terreno in un punto (quota del mondo): quello vero, spianato dove passa la strada
+  ground(x, z, far = false) {
+    let h = this.dem(x, z); if (isNaN(h)) h = this.dem(x, z, 9); h = isNaN(h) ? null : h - this.base;
+    const r = far ? null : this.nearRoad(x, z);
+    if (h == null) return r ? r.y - 0.3 - 0.02 * r.d : this.lastY ?? 0;
+    if (!r || r.lv) return r?.lv < 0 ? h : r?.lv > 0 && r.d < 9 ? Math.min(h, r.y - 1.2) : h;
+    return r.y - 0.3 + (h - r.y + 0.3) * ease((r.d - r.hw - 7.5) / 24);
+  }
+  nearRoad(x, z) {
+    const C = 24, cx = Math.floor(x / C), cz = Math.floor(z / C); let b = null, bd = 48 * 48;
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const l = this.hash.get((cx + i) * 1e6 + cz + j); if (l) for (const p of l) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; b = p; } } }
+    return b && { y: b[2], hw: b[3], lv: b[4], d: Math.sqrt(bd) };
+  }
+  // la stessa superficie del terreno disegnato vicino (maglia di 5 m a triangoli)
+  surface(x, z) { const s = NEAR, i = Math.floor(x / s), j = Math.floor(z / s), u = x / s - i, v = z / s - j, h = (a, b) => this.groundAt(i + a, j + b); return u + v < 1 ? h(0, 0) * (1 - u - v) + h(1, 0) * u + h(0, 1) * v : h(1, 1) * (u + v - 1) + h(0, 1) * (1 - u) + h(1, 0) * (1 - v); }
+  groundAt(i, j) { const k = i * 1e6 + j; let v = this.gmemo.get(k); if (v === undefined) { v = this.ground(i * NEAR, j * NEAR); this.gmemo.set(k, v); if (this.gmemo.size > 60000) this.gmemo.clear(); } return v; }
+
+  // ---------------------------------------------------------------- tratti
+  // Carica il tratto dove sta il campione i e quelli vicini; true se il tratto è pronto
+  want(i) {
+    const k = this.sectionOf(i); this.now = k;
+    for (const d of [0, 1, -1, 2]) { const p = this.parts[k + d]; if (p && !p.state && (d === 0 || this.parts[k].state === 2)) this.build(p); }
+    for (const p of this.parts) if (p.state === 2 && Math.abs(p.k - k) > 3) this.drop(p);
+    return this.parts[k].state === 2;
+  }
+  async build(p) {
+    p.state = 1; const { A } = this, m0 = this.back(p.i0, -MARGIN), m1 = this.back(p.i1, MARGIN); let ok = !this.offline;
+    if (ok) try {
+      const list = tilesOf(A, m0, m1, 90); let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = p.i0; i <= p.i1; i += 5) { x0 = Math.min(x0, A.raw.x[i]); x1 = Math.max(x1, A.raw.x[i]); z0 = Math.min(z0, A.raw.z[i]); z1 = Math.max(z1, A.raw.z[i]); }
+      // attorno al tratto anche i riquadri entro 700 m: boschi e acqua fino alla media distanza
+      const around = new Map(list.map(t => [t.join('/'), t])); { const [X0, Y0] = this.F.toNet(x0 - 700, z0 - 700), [X1, Y1] = this.F.toNet(x1 + 700, z1 + 700); for (let x = Math.floor(X0 / E); x <= X1 / E; x++) for (let y = Math.floor(Y0 / E); y <= Y1 / E; y++) if (around.size < 14) around.set(x + '/' + y, [x, y]); }
+      const slow = new Promise((_, no) => setTimeout(() => no(new Error('mappa lenta')), 12000));
+      await Promise.race([slow, Promise.all([Promise.all(list.map(([x, y]) => this.tile(x, y))), this.demLoad(x0 - 1350, z0 - 1350, x1 + 1350, z1 + 1350, 12), this.demLoad(A.raw.x[p.i0], A.raw.z[p.i0], A.raw.x[p.i0], A.raw.z[p.i0], 9)])]);
+      Promise.all([...around.values()].map(([x, y]) => this.tile(x, y).catch(() => null))).then(() => { this.painted = null; });
+      if (this.dead) return;
+      const tiles = list.map(([x, y]) => ({ x, y, feats: this.tiles.get(x + '/' + y)?.transportation?.feats }));
+      p.fit = fitPath(A, netFor(A, tiles, m0, m1), p.i0, p.i1, m0, m1); p.list = list;
+    } catch (e) { ok = false; p.err = e; }
+    if (this.dead) return;
+    this.heights(p, m0, m1); this.index(); this.gmemo.clear();
+    p.group = new T.Group(); this.road(p); if (ok) { try { this.scenery(p); } catch (e) { console.warn('replay 3D', e); } } this.group.add(p.group);
+    p.state = 2; this.near0 = this.mid0 = null; this.onReady(p);
+  }
+  back(i, m) { const { A } = this, d = A.cum[i] + m, s = Math.sign(m); while (i + s >= 0 && i + s < A.n && (A.cum[i + s] - d) * s < 0 && A.seg[i + s] === A.seg[i]) i += s; return i; }
+  drop(p) { this.group.remove(p.group); p.group.traverse(o => { if (o.geometry && !Object.values(this.G).includes(o.geometry)) o.geometry.dispose(); o.dispose?.(); }); p.group = null; p.state = 0; this.fans = this.fans.filter(f => f.k !== p.k); this.index(); this.gmemo.clear(); }
+  async tile(x, y) { const k = x + '/' + y; if (this.tiles.has(k)) return this.tiles.get(k); const t = await loadTile(Z, x, y, LAYERS); this.tiles.set(k, t || {}); if (this.tiles.size > 40) this.tiles.delete(this.tiles.keys().next().value); return t; }
+  // quota della strada: rilievo sotto l'asse, media su ±40 m, ponti e gallerie dritti da un capo all'altro
+  heights(p, m0, m1) {
+    const { A } = this, S = 10, d0 = A.cum[m0], n = Math.floor((A.cum[m1] - d0) / S) + 2, h = new Float64Array(n), lv = new Int8Array(n); let i = m0, good = 0;
+    for (let k = 0; k < n; k++) { while (i < m1 && A.cum[i] < d0 + k * S) i++; h[k] = this.dem(A.x[i], A.z[i]); lv[k] = A.lv[i]; if (!isNaN(h[k])) good++; }
+    if (good < n * 0.9) { if (this.base == null) this.base = 0; return; }      // senza rilievo: quota del GPS, com'era
+    for (let k = 1; k < n; k++) if (isNaN(h[k])) h[k] = h[k - 1]; for (let k = n - 2; k >= 0; k--) if (isNaN(h[k])) h[k] = h[k + 1];
+    for (let a = 0; a < n; a++) { if (!lv[a]) continue; let b = a; while (b < n - 1 && lv[b + 1]) b++; const l = Math.max(0, a - 1), r = Math.min(n - 1, b + 1); for (let k = l + 1; k < r; k++) h[k] = h[l] + (h[r] - h[l]) * (k - l) / (r - l); a = b; }
+    let s = h; for (let q = 0; q < 2; q++) { const o = new Float64Array(n); for (let k = 0; k < n; k++) { const w = Math.min(4, k, n - 1 - k); let t = 0; for (let j = k - w; j <= k + w; j++) t += s[j]; o[k] = t / (2 * w + 1); } s = o; }
+    for (let k = 1; k < n; k++) s[k] = clamp(s[k], s[k - 1] - S * 0.18, s[k - 1] + S * 0.18);
+    if (this.base == null) this.base = s[Math.round((A.cum[p.i0] - d0) / S)];
+    for (let j = p.i0; j <= p.i1; j++) { const q = (A.cum[j] - d0) / S, k = clamp(Math.floor(q), 0, n - 2); A.y[j] = s[k] + (s[k + 1] - s[k]) * (q - k) - this.base; }
+    p.dem = true;
+  }
+  // punti della strada per posizione: servono a spianare il terreno e a tenere lontani alberi e doppioni
+  index() {
+    const { A } = this, C = 24; this.hash.clear();
+    for (const p of this.parts) { if (p.state !== 2 && p.state !== 1 || !p.dem && p.state === 1 && !p.fit && !p.err) continue; let last = -1e9; for (let i = p.i0; i <= p.i1; i++) { if (A.cum[i] - last < 3) continue; last = A.cum[i]; const k = Math.floor(A.x[i] / C) * 1e6 + Math.floor(A.z[i] / C); let l = this.hash.get(k); if (!l) this.hash.set(k, l = []); l.push([A.x[i], A.z[i], A.y[i], A.w[i] / 2, A.lv[i], A.hd[i]]); } }
+  }
+
+  // ---------------------------------------------------------------- la strada percorsa
+  road(p) {
+    const { A, M } = this, cl = []; let d = -1e9, sg = -1;
+    for (let i = p.i0; i <= p.i1; i++) { const br = A.seg[i] !== sg; if (!br && A.cum[i] - d < 1.2 && i !== p.i1) continue; if (!br && A.cum[i] - d < 0.05) continue; cl.push({ i, x: A.x[i], y: A.y[i], z: A.z[i], rx: Math.cos(A.hd[i]), rz: Math.sin(A.hd[i]), d: A.cum[i], w: A.w[i] / 2, o: A.lane[i], br }); d = A.cum[i]; sg = A.seg[i]; }
+    if (cl.length < 2) return;
+    // nastro fra due distanze dall'asse (funzioni del punto: [metri a destra, metri in alto])
+    const ribbon = (L, R, mat, color, keep = () => true) => {
+      const pos = new Float32Array(cl.length * 6), nor = new Float32Array(cl.length * 6), col = color && new Float32Array(cl.length * 6), ix = [];
+      cl.forEach((q, k) => {
+        const [a, ha] = L(q), [b, hb] = R(q); pos.set([q.x + q.rx * a, q.y + ha, q.z + q.rz * a, q.x + q.rx * b, q.y + hb, q.z + q.rz * b], k * 6); nor.set([0, 1, 0, 0, 1, 0], k * 6);
+        if (col) { const c = color(q); col.set([c.r, c.g, c.b, c.r, c.g, c.b], k * 6); }
+        if (k && !q.br && keep(q)) { const a = k * 2 - 2; ix.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+      });
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 3)); if (col) g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setIndex(ix);
+      const m = new T.Mesh(g, mat); p.group.add(m); return m;
+    };
+    ribbon(q => [-q.w, 0], q => [q.w, 0], M.road).receiveShadow = true;
+    for (const s of [-1, 1]) {
+      const a = q => [s * q.w, 0], b = q => [s * (q.w + 1.3), -0.42]; (s < 0 ? ribbon(b, a, M.side) : ribbon(a, b, M.side)).receiveShadow = true;
+      ribbon(q => [s * (q.w - 0.2) - 0.07, 0.03], q => [s * (q.w - 0.2) + 0.07, 0.03], M.line);
+    }
+    // mezzeria a tratti, dove c'è posto per due corsie
+    ribbon(() => [-0.06, 0.03], () => [0.06, 0.03], M.line, null, q => q.w >= 2.6 && q.o > 0.9 && q.o < q.w * 0.6 && q.d % 7.5 < 3);
+    // la traccia della moto, nella sua corsia, coi colori della velocità
+    ribbon(q => [q.o - 0.09, 0.035], q => [q.o + 0.09, 0.035], M.vc, q => this.speedColor(A.s[q.i]));
+    // ponti: spalle e piloni fino al terreno vero
+    if (cl.some(q => A.lv[q.i] > 0)) {
+      const br = q => A.lv[q.i] > 0; for (const s of [-1, 1]) { ribbon(q => [s * (q.w + 0.4), 0.75], q => [s * (q.w + 0.4), -1.1], M.concrete, null, br); ribbon(q => [s * q.w, 0], q => [s * (q.w + 0.4), 0], M.concrete, null, br); } ribbon(q => [-q.w - 0.4, -1.1], q => [q.w + 0.4, -1.1], M.concrete, null, br);
+      let last = -1e9; for (const q of cl) if (br(q) && q.d - last > 32) { const h = this.dem(q.x, q.z) - this.base; if (q.y - h > 5) { last = q.d; const H = q.y - 1.1 - h + 1, m = new T.Mesh(new T.BoxGeometry(q.w * 1.1, H, 1.2), M.concrete); m.position.set(q.x, q.y - 1.1 - H / 2, q.z); m.rotation.y = -A.hd[q.i]; p.group.add(m); } }
+    }
+    // bordo come un righello: una tacca ogni 10 m, lunga ogni 100
+    const tk = []; let d10 = -1; for (const q of cl) { const k = Math.floor(q.d / 10); if (k === d10) continue; d10 = k; const L = k % 10 ? 0.45 : 1.5; for (const s of [-1, 1]) tk.push(q.x + q.rx * s * (q.w + 0.05), q.y + 0.04, q.z + q.rz * s * (q.w + 0.05), q.x + q.rx * s * (q.w + L), q.y - 0.02 - L * 0.28, q.z + q.rz * s * (q.w + L)); }
+    { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(tk, 3)); p.group.add(new T.LineSegments(g, M.tick)); }
+    // ventaglio: ogni 4 m un'asta inclinata dei gradi misurati lì; fra un'asta e l'altra un velo
+    const fp = [], fc = [], vp = [], vc = [], ix = [], k = new T.Color(), H = 1.35; let d4 = -1, n = 0, prev = false;
+    for (const q of cl) {
+      const l = A.lean[q.i], on = Math.abs(l) > 6 && !q.br, s = Math.sin(l * RAD) * H, c = Math.cos(l * RAD) * H, x = q.x + q.rx * q.o, z = q.z + q.rz * q.o, k4 = Math.floor(q.d / 4); k.set(l < 0 ? 0x4da3ff : 0xffb340);
+      if (on) { vp.push(x, q.y + 0.04, z, x + q.rx * s, q.y + c, z + q.rz * s); vc.push(k.r, k.g, k.b, k.r, k.g, k.b); if (prev) ix.push(n - 2, n - 1, n, n - 1, n + 1, n); n += 2; if (k4 !== d4) { d4 = k4; fp.push(x, q.y + 0.04, z, x + q.rx * s, q.y + c, z + q.rz * s); fc.push(k.r * 0.4, k.g * 0.4, k.b * 0.4, k.r, k.g, k.b); } }
+      prev = on;
+    }
+    const f = new T.Group(); f.k = p.k; { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(fp, 3)); g.setAttribute('color', new T.Float32BufferAttribute(fc, 3)); f.add(new T.LineSegments(g, M.fan)); }
+    { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(vp, 3)); g.setAttribute('color', new T.Float32BufferAttribute(vc, 3)); g.setIndex(ix); f.add(new T.Mesh(g, M.veil)); }
+    p.group.add(f); this.fans.push(f);
+    for (const c of this.cv) if (c.apex >= p.i0 && c.apex < p.i1) { const i = c.apex, o = -c.dir * (A.w[i] / 2 + 1.9); p.group.add(this.signs(c, A.x[i] + Math.cos(A.hd[i]) * o, A.y[i] - 0.4, A.z[i] + Math.sin(A.hd[i]) * o)); }
+    p.cl = cl;
+  }
+
+  // ---------------------------------------------------------------- quello che c'è attorno
+  scenery(p) {
+    const { A, M, F } = this, C = this.light.C, cells = new Map(), K = 60, inside = (x, z, R) => { const a = Math.floor(x / K), b = Math.floor(z / K), n = Math.ceil(R / K); let best = Infinity; for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const l = cells.get((a + i) * 1e6 + b + j); if (l) for (const q of l) best = Math.min(best, (q[0] - x) ** 2 + (q[1] - z) ** 2); } return best < R * R; };
+    let last = -1e9; for (let i = p.i0; i <= p.i1; i++) { if (A.cum[i] - last < 18) continue; last = A.cum[i]; const k = Math.floor(A.x[i] / K) * 1e6 + Math.floor(A.z[i] / K); if (!cells.has(k)) cells.set(k, []); cells.get(k).push([A.x[i], A.z[i]]); }
+    const roads = { other: [[], []], dirt: [[], []], line: [[], []] }, H = [], out = { round: [], pine: [] };
+    for (const [tx, ty] of p.list) {
+      const t = this.tiles.get(tx + '/' + ty); if (!t) continue; const P = (x, y) => F.toXZ(tx * E + x, ty * E + y), own = (x, z) => { const [X, Y] = F.toNet(x, z); return Math.floor(X / E) === tx && Math.floor(Y / E) === ty; };
+      for (const f of t.transportation?.feats || []) {
+        const cls = f.p.class; if (f.type !== 2 || !/^(motorway|trunk|primary|secondary|tertiary|minor|service|track|raceway|busway)$/.test(cls) || f.p.brunnel === 'tunnel') continue;
+        const w = roadWidth(cls, f.p.oneway || 0, f.p.ramp) / 2, soft = cls === 'track' || f.p.surface === 'unpaved', B = roads[soft ? 'dirt' : 'other'], up = f.p.brunnel === 'bridge';
+        for (const g of f.g) {
+          const pts = []; for (let i = 0; i < g.length; i += 2) pts.push(P(g[i], g[i + 1])); const uniq = pts.filter((q, i) => !i || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 0.3); if (uniq.length < 2) continue;
+          const s = spline(uniq, 4, 50), n = s.x.length; let prev = -1;
+          for (let i = 0; i < n; i++) {
+            const x = s.x[i], z = s.y[i]; if (!own(x, z) && !own(s.x[Math.max(0, i - 1)], s.y[Math.max(0, i - 1)]) || !inside(x, z, SIDE)) { prev = -1; continue; }
+            const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), h = Math.atan2(s.x[b] - s.x[a], -(s.y[b] - s.y[a])), r = this.nearRoad(x, z);
+            if (r && r.d < 2.6 && this.same(x, z, h)) { prev = -1; continue; }           // è la strada percorsa: c'è già
+            const rx = Math.cos(h) * w, rz = Math.sin(h) * w, k = B[0].length / 3, y = up ? this.surface(x, z) + 0.12 : null;
+            B[0].push(x - rx, (y ?? this.surface(x - rx, z - rz) + 0.07), z - rz, x + rx, (y ?? this.surface(x + rx, z + rz) + 0.07), z + rz); if (prev >= 0) B[1].push(prev, k, prev + 1, prev + 1, k, k + 1); prev = k;
+          }
+        }
+      }
+      // case: muri e tetto piatto, alti come dice la mappa
+      const blds = t.building?.feats || [], total = blds.reduce((n, f) => n + f.g.length, 0), R = total > 700 ? 120 : 200;
+      for (const f of blds) for (const g of f.g) {
+        if (f.type !== 3 || g.length < 8) continue; const [x0, z0] = P(g[0], g[1]); if (!own(x0, z0) || !inside(x0, z0, R)) continue;
+        const ring = []; for (let i = 0; i + 1 < g.length; i += 2) ring.push(P(g[i], g[i + 1])); const a = ring[0], b = ring[ring.length - 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.4) ring.pop(); if (ring.length < 3) continue;
+        let area = 0; for (let i = 0; i < ring.length; i++) { const [px, pz] = ring[i], [qx, qz] = ring[(i + 1) % ring.length]; area += px * qz - qx * pz; } if (area < 0) ring.reverse(); if (Math.abs(area) < 16) continue;
+        // un'area dentro la strada percorsa (portici, errori di pochi metri) coprirebbe la moto
+        if (ring.some(([x, z]) => { const r = this.nearRoad(x, z); return r && r.d < r.hw + 0.3; })) continue;
+        H.push([ring, clamp(f.p.render_height || 5, 2.5, 90), clamp(f.p.render_min_height || 0, 0, 60)]); if (H.length > 1400) break;
+      }
+      this.trees(t, tx, ty, P, inside, out);
+    }
+    const mesh = ([pos, ix], mat) => { if (!ix.length) return; const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.receiveShadow = true; p.group.add(m); };
+    mesh(roads.other, M.other); mesh(roads.dirt, M.dirt);
+    if (H.length) p.group.add(this.houses(H, C));
+    for (const kind of ['round', 'pine']) { const L = out[kind]; if (!L.length) continue; const m = new T.InstancedMesh(this.G[kind], M.leaf, L.length), o = new T.Object3D(), c = new T.Color(); L.forEach(([x, z, h, v], i) => { o.position.set(x, this.surface(x, z) - 0.25, z); o.scale.set(h * (kind === 'pine' ? 0.72 : 0.78) * (0.85 + v * 0.3), h, h * (kind === 'pine' ? 0.72 : 0.78) * (1.15 - v * 0.3)); o.rotation.y = v * 6.28; o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.copy(kind === 'pine' ? C.pine : C.leaf).multiplyScalar(0.82 + v * 0.36)); }); m.castShadow = true; m.computeBoundingSphere(); p.group.add(m); }
+  }
+  same(x, z, h) { const C = 24, l = [], a = Math.floor(x / C), b = Math.floor(z / C); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) l.push(...(this.hash.get((a + i) * 1e6 + b + j) || [])); return l.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < 9 && Math.abs(Math.sin(q[5] - h)) < 0.4); }
+  houses(H, C) {
+    const pos = [], nor = [], col = [], put = (a, b, c, n, k) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) { nor.push(...n); col.push(k.r, k.g, k.b); } }, w = new T.Color(), r = new T.Color();
+    for (const [ring, h, m] of H) {
+      let y = Infinity; for (const [x, z] of ring) y = Math.min(y, this.ground(x, z)); const y0 = y + m - (m ? 0 : 1.2), y1 = y + h, s = 0.93 + ((Math.abs(ring[0][0] * 7 + ring[0][1] * 13) % 10) / 10) * 0.12; w.copy(C.wall).multiplyScalar(s); r.copy(C.roof).multiplyScalar(s);
+      const n = ring.length; for (let i = 0; i < n; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % n], l = Math.hypot(bx - ax, bz - az); if (l < 0.05) continue; const N = [(bz - az) / l, 0, -(bx - ax) / l]; put([ax, y0, az], [ax, y1, az], [bx, y1, bz], N, w); put([ax, y0, az], [bx, y1, bz], [bx, y0, bz], N, w); }
+      for (const [a, b, c] of T.ShapeUtils.triangulateShape(ring.map(([x, z]) => new T.Vector2(x, z)), [])) put([ring[a][0], y1, ring[a][1]], [ring[c][0], y1, ring[c][1]], [ring[b][0], y1, ring[b][1]], [0, 1, 0], r);
+    }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+    const m = new T.Mesh(g, this.M.house); m.material.side = T.DoubleSide; m.castShadow = m.receiveShadow = true; return m;
+  }
+  // Alberi dove la mappa segna bosco, uno ogni 9 m circa, a posti fissi (sempre gli stessi a ogni replay)
+  trees(t, tx, ty, P, inside, out) {
+    const n = 512, k = n / E, wood = (t.landcover?.feats || []).filter(f => f.type === 3 && f.p.class === 'wood'); if (!wood.length || out.round.length + out.pine.length > 5200) return;
+    const cn = this.pad ||= Object.assign(document.createElement('canvas'), { width: n, height: n }), g = cn.getContext('2d', { willReadFrequently: true }); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.setTransform(k, 0, 0, k, 0, 0);
+    g.fillStyle = '#fff'; for (const f of wood) g.fill(rings(f.g), 'evenodd'); g.fillStyle = g.strokeStyle = '#000'; g.lineJoin = 'round'; const mpu = 40075016.7 * Math.cos(this.A.la0 * RAD) / (2 ** Z * E);
+    for (const f of t.transportation?.feats || []) if (f.type === 2) { g.lineWidth = (roadWidth(f.p.class, 0, false) + 5) / mpu * (f.p.class === 'path' ? 0.4 : 1); g.stroke(rings(f.g, false)); } for (const f of t.building?.feats || []) { g.fill(rings(f.g)); g.lineWidth = 6 / mpu; g.stroke(rings(f.g)); } for (const f of t.water?.feats || []) g.fill(rings(f.g), 'evenodd');
+    const d = g.getImageData(0, 0, n, n).data, S = 9 / mpu, X0 = tx * E, Y0 = ty * E;
+    for (let i = Math.ceil(X0 / S); i * S < X0 + E; i++) for (let j = Math.ceil(Y0 / S); j * S < Y0 + E; j++) {
+      const h1 = hash(i, j), h2 = hash(j + 77, i - 31), u = i * S + (h1 - 0.5) * S * 0.9 - X0, v = j * S + (h2 - 0.5) * S * 0.9 - Y0; if (u < 0 || v < 0 || u >= E || v >= E || !d[(Math.floor(v * k) * n + Math.floor(u * k)) * 4]) continue;
+      const [x, z] = P(u, v); if (!inside(x, z, 95)) continue; const r = this.nearRoad(x, z); if (r && r.d < r.hw + 3.4) continue;
+      const alt = (this.lastAlt ??= this.dem(x, z)) || 0, pine = alt > 1350 || (alt > 850 && hash(i + 5, j + 9) < (alt - 850) / 500); out[pine ? 'pine' : 'round'].push([x, z, (pine ? 9 : 6) + h2 * (pine ? 8 : 5), h1]);
+    }
+    this.lastAlt = undefined;
+  }
+
+  // ---------------------------------------------------------------- terreno
+  land() {
+    const { C, contour = this.light.C.contour } = this.light; this.gmemo = new Map(); this.uni = { uMap: { value: null }, uOrg: { value: new T.Vector2() }, uSize: { value: WIN }, uAlt: { value: 0 }, uLine: { value: new T.Vector4(...contour) }, uHas: { value: 0 } };
+    const mat = new T.MeshLambertMaterial({ color: C.ground });
+    mat.onBeforeCompile = s => {
+      Object.assign(s.uniforms, this.uni);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; uniform sampler2D uMap; uniform vec2 uOrg; uniform float uSize, uAlt, uHas; uniform vec4 uLine;\nfloat curva(float v, float s) { float w = fwidth(v); return (1.0 - smoothstep(s, s + 1.0, abs(fract(v - 0.5) - 0.5) / max(w, 1e-5))) * (1.0 - smoothstep(0.12, 0.45, w)); }')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec2 q = (vW.xz - uOrg) / uSize; if (uHas > 0.5 && q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0) { float e = min(min(q.x, q.y), min(1.0 - q.x, 1.0 - q.y)); diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uMap, vec2(q.x, 1.0 - q.y)).rgb, smoothstep(0.0, 0.06, e)); }
+          float a = vW.y + uAlt, k = max(curva(a / 10.0, 0.25) * 0.62, curva(a / 50.0, 0.7)); diffuseColor.rgb = mix(diffuseColor.rgb, uLine.rgb, k * uLine.a);`);
+    };
+    const grid = n => { const g = new T.BufferGeometry(), ix = []; g.setAttribute('position', new T.BufferAttribute(new Float32Array((n + 1) ** 2 * 3), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array((n + 1) ** 2 * 3), 3)); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const a = r * (n + 1) + c, b = a + n + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); } g.setIndex(ix); const m = new T.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); return m; };
+    this.lnear = grid(80); this.lmid = grid(64); this.lfar = grid(64); this.landMat = mat;
+    this.paint = Object.assign(document.createElement('canvas'), { width: PX, height: PX }); this.tex = new T.CanvasTexture(this.paint); this.tex.colorSpace = T.SRGBColorSpace; this.tex.anisotropy = 4; this.uni.uMap.value = this.tex;
+  }
+  // maglie attorno al punto: fitta vicino, larga a media distanza, larghissima per i monti in fondo
+  update(x, z, y) {
+    this.lastY = y; if (this.base == null) return;
+    this.uni.uAlt.value = this.base; const sx = Math.round(x / 20) * 20, sz = Math.round(z / 20) * 20;
+    const fill = (m, n, s, cx, cz, h) => { const p = m.geometry.attributes.position, a = p.array; let k = 0; for (let r = 0; r <= n; r++) for (let c = 0; c <= n; c++, k += 3) { const X = cx + (c - n / 2) * s, Z1 = cz + (r - n / 2) * s; a[k] = X; a[k + 1] = h(X, Z1, r === 0 || c === 0 || r === n || c === n); a[k + 2] = Z1; } p.needsUpdate = true; m.geometry.computeVertexNormals(); };
+    if (!this.near0 || Math.abs(sx - this.near0[0]) > 20 || Math.abs(sz - this.near0[1]) > 20) { this.near0 = [sx, sz]; fill(this.lnear, 80, NEAR, sx, sz, (a, b, rim) => this.groundAt(Math.round(a / NEAR), Math.round(b / NEAR)) - (rim ? 7 : 0)); this.mid0 = null; }
+    const [nx, nz] = this.near0, mx = Math.round(x / 160) * 160, mz = Math.round(z / 160) * 160;
+    if (!this.mid0 || this.mid0[0] !== mx || this.mid0[1] !== mz) { this.mid0 = [mx, mz]; const R = 80 * NEAR / 2; fill(this.lmid, 64, 40, mx, mz, (a, b, rim) => { const h = this.ground(a, b, Math.abs(a - nx) > R + 60 || Math.abs(b - nz) > R + 60), d = Math.min(R - Math.abs(a - nx), R - Math.abs(b - nz)); return h - (d > 0 ? Math.min(14, 3 + d * 0.25) : 0) - (rim ? 25 : 0); }); this.far0 = null; }
+    const fx = Math.round(x / 1280) * 1280, fz = Math.round(z / 1280) * 1280;
+    if (!this.far0) { this.far0 = [fx, fz]; const [qx, qz] = this.mid0; fill(this.lfar, 64, 320, fx, fz, (a, b) => { const v = this.dem(a, b, 9), h = isNaN(v) ? this.lastY - 6 : v - this.base, d = Math.min(1280 - Math.abs(a - qx), 1280 - Math.abs(b - qz)); return h - (d > -1 ? Math.min(90, 12 + Math.max(0, d) * 0.12) : 0); }); }
+    const wx = Math.round(x / 400) * 400 - WIN / 2, wz = Math.round(z / 400) * 400 - WIN / 2;
+    if (!this.painted || this.painted[0] !== wx || this.painted[1] !== wz) { this.painted = [wx, wz]; this.draw(wx, wz); }
+  }
+  // La mappa stesa sul terreno: boschi, campi, acqua, abitati, sentieri, coi nostri colori
+  draw(wx, wz) {
+    const g = this.paint.getContext('2d'), C = this.light.C, css = c => '#' + c.getHexString(), s = PX / WIN; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = css(C.ground); g.fillRect(0, 0, PX, PX); let any = 0;
+    const COV = { wood: C.wood, farmland: C.farm, grass: C.grass, rock: C.rock, ice: C.ice, sand: C.sand, wetland: C.wet }, order = ['farmland', 'grass', 'wetland', 'sand', 'rock', 'ice', 'wood'], T4 = [];
+    for (const [key, t] of this.tiles) { const [tx, ty] = key.split('/').map(Number), [x0, z0] = this.F.toXZ(tx * E, ty * E), [x1, z1] = this.F.toXZ((tx + 1) * E, (ty + 1) * E); if (x1 < wx || x0 > wx + WIN || z1 < wz || z0 > wz + WIN) continue; T4.push([t, [(x1 - x0) / E * s, 0, 0, (z1 - z0) / E * s, (x0 - wx) * s, (z0 - wz) * s], (x1 - x0) / E]); any = 1; }
+    const each = fn => { for (const [t, m, u] of T4) { g.save(); g.setTransform(...m); g.beginPath(); g.rect(0, 0, E, E); g.clip(); fn(t, u); g.restore(); } };
+    each(t => { for (const f of t.landuse?.feats || []) if (/residential|suburb|quarter|neighbourhood|industrial|commercial|retail/.test(f.p.class)) { g.fillStyle = css(C.town); g.fill(rings(f.g), 'evenodd'); } });
+    for (const c of order) each(t => { g.fillStyle = css(COV[c]); for (const f of t.landcover?.feats || []) if (f.type === 3 && f.p.class === c) g.fill(rings(f.g), 'evenodd'); });
+    each((t, u) => {
+      g.fillStyle = g.strokeStyle = css(C.water); for (const f of t.water?.feats || []) if (f.type === 3) g.fill(rings(f.g), 'evenodd'); g.lineCap = g.lineJoin = 'round'; for (const f of t.waterway?.feats || []) if (f.type === 2 && f.p.brunnel !== 'tunnel') { g.lineWidth = ({ river: 9, canal: 6 }[f.p.class] || 2.4) / u; g.stroke(rings(f.g, false)); }
+      for (const f of t.transportation?.feats || []) { if (f.type !== 2 || f.p.brunnel === 'tunnel') continue; const cls = f.p.class, soft = cls === 'path' || cls === 'track'; if (/ferry|aerialway|construction|rail|transit/.test(cls)) continue; g.strokeStyle = css(soft ? C.path : C.other); g.lineWidth = (soft ? 2.2 : roadWidth(cls, f.p.oneway || 0, f.p.ramp)) / u; g.stroke(rings(f.g, false)); }
+      g.fillStyle = css(C.roof); for (const f of t.building?.feats || []) g.fill(rings(f.g));
+    });
+    this.uni.uHas.value = any; this.tex.needsUpdate = true;
+  }
+  // nomi dei luoghi vicini (paesi, valichi, cime): [{ name, x, z, pass }]
+  names(x, z, R = 1500) {
+    const out = [], seen = new Set();
+    for (const [key, t] of this.tiles) { const [tx, ty] = key.split('/').map(Number); for (const [L, kinds] of [['place', /^(city|town|village|hamlet)$/], ['mountain_peak', /./]]) for (const f of t[L]?.feats || []) { const name = f.p['name:it'] || f.p.name; if (!name || seen.has(name) || !kinds.test(f.p.class || '')) continue; const [px, pz] = this.F.toXZ(tx * E + f.g[0][0], ty * E + f.g[0][1]), d = Math.hypot(px - x, pz - z); if (d < R) { seen.add(name); out.push({ name, x: px, z: pz, d, cls: f.p.class, ele: f.p.ele }); } } }
+    return out.sort((a, b) => a.d - b.d);
+  }
+  lite() { this.low = true; for (const p of this.parts) p.group?.traverse(o => { if (o.isInstancedMesh) o.count = Math.ceil(o.count / 2); }); }
+  dispose() { this.dead = true; }
+}
+const NEAR = 5, WIN = 2560, PX = 1024;
+const hash = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+function rings(g, close = true) { const p = new Path2D(); for (const r of g) { p.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]); if (close) p.closePath(); } return p; }
+function merge(list) { const out = new T.BufferGeometry(); for (const k of ['position', 'normal']) { const a = list.flatMap(g => [...g.attributes[k].array]); out.setAttribute(k, new T.Float32BufferAttribute(a, 3)); } return out; }

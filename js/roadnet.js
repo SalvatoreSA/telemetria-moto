@@ -7,6 +7,8 @@ import { lonToX, latToY, xToLon, yToLat } from './mvt.js';
 const E = 4096, RAD = Math.PI / 180;
 // classe → [km/h tipici in moto, quanto pesa rispetto a una strada che piace]
 const CLS = { motorway: [105, 2.6], trunk: [75, 1.3], primary: [60, 1.08], secondary: [54, 1], tertiary: [47, 1], minor: [30, 1.35] };
+// solo per agganciare una traccia (js/roadfit.js): lì contano anche vie di servizio, sterrate e piste
+const MORE = { service: [15, 3], track: [15, 4], raceway: [80, 1], busway: [30, 3] };
 const VMAX = 105 / 3.6;
 
 // Taglia la linea ai bordi del riquadro (oltre c'è già il riquadro accanto): chiama put con ogni pezzo.
@@ -28,18 +30,24 @@ function clip(g, put) {
   end();
 }
 
+// la linea passa in una delle celle che interessano? (un controllo ogni 60 unità circa)
+function touches(g, X0, Y0, near) {
+  for (let i = 0; i + 3 < g.length; i += 2) { const dx = g[i + 2] - g[i], dy = g[i + 3] - g[i + 1], n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 60) || 1; for (let k = 0; k <= n; k++) if (near(X0 + g[i] + dx * k / n, Y0 + g[i + 1] + dy * k / n)) return true; }
+  return false;
+}
+
 export class RoadNet {
-  constructor(z = 12) { this.z = z; this.lines = []; this.built = false; }
+  constructor(z = 12, { all = false } = {}) { this.z = z; this.all = all; this.lines = []; this.built = false; }
   // feats: elementi del livello "transportation" del riquadro tx, ty; near(x, y): vicino a una partenza o a
   // un arrivo. Nelle città, lontano da lì, le vie minori non servono (e sono quasi tutto il peso)
   add(tx, ty, feats, near = null) {
     const X0 = tx * E, Y0 = ty * E, dense = near && (feats || []).reduce((n, f) => n + (f.p.class === 'minor' ? f.g.length : 0), 0) > 500;
     for (const f of feats || []) {
-      const c = CLS[f.p.class];
-      if (f.type !== 2 || !c || f.p.access === 'no' || f.p.access === 'private' || f.p.surface === 'unpaved') continue;
+      const c = CLS[f.p.class] || (this.all && MORE[f.p.class]);
+      if (f.type !== 2 || !c || (!this.all && (f.p.access === 'no' || f.p.access === 'private' || f.p.surface === 'unpaved'))) continue;
       const thin = dense && f.p.class === 'minor';
       const lv = f.p.brunnel === 'bridge' ? 1 : f.p.brunnel === 'tunnel' ? -1 : 0;
-      for (const g of f.g) if (!thin || near(X0 + g[0], Y0 + g[1])) clip(g, q => {
+      for (const g of f.g) if (this.all ? !near || touches(g, X0, Y0, near) : !thin || near(X0 + g[0], Y0 + g[1])) clip(g, q => {
         const p = new Float64Array(q.length); for (let i = 0; i < q.length; i += 2) { p[i] = q[i] + X0; p[i + 1] = q[i + 1] + Y0; }
         this.lines.push({ c, cls: f.p.class, lv, one: f.p.oneway || 0, ramp: !!f.p.ramp, p, cuts: [] });
       });

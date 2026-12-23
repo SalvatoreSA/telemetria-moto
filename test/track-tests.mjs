@@ -1,5 +1,6 @@
 // Test delle analisi del giro su percorsi sintetici (node test/track-tests.mjs):
 // curve una per una, interruzioni, GPX, stesso tratto in due giri.
+import fs from 'fs';
 import { curves, gaps, toGPX, toCSV, encode, decode, matchTracks, cumulative, ggProfile, GG_SECTORS, reopenAfter, curveBrakes, trimStill, bestStretch, leanTime, stats } from '../js/track.js';
 import { curveScore, rideScore, leanTrust } from '../js/score.js';
 import { Narrator } from '../js/voice.js';
@@ -9,6 +10,7 @@ import { VoiceGate, Down, pack, unpack, PCM } from '../js/voice-gate.js';
 
 import { Ghost, ghostRef } from '../js/ghost.js';
 import { buildPath, centreline, pairer, locate, poseAt } from '../js/path3d.js';
+import { fitPath, netFor, prepare, spline } from '../js/roadfit.js';
 
 const G = 9.81, RAD = Math.PI / 180;
 const results = [];
@@ -330,6 +332,24 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('voce: col solo vento resta chiuso', w.bad < 0.02, `${(w.bad * 100).toFixed(1)}% del tempo`);
   const d = new Down(R), out = []; d.push(voice.subarray(3 * R, 5 * R), out); const x = Float32Array.from(out), m = x.reduce((q, z) => Math.max(q, Math.abs(z)), 0), s = x.map(z => z / m * 0.5), z = unpack(pack(s)); let e = 0, p = 0; z.forEach((q, i) => { e += (q - s[i]) ** 2; p += s[i] ** 2; });
   check('voce: pacchetto compresso e riaperto', Math.abs(x.length - 2 * PCM) < 3 && pack(s).length < PCM + 10 && p / e > 12, `${(10 * Math.log10(p / e)).toFixed(0)} dB, ${Math.round(pack(s).length / 2 / 1024)} kB al secondo`);
+}
+
+// ------------------------------------------------------------ replay 3D: la traccia sulla strada vera della mappa
+{
+  // i tornanti dello Stelvio (test/dati/stelvio.json, dati © OpenStreetMap) percorsi con un GPS che sbaglia di
+  // 3,5 m e, per 400 m, va alla deriva fino a 90 m come in una galleria
+  const D = JSON.parse(fs.readFileSync(new URL('./dati/stelvio.json', import.meta.url))), [la0, lo0] = D.route[0], ky = 111320, kx = ky * Math.cos(la0 * RAD), P = D.route.map(([a, o]) => [(o - lo0) * kx, -(a - la0) * ky]), c = spline(P), N = c.x.length;
+  let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+  const head = i => { const a = Math.max(0, i - 3), b = Math.min(N - 1, i + 3); return Math.atan2(c.x[b] - c.x[a], -(c.y[b] - c.y[a])); }, turn = i => { let u = head(Math.min(N - 1, i + 5)) - head(Math.max(0, i - 5)); if (u > Math.PI) u -= 2 * Math.PI; if (u < -Math.PI) u += 2 * Math.PI; return u / 10; };
+  const S = [], T = [], k = Math.exp(-0.1 / 12), q = Math.sqrt(1 - k * k); let ex = 0, ey = 0;
+  for (let t = 0, d = 0; d < N - 3; t += 0.1) { const i = Math.floor(d), h = head(i), off = d > 5200 && d < 5600 ? 90 * Math.sin((d - 5200) / 400 * Math.PI) : 0, s = 36 + 6 * Math.sin(t / 9); ex = ex * k + gauss() * 3.5 * q; ey = ey * k + gauss() * 3.5 * q; S.push({ t: Math.round(t * 1000), la: la0 - (c.y[i] + ey + Math.sin(h) * 1.7 + off) / ky, lo: lo0 + (c.x[i] + ex + Math.cos(h) * 1.7) / kx, s, l: Math.max(-42, Math.min(42, Math.atan((s / 3.6) ** 2 * turn(i) / 9.81) / RAD)) * 0.92 + gauss() * 0.4, gx: 0, gy: 0, al: 2000 }); T.push([c.x[i], c.y[i], h, d]); d += s / 36; }
+  const A = prepare(buildPath(S)), dx = (S[0].lo - lo0) * kx, dz = -(S[0].la - la0) * ky, quota = fitPath(A, netFor(A, D.tiles, 0, A.n - 1), 0, A.n - 1), pc = (a, p) => [...a].sort((x, y) => x - y)[Math.floor(a.length * p)];
+  const near = (x, z) => { let b = 1e9; for (let i = 0; i < N; i++) b = Math.min(b, Math.hypot(c.x[i] - x, c.y[i] - z)); return b; }, gps = [], road = [], along = []; let jump = 0;
+  for (let i = 10; i < A.n - 10; i++) { jump = Math.max(jump, Math.hypot(A.x[i] - A.x[i - 1], A.z[i] - A.z[i - 1]) - A.s[i] / 36); if (i % 9) continue; gps.push(near(A.raw.x[i] + dx, A.raw.z[i] + dz)); road.push(near(A.x[i] + dx, A.z[i] + dz)); const [x, z, h, d] = T[i]; if (d < 5100 || d > 5700) along.push(Math.abs((A.x[i] + dx - x) * Math.sin(h) - (A.z[i] + dz - z) * Math.cos(h))); }
+  check('strada: la moto del replay corre sulla strada della mappa', quota > 0.99 && pc(road, 0.5) < 0.6 && pc(road, 0.95) < 1, `agganciato ${(quota * 100).toFixed(0)}%, dalla strada al massimo ${pc(road, 0.95).toFixed(1)} m nel 95% dei punti (il GPS ${pc(gps, 0.95).toFixed(1)} m)`);
+  check('strada: il punto lungo la strada lo mette a posto la piega', pc(along, 0.5) < 2.5 && pc(along, 0.95) < 8, `mediana ${pc(along, 0.5).toFixed(1)} m, 95% ${pc(along, 0.95).toFixed(1)} m`);
+  check('strada: con il GPS perso 400 m si resta sulla strada e senza salti', Math.max(...road) < 3 && jump < 1.5, `al massimo ${Math.max(...road).toFixed(1)} m dalla strada, gradino ${jump.toFixed(1)} m`);
+  check('strada: corsia di destra e larghezza', A.w[500] > 4 && A.lane[500] > 0.9 && A.lane[500] < A.w[500] / 2, `${A.w[500].toFixed(1)} m, ${A.lane[500].toFixed(1)} m a destra dell'asse`);
 }
 
 const fails = results.filter(r => !r.ok).length;
