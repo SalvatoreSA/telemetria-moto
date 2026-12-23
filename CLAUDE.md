@@ -58,7 +58,7 @@ questo repository; le altre arrivano dall'account del proprietario e possono man
 |---|---|
 | «Pubblica», «mettilo online», lavoro finito, «vedo la versione vecchia» | `pubblica` |
 | Vedere una modifica nell'app vera, riprodurre un difetto | `prova-app` |
-| Database, regole di accesso, funzioni edge | `database`, poi `supabase-postgres-best-practices` per scrivere SQL |
+| Database, regole di accesso, funzioni edge | `database`, poi `supabase-postgres-best-practices` per scrivere SQL e `supabase` per accessi, foto, tempo reale |
 | «Ho fatto un giro», «la piega è sbagliata», sensori | `diagnosi-giro` |
 | Pagine, colori, testi, cruscotto | `interfaccia` |
 | Qualcosa che il browser forse sa già fare, lentezza, sicurezza della pagina | `web-moderno` |
@@ -67,12 +67,16 @@ questo repository; le altre arrivano dall'account del proprietario e possono man
 | Un difetto di cui non si capisce la causa, una prova che fallisce | `debugging-and-error-recovery` |
 | Rivedere una schermata con occhi nuovi | `design:design-critique`, `design:accessibility-review`, `design:ux-copy` |
 | Rivedere il codice prima di pubblicare | `code-review`, `simplify`, `security-review` (se tocca accessi o dati) |
+| Controllo di sicurezza più a fondo; quello completo solo se lo chiede il proprietario (decine di agenti, ore) | `security-audit` |
+| Una pagina che sembra fatta in serie; testi da ripulire (dopo `interfaccia`) | `unslop`, `taste-copywriting` |
 | Grafici nuovi | `dataviz` |
 | «Cosa fanno gli altri?», priorità | `product-management:competitive-brief`, `product-management:product-brainstorming` |
 | «Mi stai solo dando ragione?» | `controllo-acquiescenza:controllo-acquiescenza` |
 
 `frontend-ui-engineering`, `accessibility-engineering`, `performance-optimization` e `debugging-and-error-recovery` vengono da `addyosmani/agent-skills` (MIT, commit `702dac3`,
 copiate senza modifiche): gli esempi sono in React e Tailwind, in Piega vale il principio, non il codice.
+Altre copiate da fuori: `unslop` (`heydamir/unslop`, CC BY 4.0, Damir Sokolovsky, `7b01aa9`), `taste-copywriting` (`Leonxlnx/taste-skill`, MIT, `bada7b7`), `supabase`
+(raccolta agent-skills di Supabase, MIT, `c9be0e9`), `security-audit` (`cloudflare/security-audit-skill`, MIT, `ff8913c`, senza i suoi test e gli esempi per GitHub).
 Se nelle skill generiche c'è un consiglio che va contro le regole o le decisioni di questo progetto, valgono le nostre.
 
 ## Prima di chiudere un lavoro (checklist)
