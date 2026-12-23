@@ -62,12 +62,17 @@ questo repository; le altre arrivano dall'account del proprietario e possono man
 | «Ho fatto un giro», «la piega è sbagliata», sensori | `diagnosi-giro` |
 | Pagine, colori, testi, cruscotto | `interfaccia` |
 | Qualcosa che il browser forse sa già fare, lentezza, sicurezza della pagina | `web-moderno` |
+| Costruire una pagina nuova (dopo `interfaccia`), controllare l'accessibilità | `frontend-ui-engineering`, `accessibility-engineering` |
+| «È lento», «scatta»: misurare prima e dopo | `performance-optimization` |
+| Un difetto di cui non si capisce la causa, una prova che fallisce | `debugging-and-error-recovery` |
 | Rivedere una schermata con occhi nuovi | `design:design-critique`, `design:accessibility-review`, `design:ux-copy` |
 | Rivedere il codice prima di pubblicare | `code-review`, `simplify`, `security-review` (se tocca accessi o dati) |
 | Grafici nuovi | `dataviz` |
 | «Cosa fanno gli altri?», priorità | `product-management:competitive-brief`, `product-management:product-brainstorming` |
 | «Mi stai solo dando ragione?» | `controllo-acquiescenza:controllo-acquiescenza` |
 
+`frontend-ui-engineering`, `accessibility-engineering`, `performance-optimization` e `debugging-and-error-recovery` vengono da `addyosmani/agent-skills` (MIT, commit `702dac3`,
+copiate senza modifiche): gli esempi sono in React e Tailwind, in Piega vale il principio, non il codice.
 Se nelle skill generiche c'è un consiglio che va contro le regole o le decisioni di questo progetto, valgono le nostre.
 
 ## Prima di chiudere un lavoro (checklist)

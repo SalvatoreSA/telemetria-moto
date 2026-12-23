@@ -77,6 +77,7 @@ Le più recenti in fondo.
 | Carattere nel sito (`vendor/fonts/`), non da Google (23/12/2026) | Nessuno viene a sapere chi apre Piega, funziona anche alla prima apertura con rete lenta, e la pagina può rifiutare tutto ciò che viene da fuori. |
 | Protezione della pagina (Content-Security-Policy) | L'app mostra testi scritti da altri: se uno sfuggisse a `esc()`, non diventerebbe codice. |
 | Skill del progetto in `.claude/skills/`, nel repository | Valgono in ogni conversazione nuova, su qualunque computer, senza installare niente. |
+| Skill già pronte: guardate prima di copiarle, poche e mirate (23/12/2026) | Sono istruzioni scritte da altri e troppe si confondono. |
 | Three.js in `vendor/`, fuori da `SHELL` (22/12/2026) | 173 kB compressi che servono solo a chi apre il replay 3D: si scarica alla prima apertura e poi resta in cache. |
 | Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
 | Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |
