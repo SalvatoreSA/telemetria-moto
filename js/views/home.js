@@ -2,8 +2,8 @@
 // verso la sua pagina: qui solo il numero che conta. Lettura non riuscita e «nessun giro» sono due cose diverse.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, fmtKm, fmtInt, fmt1, ago, I, LOGO, countUp, leanStrip, leanTrend, afterPaint, isComputer, isStandalone, addFromShare, installer } from '../ui.js';
-import { nav, refresh } from '../app.js';
+import { $, esc, fmtKm, fmtInt, fmt1, ago, I, LOGO, countUp, leanStrip, leanTrend, afterPaint, isComputer, isStandalone, addFromShare, installer } from '../ui.js';
+import { nav } from '../app.js';
 import { rideItem } from './rides.js';
 import { inviteBox, answerInvites } from './groups.js';
 import { dueServices } from '../garage.js';
@@ -17,8 +17,8 @@ const cap = s => s.replace(/^./, m => m.toUpperCase());
 
 export async function viewHome(app) {
   const [got, active, invites, pending, hasCode, garage] = await Promise.all([
-    api.myRides().catch(() => null), api.activeSessions().catch(() => []), api.myInvites().catch(() => []), api.myPending(),
-    api.hasRecoveryCode().catch(() => true), api.garage().catch(() => null),
+    api.soon(api.myRides(), null), api.soon(api.activeSessions(), []), api.soon(api.myInvites(), []), api.myPending(),
+    api.soon(api.hasRecoveryCode(), true), api.soon(api.garage(), null),
   ]);
   const rides = got ? api.withPending(got, pending) : [], real = rides.filter(realRide), pc = isComputer(), now = new Date();
   const known = real.filter(r => !r.pending);          // quelli che il coach può leggere: non ha i giri ancora sul telefono

@@ -1,7 +1,7 @@
 // Pannelli della pagina del giro: scelta del giro da confrontare, altre azioni, condivisione.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmt1, I, waitBox } from '../ui.js';
+import { $, esc, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmt1, I, waitBox } from '../ui.js';
 import { refresh, goBack } from '../app.js';
 import { toGPX, toCSV } from '../track.js';
 

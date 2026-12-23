@@ -4,7 +4,7 @@ import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, $$, esc, go, toast, sheet, shareFile, fmtKm, fmtInt, fmt1, fmtDate, I, afterPaint, countUp, leanStrip, emptyBox, linkRow } from '../ui.js';
 import { nav } from '../app.js';
-import { decode, dist } from '../track.js';
+import { decode } from '../track.js';
 import { makeMap, legendControl, GRADIENT } from '../map.js';
 import { loadRoads, roadsOf, roadName, CATALOG_V } from '../roads.js';
 import { readSketch } from '../sketch.js';
@@ -17,7 +17,7 @@ const missing = r => !r.pending && (!r.sketch || r.roads_v !== CATALOG_V);
 
 // ------------------------------------------------------------------ Mappa: tutte le mie strade
 export async function viewMyMap(app) {
-  const [got, passes, cat, bikes, pending] = await Promise.all([api.mySketches(), api.myRoadRides().catch(() => []), loadRoads().catch(() => null), api.garage().catch(() => []), api.myPending()]), rides = api.withPending(got, pending);
+  const [got, passes, cat, bikes, pending] = await Promise.all([api.mySketches(), api.soon(api.myRoadRides(), []), loadRoads().catch(() => null), api.soon(api.garage(), []), api.myPending()]), rides = api.withPending(got, pending);
   const F = { year: '', bike: '', dim: false, sort: 'lean', ...JSON.parse(sessionStorage.getItem('piega_mappa') || '{}') }, save = () => sessionStorage.setItem('piega_mappa', JSON.stringify(F));
   const years = [...new Set(rides.map(r => keyOf(r.started_at)))]; if (F.year && !years.includes(F.year)) F.year = ''; if (F.bike && !bikes.some(b => b.id === F.bike)) F.bike = '';
   let dead = false, map = null, over = null, sel = null, other = null, shown = [], more = 10;
@@ -108,8 +108,8 @@ ${bikes.length > 1 ? `<select id="bike" aria-label="Moto"><option value="">Tutte
 // ------------------------------------------------------------------ Riepilogo di un mese o di un anno
 export async function viewRecap(app, key0) {
   // senza rete bastano i numeri dell'elenco, che è già sul telefono
-  const numbers = () => api.mySketches().catch(e => { if (api.noNet(e)) return api.myRides(); throw e; });
-  const [got, passes, cat, pending] = await Promise.all([numbers(), api.myRoadRides().catch(() => []), loadRoads().catch(() => null), api.myPending()]), rides = api.withPending(got, pending);
+  const numbers = async () => await api.soon(api.mySketches(), null) || api.myRides();
+  const [got, passes, cat, pending] = await Promise.all([numbers(), api.soon(api.myRoadRides(), []), loadRoads().catch(() => null), api.myPending()]), rides = api.withPending(got, pending);
   if (!rides.length) { app.innerHTML = `<div class="page">${ridesTop('riepilogo')}${emptyBox('Il riepilogo di ogni mese e di ogni anno: strada fatta, curve, piega e voto. Serve il primo giro.', newRide())}</div>${nav('rides')}`; return; }
   const month = key0 ? key0.length > 4 : false, keys = [...new Set(rides.map(r => keyOf(r.started_at, month)))].sort(), key = keys.includes(key0) ? key0 : keys[keys.length - 1], at = keys.indexOf(key);
   const mine = rides.filter(r => keyOf(r.started_at, month) === key), s = sums(mine), cols = columns(mine, key), prev = at > 0 ? sums(rides.filter(r => keyOf(r.started_at, month) === keys[at - 1])) : null;

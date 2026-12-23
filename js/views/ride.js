@@ -5,7 +5,7 @@
 import * as api from '../api.js';
 import { me } from '../api.js';
 import { $, $$, esc, go, toast, sheet, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp, afterPaint, leanStrip, bodyStrip, isComputer, confirmBox, reducedMotion, emptyBox, waitBox } from '../ui.js';
-import { nav, topbar, refresh, remember, recall } from '../app.js';
+import { nav, topbar, refresh, redrawSoon, remember, recall } from '../app.js';
 import { decode, cumulative, thin, gaps, curves, matchTracks, reopenAfter, curveBrakes, bestStretch, leanTime, heldMax } from '../track.js';
 import { rideScore, leanTrust } from '../score.js';
 import { rideBody, bodyWord, bodyHelp } from '../body.js';
@@ -32,12 +32,8 @@ export async function viewRide(app, { params: [id] }) {
   const p = (await api.myPending()).find(x => x.id === id);
   if (p) {
     const clean = renderRide(app, { ride: { ...p.ride, owner_id: me.id, profiles: { display_name: me.profile?.display_name } }, track: p.track, pending: true });
-    // appena il caricamento finisce, ricarica la pagina con le opzioni di condivisione
-    const t = setInterval(async () => {
-      if (document.querySelector('.r3d, .sheet')) return;   // non sotto il replay 3D né con un pannello aperto
-      if (!(await idb.allPending()).some(x => x.id === id)) { clearInterval(t); location.hash === '#/giro/' + id && refresh(); }
-      else api.uploadPending();
-    }, 3000);
+    // finito il caricamento la pagina si ridisegna da sé, con le opzioni di condivisione; se in quel momento era in uso si riprova qui
+    const t = setInterval(async () => { if ((await idb.allPending()).some(x => x.id === id)) api.uploadPending(); else redrawSoon(); }, 3000);
     return () => { clearInterval(t); clean && clean(); };
   }
   let offline = false;

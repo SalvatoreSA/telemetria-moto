@@ -1,7 +1,7 @@
 // Analisi AI: dati inviati per il singolo giro e scheda con i consigli.
 // L'analisi del giro sta nel dettaglio del giro, quella cumulativa in homepage.
 import * as api from './api.js';
-import { $, esc, toast, fmtDate } from './ui.js';
+import { $, esc, fmtDate } from './ui.js';
 import { curves, ggProfile, gaps, curveBrakes, reopenAfter } from './track.js';
 import { rideBody } from './body.js';
 
@@ -99,7 +99,7 @@ export async function coachCard(box, opts) {
       $('#aiGo', box).onclick = ask; return;
     }
     box.innerHTML = `<h3 class="mh"><span>${esc(opts.title)}</span>${a && a.text ? `<small>${fmtDate(a.created_at)}</small>` : ''}</h3>
-      ${a && a.text ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost ai-more" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : busy ? '' : `<p class="muted">${esc(opts.intro)}</p>`}
+      ${a && a.text ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : busy ? '' : `<p class="muted">${esc(opts.intro)}</p>`}
       ${busy ? `<p class="wait"><span>Analisi in corso… <b id="aiSec">${since(a)}</b> s. Con l'AI gratuita può volerci un paio di minuti: puoi anche uscire e tornare più tardi.</span></p>` : ''}
       ${err ? `<p class="err">${esc(err)}</p>` : ''}
       ${showBtn ? `<button class="btn block" id="aiGo">${err ? 'Riprova' : a && a.text ? (old ? 'Rifai con la nuova analisi' : 'Aggiorna con i giri nuovi') : 'Analizza con l\'AI'}</button>` : ''}

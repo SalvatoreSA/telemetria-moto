@@ -37,6 +37,11 @@ const tracked = lines(git('ls-files')).filter(f => fs.existsSync(f));
     for (const [, s] of read(f).matchAll(/\bimport\(\s*['"`](\.[^'"`$]+)['"`]\s*\)/g)) if (!fs.existsSync(path.join(path.dirname(f), s))) bad.push(`${f}: import() di ${s}, che non c'è`);
   }
   check(`moduli: sintassi e nomi importati (${JS.length} file)`, bad);
+  // il contrario: una funzione di un altro modulo usata senza importarla. Il file si carica lo stesso e si rompe solo quando ci passa
+  const src = JS.map(f => [f, read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1')]), names = [...new Set(src.flatMap(([, s]) => [...s.matchAll(/^export (?:async )?(?:function\*?|const|let|class) (\w+)/gm)].map(m => m[1])))];
+  const used = n => new RegExp(`(?:^|[^\\w$.]|\\.\\.\\.)${n}\\(`), own = n => new RegExp(`(?:const|let|var|function\\*?|class|async|import)\\s+(?:[^;=()]*[{,\\s])?${n}\\b|[({,]\\s*(?:\\.\\.\\.)?${n}\\s*(?:[,)}=]|=>)|\\b${n}\\s*(?:=[^=]|\\([^()]*\\)\\s*\\{)`);
+  const rx = names.map(n => [n, used(n), own(n)]);
+  check('moduli: niente funzioni di altri moduli usate senza importarle', src.flatMap(([f, s]) => rx.filter(([, u, o]) => u.test(s) && !o.test(s)).map(([n]) => `${f}: ${n}() non è importata`)));
   // index.html chiede subito i moduli che servono all'avvio: deve essere proprio l'elenco di chi importa js/app.js
   const at = ['js/app.js'], deps = m => m.dependencySpecifiers ?? m.moduleRequests.map(r => r.specifier);
   for (let i = 0; i < at.length; i++) for (const s of mods.has(at[i]) ? deps(mods.get(at[i])) : []) { const f = path.normalize(path.join(path.dirname(at[i]), s)); if (!at.includes(f)) at.push(f); }

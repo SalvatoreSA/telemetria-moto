@@ -114,7 +114,7 @@ export function makeBike(look, { ghost = null } = {}) {
     root, tilt, sprung, rider, wheels, screen, radius: [fr, rr], kind, color,
     fade(k) { if (ghost) { mat.opacity = 0.6 * k; edge.opacity = 0.9 * k; } },
     brake(on) { stop?.color.set(on ? '#ff2a2a' : '#7a1d24'); },
-    dispose() { root.traverse(o => { o.geometry?.dispose(); o.skeleton?.dispose(); }); mat.dispose(); edge.dispose(); stop?.dispose(); screen?.material.dispose(); touch?.map.dispose(); touch?.dispose(); },
+    dispose() { root.traverse(o => { o.geometry?.dispose(); o.skeleton?.dispose(); }); mat.gradientMap.dispose(); mat.dispose(); edge.dispose(); stop?.dispose(); screen?.material.dispose(); touch?.map.dispose(); touch?.dispose(); },
   };
 }
 

@@ -34,7 +34,7 @@ export async function viewStart(app, { params: [sid] }) {
     return;
   }
   const p = prefs(), told = !p.who || p.who === me.id ? p.notify || [] : [];     // chi avvisare: non le scelte di un altro account
-  const [friendsQ, past, bikes, route0] = await Promise.all([session ? [] : api.friends().catch(() => null), api.myRides().catch(() => []).then(l => l.filter(realRide)), api.garage().catch(() => null), getRoute()]);
+  const [friendsQ, past, bikes, route0] = await Promise.all([session ? [] : api.soon(api.friends(), null), api.soon(api.myRides(), []).then(l => l.filter(realRide)), api.soon(api.garage(), null), getRoute()]);
   const friends = friendsQ || [];
   const lastBike = localStorage.getItem('piega_bike');
   const S = {

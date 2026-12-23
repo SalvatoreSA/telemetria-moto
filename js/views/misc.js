@@ -111,7 +111,7 @@ function forgotPassword(username = '') {
 }
 
 export async function viewNotifications(app) {
-  const [list, invites] = await Promise.all([api.notifications(), api.myInvites().catch(() => [])]);
+  const [list, invites] = await Promise.all([api.notifications(), api.soon(api.myInvites(), [])]);
   // un invito ancora da accettare è già in cima, coi suoi comandi: l'avviso che lo annunciava sarebbe un doppione
   const twin = n => n.kind === 'invite' && invites.some(i => Math.abs(new Date(i.created_at) - new Date(n.created_at)) < 60e3), shown = list.filter(n => !twin(n));
   const card = n => `<a class="item${n.read ? '' : ' new'}" href="${esc(n.url || '#/notifiche')}"><div class="grow"><div class="t wrap${/caduta/i.test(n.title) ? ' bad' : ''}">${esc(n.title.replace(/^[^\p{L}\p{N}]+/u, ''))}</div><div class="s wrap">${esc(n.body)}</div><div class="s">${ago(n.created_at)}</div></div></a>`;

@@ -24,7 +24,7 @@ export function answerInvites() {
 }
 
 export async function viewGroups(app) {
-  const [groups, active] = await Promise.all([api.myGroups(), api.activeSessions().catch(() => [])]);
+  const [groups, active] = await Promise.all([api.myGroups(), api.soon(api.activeSessions(), [])]);
   const live = new Map(active.map(s => [s.group_id, s]));
   app.innerHTML = `<div class="page narrow">${topbar('Gruppi')}
     ${groups.length ? `<div class="list one">${groups.map(g => `<a class="item" href="#/gruppo/${g.id}"><div class="grow"><div class="t wrap">${esc(g.name)}</div><div class="s wrap">${esc(peopleText(g.people))}</div>${live.has(g.id) ? '<span class="pill live">Uscita in corso</span>' : ''}</div>${I.next}</a>`).join('')}</div>`

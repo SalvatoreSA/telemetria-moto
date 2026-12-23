@@ -2,7 +2,7 @@
 //   node scripts/pulizia.mjs                 tutti
 //   node scripts/pulizia.mjs zz_a zz_b       solo questi
 //   --tranne zz_c,zz_d   questi restano      --prova   dice cosa toglierebbe, senza toccare niente
-// Da lanciare dopo test/backend.mjs, test/e2e.cjs e test/guarda.cjs.
+// Da lanciare dopo test/backend.mjs, test/e2e.cjs, test/guarda.cjs e test/perf.cjs.
 // Un utente è «di prova» se il nome comincia per zz_ E la password è una di quelle delle prove: chi si chiamasse
 // davvero zz_top non si tocca. Le foto non si possono togliere con l'SQL (Supabase lo vieta): si entra come ogni
 // utente di prova e le toglie lui, con le stesse regole di accesso di tutti; il resto va via a cascata con l'utente.
@@ -13,7 +13,7 @@ import { SUPABASE_URL, SUPABASE_KEY, LOGIN_DOMAIN } from '../js/config.js';
 // dietro il proxy delle sessioni cloud Node lo usa solo con questa variabile
 if (process.env.HTTPS_PROXY && !process.env.NODE_USE_ENV_PROXY) process.exit(spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, NODE_USE_ENV_PROXY: '1' } }).status ?? 1);
 
-const PASS = ['provaprova1', 'nuovapass1', 'altrapass1'];       // quelle usate in test/
+const PASS = ['provaprova1', 'nuovapass1', 'altrapass1', 'prova-perf-123'];       // quelle usate in test/
 const args = process.argv.slice(2), dry = args.includes('--prova'), ti = args.indexOf('--tranne');
 const keep = ti >= 0 ? (args[ti + 1] || '').split(',') : [], only = args.filter((a, i) => !a.startsWith('--') && (ti < 0 || i !== ti + 1));
 const odd = [...keep, ...only].filter(n => n && !/^zz_\w+$/.test(n)); if (odd.length) { console.log(`Non sono nomi di prova: ${odd.join(', ')}`); process.exit(2); }

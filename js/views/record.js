@@ -268,7 +268,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     const quiet = rec.lastFix ? performance.now() - rec.lastFix.t : 0;
     if (quiet > 6000) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = `GPS perso da ${quiet < 90000 ? Math.round(quiet / 1000) + ' s' : Math.round(quiet / 60000) + ' min'}`; }
   }, 1000);
-  await idb.setMeta('rec', { t0: rec.t0, active: true, owner: me.id, session_id: session?.id || null, shareLive, crash, diag: !!diag, notifyIds, followToken, ghost, voice, radio, route: !!route });
+  await idb.setMeta('rec', { t0: rec.t0, active: true, owner: me.id, session_id: session?.id || null, session: session && { id: session.id, name: session.name, group_id: session.group_id, groups: session.groups }, shareLive, crash, diag: !!diag, notifyIds, followToken, ghost, voice, radio, route: !!route });
 
   if (followToken) el('shareLink').onclick = () => share({ title: 'Dove sono', text: `Segui il mio giro in moto su Piega`, url: location.origin + location.pathname + '#/segui/' + followToken });
 
@@ -308,7 +308,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
 // con distanza e freccia rispetto a dove stai andando.
 function groupTracker(dash, session, road, inVoice) {
   const q = sel => dash.querySelector(sel);
-  let members = [], rows = [], alerts = [], mine = null, heading = null, lastDraw = 0, closed = false;
+  let members = [], rows = [], alerts = [], mine = null, heading = null, lastDraw = 0, closed = false, alone = 1;       // alone: da quante letture non c'è nessuno in vista
   const colorOf = {}, warned = new Set(), quiet = new Set();
   api.groupMembers(session.group_id).then(m => {
     members = m; m.forEach((x, i) => { colorOf[x.user_id] = RIDER_COLORS[i % RIDER_COLORS.length]; }); draw();
@@ -365,12 +365,15 @@ function groupTracker(dash, session, road, inVoice) {
 
   const load = async () => {
     const [pos, al] = await Promise.all([api.sessionPositions(session.id).catch(() => null), api.sessionAlerts(session.id).catch(() => null)]);
-    const had = rows.length > 0;
     if (pos) rows = pos.filter(p => p.user_id !== me.id);
-    // spariti tutti insieme: qualcuno può aver chiuso l'uscita, e da lì in poi le posizioni non si vedono più. Un messaggio
-    // breve, e la scritta resta al posto dei compagni (il riquadro sulla mappa è degli allarmi)
-    if (had && !rows.length && !closed && (await api.getSession(session.id).catch(() => null))?.ended_at) {
-      closed = true; toast('L\'uscita è stata chiusa: non vi vedete più sulla mappa. Il tuo giro continua.', 8000);
+    // Nessuno in vista: l'uscita può essere stata chiusa, e da lì in poi le posizioni non si vedono più. Si guarda appena spariscono e
+    // poi ogni mezzo minuto: chi finisce prima smette di trasmettere, e l'uscita la chiude dopo. Un messaggio breve, e la scritta resta
+    // al posto dei compagni (il riquadro sulla mappa è degli allarmi)
+    if (rows.length) alone = 0;
+    else if (pos && !closed && alone++ % 3 === 0) {
+      const s = await api.getSession(session.id).catch(() => undefined);
+      if (s === undefined) alone = 0;                    // niente rete: si richiede al prossimo giro
+      else if (!s || s.ended_at) { closed = true; toast('L\'uscita è stata chiusa: non vi vedete più sulla mappa. Il tuo giro continua.', 8000); }
     }
     if (al) alerts = al.filter(a => a.user_id !== me.id);
     draw();
@@ -493,18 +496,20 @@ export async function checkInterrupted() {
   readyAwake();
   // se non si riprende, la posizione live di quel giro va spenta
   const stopLive = () => { if (meta.shareLive || meta.session_id) api.stopPosition().catch(() => {}); };
+  // l'uscita di gruppo in cui si era: se la rete non c'è o non risponde vale quella di quando si è partiti
+  const outing = async () => (meta.session_id ? api.soon(api.getSession(meta.session_id), meta.session || null) : null);
   sheet(`<h2>Registrazione interrotta</h2><p>Il giro iniziato ${new Date(meta.t0).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} non è stato fermato: i dati fino all'interruzione ci sono.</p>
     <div class="stack"><button class="btn primary" id="res">Riprendi a registrare</button><button class="btn" id="sav">Fermalo e salvalo</button><button class="btn danger" id="dis">Scartalo</button></div>`,
     (el, close) => {
       el.querySelector('#res').onclick = async () => {
         keepAwake(); close();
         if (meta.voice) prime();
-        const session = meta.session_id ? await api.getSession(meta.session_id).catch(() => null) : null, route = meta.route ? await getRoute() : null;
+        const session = await outing(), route = meta.route ? await getRoute() : null;
         startRide(document.querySelector('#app'), { route, radio: !!meta.radio, session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, diag: !!meta.diag, ghost: meta.ghost, voice: meta.voice, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
       };
       el.querySelector('#sav').onclick = async () => {
         close(); stopLive(); await offDash();
-        const session = meta.session_id ? await api.getSession(meta.session_id).catch(() => null) : null;
+        const session = await outing();
         saveDialog({ t0: meta.t0, samples: finishStored(chunks.flat()), session });
       };
       el.querySelector('#dis').onclick = async () => {

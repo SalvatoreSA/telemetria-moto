@@ -22,7 +22,7 @@ Prima cosa da fare: leggere `CLAUDE.md`, poi `docs/STATO.md`, poi il documento d
 |---|---|---|
 | `npm test` | simulatore sensori (216) + tracce, fantasma, strade, voce, forma della strada (97) | sempre |
 | `NODE_USE_ENV_PROXY=1 node test/backend.mjs` | regole di accesso e funzioni sul backend vero, 120 controlli (crea utenti `zz_…`) | se cambi database o `api.js` |
-| `node scripts/controlla.mjs` | le dimenticanze: moduli e `SHELL`, `CACHE`, protezione della pagina, variabili del css, segreti, regole del proprietario, migrazioni, documenti (`--rete`: anche database e sito) | sempre, prima di pubblicare |
+| `node scripts/controlla.mjs` | le dimenticanze: moduli, funzioni usate senza importarle, `SHELL`, `CACHE`, protezione della pagina, variabili del css, segreti, regole del proprietario, migrazioni, documenti (`--rete`: anche database e sito) | sempre, prima di pubblicare |
 | `node test/guarda.cjs home giro …` | apre le pagine con un utente di prova, le fotografa e misura scritte piccole, tocchi piccoli, contrasti, cose che escono di lato (`--tel --piccolo --land --pc`; `pagina@[selettore]` tocca prima un comando) | mentre lavori all'interfaccia |
 | `node test/cruscotto.cjs [cartella]` | lo strumento su 13 schermi (piccoli, dentro il browser, girati) e in 5 modi (solo, fantasma, link, gruppo, diretta): velocità, piega, massimi e pulsante per fermare interi e mai coperti. Dieci secondi, senza database | se tocchi il cruscotto o il suo css |
 | `node scripts/consigli-db.mjs` | i consigli di Supabase su sicurezza e velocità, senza quelli già guardati | se cambi il database |

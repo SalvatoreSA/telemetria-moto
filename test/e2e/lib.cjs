@@ -11,7 +11,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
 const MIC = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'];
 
 let fails = 0, count = 0;
-const errs = [], users = [], pages = new Map();
+const errs = [], users = [], pages = new Map(), hanging = new Map();     // hanging: le richieste nostre ancora senza risposta, con l'ora di partenza
 const ok = (label, v, extra = '') => { count++; if (!v) fails++; console.log(`${v ? 'OK  ' : 'FAIL'} ${label}${extra !== '' ? '  ·  ' + String(extra).replace(/\s+/g, ' ').slice(0, 220) : ''}`); return !!v; };
 const flat = s => (s || '').replace(/\s+/g, ' ').trim();
 
@@ -21,6 +21,7 @@ const flat = s => (s || '').replace(/\s+/g, ' ').trim();
 const OURS = u => u.startsWith(BASE) || /\.supabase\.co\//.test(u);
 function watch(page, who, allow) {
   pages.set(who, page);
+  page.on('request', r => OURS(r.url()) && !/realtime/.test(r.url()) && hanging.set(r, [who, Date.now()])); for (const e of ['requestfinished', 'requestfailed']) page.on(e, r => hanging.delete(r));
   page.on('pageerror', e => errs.push(`${who}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource|WebSocket connection/.test(m.text()) && !(allow && allow.test(m.text()))) errs.push(`${who}: ${m.text().slice(0, 200)}`); });
   page.on('requestfailed', r => { if (OURS(r.url()) && !/ERR_ABORTED|ERR_INTERNET_DISCONNECTED/.test(r.failure()?.errorText || '') && !(allow && allow.test(r.url()))) errs.push(`${who}: non riuscita ${r.url()} ${r.failure()?.errorText}`); });
@@ -145,6 +146,8 @@ async function part(fn, { args = [] } = {}) {
     ok('la prova arriva in fondo', false, e.message.split('\n')[0] + ' ' + ((e.stack || '').match(/e2e\/\w+\.cjs:\d+/g) || []).filter(x => !/lib/.test(x)).slice(0, 2).join(' '));
     for (const [who, p] of pages) if (SS && !p.isClosed()) await p.screenshot({ path: path.join(SS, `rotta-${name}-${who}.png`) }).catch(() => {});
     for (const [who, p] of pages) if (!p.isClosed()) console.log(`     ${who}: ${p.url()} · ${flat(await p.textContent('body').catch(() => '')).slice(0, 160)}`);
+    // una pagina ferma per colpa della rete si riconosce da qui
+    for (const [r, [who, at]] of hanging) if (Date.now() - at > 3000) console.log(`     ${who}: senza risposta da ${Math.round((Date.now() - at) / 1000)} s ${r.method()} ${r.url().slice(0, 130)}`);
   }
   ok('nessun errore nelle pagine', !errs.length, errs.slice(0, 6).join(' | '));
   console.log(`— ${name}: ${count - fails}/${count} in ${Math.round((Date.now() - t0) / 1000)} s · utenti ${users.join(', ') || 'nessuno'}`);

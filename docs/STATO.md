@@ -167,10 +167,16 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   - **Come ci si muove**: Indietro riporta alla pagina di prima, nello stesso punto, con la stessa scheda e gli stessi filtri; durante il giro non lo chiude più; la scheda
     accesa toccata di nuovo riporta in cima; col telefono girato la barra passa di lato. Un giro salvato dove non prende sta subito in cima all'elenco e si
     riapre (prima c'era solo la scritta «è sul telefono»), gli elenchi restano anche se la rete sparisce subito dopo un salvataggio, e il riepilogo del mese si apre anche senza rete.
+    Un giro salvato mentre un altro si sta caricando parte subito dopo: prima restava sul telefono fino alla riapertura dell'app. Appena caricato resta comunque in elenco e si
+    riapre anche se la rete sparisce. E mentre la pagina del giro si ridisegna perché il caricamento è finito, i suoi pulsanti funzionano: prima un tocco in quel momento andava perso.
   - **Aspetto**: una testata sola per tutte le pagine, vuoti e attese uguali dappertutto, pannelli coi campi affiancati quando lo schermo è basso, comandi e scritte più grandi
     dove si toccava male, nomi dei compagni che non si coprono sulla mappa. In sella avvisi e messaggi stanno sulla mappa: col telefono girato coprivano piega e velocità. Provato a 320, 360, 390 e 430 px, girato, tablet e computer.
+  - **Rete che c'è ma non risponde** (in montagna è più comune di quella che manca): le pagine restavano ferme sul marchio finché il browser non si stancava. Ora si aprono entro 5 secondi
+    con quello che c'è, e si aggiornano quando la risposta arriva. Un giro di gruppo interrotto e ripreso dove non prende resta nel gruppo.
+  - **Uscita chiusa da un altro**: chi è ancora in giro lo legge sul cruscotto entro mezzo minuto, anche se chi l'ha chiusa aveva già finito il suo giro da un pezzo.
   - **Prove nuove**: parte `flusso` dell'e2e, 8 controlli nel simulatore, 10 nelle tracce sul corpo del pilota e 4 sullo schermo acceso con un telefono finto.
-    `test/perf.cjs` si fermava a metà da alcune versioni (cercava comandi spostati): rifatto sulle pagine di adesso.
+    `test/perf.cjs` si fermava a metà da alcune versioni (cercava comandi spostati): rifatto sulle pagine di adesso. `scripts/controlla.mjs` trova anche una funzione usata senza
+    importarla: il file si carica lo stesso, e si rompe solo quando qualcuno ci passa.
   - **Video di presentazione** rifatto dove c'era il 3D (inizio, replay, fine): scene girate dal replay di adesso, con in più «E quanto ti sporgi». Musica e resto sono
     quelli di prima.
 

@@ -101,10 +101,13 @@ part(async browser => {
   await page.click('.sheet details summary'); const q = await t.text('.sheet details'); ok('qualità dei dati', /letture al secondo/.test(q) && /posizioni al secondo/.test(q) && /G laterale è calcolata/.test(q), q.slice(0, 120)); await t.shot('13e-altre-azioni'); await t.close();
 
   // ---------------------------------------------------------------- confronto con due giri sullo stesso cerchio, più lenti
+  // Finito un caricamento la pagina si ridisegna da sola, e qui il giro ci mette 3 secondi ad arrivare: intanto quella che si vede deve
+  // funzionare. Prima era già chiusa, e il pulsante del confronto restava per sempre su «Cerco i tratti in comune».
+  const mine = page.url().split('/').pop(), slow = u => /\/rest\/v1\/rides/.test(u.pathname) && u.searchParams.get('id') === 'eq.' + mine; await page.route(slow, async q => { await sleep(3000); await q.continue().catch(() => {}); });
   const a = await saveRide(page, { v: 18, n: 300, title: 'Confronto prova' }), b = await saveRide(page, { v: 17, n: 320, title: 'Confronto due', ago: 7200 });
   await page.click('[data-tab=confronto]'); await page.click('#cmpBtn'); await page.waitForSelector(`.sheet [data-id="${a.id}"]`, { timeout: 15000 });
   ok('confronto: il giro nella stessa zona è segnato', /stessa zona/.test(await t.text(`.sheet [data-id="${a.id}"]`))); await page.click(`.sheet [data-id="${a.id}"]`); await page.waitForSelector('#cmpBox .list', { timeout: 15000 });
-  ok('confronto: tratto in comune, distacco e curve', /in comune/i.test(await t.text('#cmpBox')) && !!(await page.$('#cD canvas')) && !!(await page.$('#cmpWho .item')), (await t.text('#cmpBox')).slice(0, 140));
+  ok('confronto: tratto in comune, distacco e curve', /in comune/i.test(await t.text('#cmpBox')) && !!(await page.$('#cD canvas')) && !!(await page.$('#cmpWho .item')), (await t.text('#cmpBox')).slice(0, 140)); await page.unroute(slow);
   await page.click('#cmpBtn'); await page.waitForSelector(`.sheet [data-id="${b.id}"]`); await page.click(`.sheet [data-id="${b.id}"]`); await page.waitForFunction(() => document.querySelectorAll('#cmpWho .item').length === 2, null, { timeout: 15000 });
   ok('confronto: con due giri insieme', !(await page.$('#cmpBtn')) && (await t.texts('#cmpBox h3')).length === 2, (await t.texts('#cmpBox h3')).join(' | ')); await page.click('#cmpBox [data-st="1:0"]'); await sleep(800); await t.shot('13f-confronto', true);
 

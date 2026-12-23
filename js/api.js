@@ -38,21 +38,34 @@ const chk = ({ data, error }) => { if (error) throw error; return data; };
 // Le schermate si disegnano subito con gli ultimi dati noti (anche dopo aver riaperto l'app) e
 // intanto si chiedono quelli nuovi: se sono diversi, chi ha disegnato la pagina viene avvisato
 // (onFresh) e la ridisegna. Ogni modifica fatta dall'app svuota la cache, così dopo un cambiamento
-// si aspettano i dati veri invece di mostrare per un attimo quelli vecchi.
+// si aspettano i dati veri (al massimo SLOW_MS) invece di mostrare per un attimo quelli vecchi.
 const memo = new Map();          // chiave → { d: dati, s: firma, at: quando sono arrivati }
 const aside = new Map();         // le copie di prima dell'ultimo cambiamento: si usano solo se la rete non risponde
 const FRESH_MS = 5000;           // appena arrivati: non si richiedono di nuovo
+const SLOW_MS = 5000;            // la rete può esserci e non rispondere: oltre questo si va avanti con quello che c'è
+const tardy = new Map();         // chiave → firma della copia usata perché la risposta, ancora in viaggio, tardava
 const STORE = 'piega_cache', ME = 'piega_me';
 const flying = new Map();        // letture in corso: chi chiede la stessa cosa aspetta la stessa risposta
 let gen = 0, reads = null, freshCb = null, saveT = null;
 export function trackReads(set) { reads = set; }
 export function onFresh(fn) { freshCb = fn; }
-function saveSoon() {
-  clearTimeout(saveT);
-  saveT = setTimeout(() => {
-    const pack = m => Object.fromEntries([...m].filter(([, c]) => c.keep).map(([k, c]) => [k, c.d]));
-    try { localStorage.setItem(STORE, JSON.stringify({ memo: pack(memo), aside: pack(aside) })); } catch {}
-  }, 800);
+function saveNow() {
+  if (!saveT) return; clearTimeout(saveT); saveT = null;
+  const pack = m => Object.fromEntries([...m].filter(([, c]) => c.keep).map(([k, c]) => [k, c.d]));
+  try { localStorage.setItem(STORE, JSON.stringify({ memo: pack(memo), aside: pack(aside) })); } catch {}
+}
+function saveSoon() { clearTimeout(saveT); saveT = setTimeout(saveNow, 800); }
+// app chiusa o messa da parte prima che si scriva: si scrive adesso
+addEventListener('pagehide', saveNow); document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+// Aspetta p al massimo SLOW_MS, poi alt
+const patient = (p, alt, late) => { let t; const q = new Promise(w => { t = setTimeout(() => { late(); w(alt); }, SLOW_MS); }); return Promise.race([p.finally(() => clearTimeout(t)), q]); };
+// Una lettura di contorno (fra quelle con la memoria: ridisegnando si trova già lì): la pagina si apre anche se manca o tarda, con alt al
+// suo posto; se poi arriva, si ridisegna.
+let soonN = 0;
+export function soon(p, alt) {
+  const k = 'tardi' + ++soonN; reads?.add(k); let late = false;
+  p.then(() => { if (late && me.id && freshCb) freshCb(k); }, () => {});
+  return patient(p, alt, () => { late = true; }).catch(() => alt);
 }
 try {
   const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
@@ -64,7 +77,7 @@ try {
 export function changed() { gen++; for (const [k, c] of memo) if (c.keep) aside.set(k, c); memo.clear(); saveSoon(); }
 // Uscita o cambio di account: via anche quanto salvato sul telefono.
 export function forget() {
-  gen++; memo.clear(); aside.clear(); clearTimeout(saveT);
+  gen++; memo.clear(); aside.clear(); clearTimeout(saveT); saveT = null;
   // piega_esplora: il punto da cui si cercano le strade, spesso casa propria
   try { for (const k of [STORE, ME, 'piega_esplora']) localStorage.removeItem(k); } catch {}
   return dropRides();
@@ -81,17 +94,17 @@ function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify, late = f
     const put = d => {
       // nel frattempo l'app ha cambiato qualcosa: questa risposta può essere già vecchia
       if (g !== gen) return d;
-      const s = sig(d), was = memo.get(k) || c;
+      const s = sig(d), was = memo.get(k) || c, shown = was ? was.s : tardy.get(k) ?? s;
       memo.delete(k); aside.delete(k); memo.set(k, { d, s, at: Date.now(), keep, name });
       if (max) { const mine = [...memo].filter(([, e]) => e.name === name); for (const [kk] of mine.slice(0, -max)) memo.delete(kk); }
       if (keep) saveSoon();
-      if (was && was.s !== s && freshCb) freshCb(k);
+      if (shown !== s && freshCb) freshCb(k);
       return d;
     };
     const spare = e => { const o = aside.get(k); if (o && noNet(e)) return o.d; throw e; };
-    const p = f && f.g === g ? f.p : (late ? fn(...args, put) : fn(...args)).then(put, spare).finally(() => { if (flying.get(k)?.p === p) flying.delete(k); });
+    const p = f && f.g === g ? f.p : (late ? fn(...args, put) : fn(...args)).then(put, spare).finally(() => { tardy.delete(k); if (flying.get(k)?.p === p) flying.delete(k); });
     if (p !== f?.p) flying.set(k, { g, p });
-    if (!c) return p;
+    if (!c) { const o = aside.get(k); return o ? patient(p, o.d, () => tardy.set(k, o.s)) : p; }
     p.catch(() => {});
     return Promise.resolve(c.d);
   };
@@ -229,7 +242,7 @@ export const sessionRides = cached('sessionRides', async sid =>
   chk(await sb.from('rides').select(RIDE_LIST).eq('session_id', sid).order('started_at')), { keep: false, max: 3 });
 // Gli ultimi KEPT giri aperti restano interi nell'archivio del telefono: in montagna la rete spesso manca. Si usano
 // solo se la rete non c'è o non risponde entro SLOW_MS; via all'uscita dall'account e quando il giro non è più visibile.
-const KEPT = 12, SLOW_MS = 5000;
+const KEPT = 12;
 let keptQ = Promise.resolve();
 const keptJob = fn => (keptQ = keptQ.then(fn).catch(() => {}));
 const keptRide = async id => { const k = await idb.getMeta('ride:' + id).catch(() => null); return k && k.owner === me.id ? { ride: k.ride, track: k.track } : null; };
@@ -260,7 +273,7 @@ const rideReader = (name, max, store) => cached(name, async (id, put) => {
   if (!kept) return net;
   let slow = false;
   net.then(d => { if (slow) put(d); }, () => {});
-  return Promise.race([net, new Promise(w => setTimeout(() => { slow = true; w(kept); }, SLOW_MS))]).catch(e => { if (noNet(e)) return kept; throw e; });
+  return patient(net, kept, () => { slow = true; }).catch(e => { if (noNet(e)) return kept; throw e; });
 }, { keep: false, max, late: true, sig: d => JSON.stringify(d && d.ride) });
 export const getRide = rideReader('getRide', 3, true);
 // Per le letture in serie (diario, replay di un'uscita): non prendono il posto dei giri aperti di recente nell'archivio.
@@ -393,8 +406,11 @@ export function uploadPending() {
   if (uploading) return uploading;
   uploading = (async () => {
     if (!me.id) return 0;
-    let done = 0;
-    for (const p of await myPending()) {
+    const sent = [];
+    // uno per volta, rileggendo ogni volta l'elenco: un giro salvato mentre un altro sta partendo parte subito dopo
+    const tried = new Set(), next = async () => (await myPending()).find(p => !tried.has(p.id));
+    for (let p; (p = await next());) {
+      tried.add(p.id);
       try {
         if (!p.ride.place && p.ride.start_lat != null) {
           p.ride.place = await placeName(p.ride.start_lat, p.ride.start_lon);
@@ -415,11 +431,18 @@ export function uploadPending() {
         if (error) throw error;
         const { error: e2 } = await sb.from('ride_tracks').upsert({ ride_id: p.id, data: p.track });
         if (e2) throw e2;
-        await idb.delPending(p.id); done++;
+        // da qui non è più fra quelli in attesa: resta fra gli ultimi aperti, per chi perde la rete subito dopo
+        await keepRide({ ride: { ...p.ride, owner_id: me.id, profiles: { display_name: me.profile?.display_name } }, track: p.track });
+        await idb.delPending(p.id); sent.push(p);
       } catch (e) { console.warn('upload', e); }
     }
-    if (done) { changed(); if (freshCb) freshCb('pending'); }
-    return done;
+    if (sent.length) {
+      changed();
+      // e nell'elenco di riserva, che è di prima che partisse
+      const k = `${me.id}|myRides|[]`, l = aside.get(k); if (l) aside.set(k, { ...l, d: withPending(l.d, sent).map(({ pending, ...r }) => r) });
+      if (freshCb) freshCb('pending');
+    }
+    return sent.length;
   })().finally(() => { uploading = null; });
   return uploading;
 }

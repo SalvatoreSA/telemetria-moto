@@ -16,7 +16,7 @@ const mb = b => { const v = (b || 0) / 1048576 * 0.4; return (v < 0.05 ? 'meno d
 const recording = () => idb.getMeta('rec').catch(() => null);
 
 export async function viewSettings(app, { params: [open] }) {
-  const [diags, ps, hasCode, admin, bikes] = await Promise.all([listDiag(me.id), api.pushState().catch(() => 'unsupported'), api.hasRecoveryCode().catch(() => true), api.isAdmin().catch(() => false), api.garage().catch(() => [])]);
+  const [diags, ps, hasCode, admin, bikes] = await Promise.all([listDiag(me.id), api.pushState().catch(() => 'unsupported'), api.soon(api.hasRecoveryCode(), true), api.soon(api.isAdmin(), false), api.soon(api.garage(), [])]);
   const cal = loadCalibration(), pc = isComputer();
   app.innerHTML = `<div class="page narrow">${topbar('Impostazioni', '#/')}
     <h3>Chi sei</h3><div class="setl">

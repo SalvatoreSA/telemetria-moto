@@ -157,7 +157,7 @@ function placeField(form, { roads, near, onPlace, onRoad }) {
 const TABS = [['strade', 'Strade belle', '#/esplora'], ['anello', 'Giro ad anello', '#/esplora/anello'], ['giri', 'Giri dei piloti', '#/esplora/giri']];
 export async function viewExplore(app, { params: [tab0] }) {
   const tab = TABS.some(t => t[0] === tab0) ? tab0 : 'strade', S = load();
-  const [{ list }, rides, my] = await Promise.all([loadRoads(), api.myRides().catch(() => []), api.myRoads().catch(() => ({}))]);
+  const [{ list }, rides, my] = await Promise.all([loadRoads(), api.soon(api.myRides(), []), api.soon(api.myRoads(), {})]);
   // senza una partenza scelta si parte da dove è cominciato l'ultimo giro: nessuna richiesta di posizione all'apertura
   let at = homeBase(rides, S);
   let dead = false, map = null, layer = null, over = null, atMk = null, seq = 0;

@@ -97,6 +97,8 @@ Se nelle skill generiche c'è un consiglio che va contro le regole o le decision
   si spegne per tutto il giro senza un errore. Il video di riserva deve avere l'audio attivo e non essere in `loop`, se no su iPhone non ha effetto.
 - Indirizzi: `go(h)` crea una pagina nella cronologia, `go(h, { replace: true })` prende il posto di quella di adesso. Uno spostamento automatico senza `replace` rompe «Indietro».
 - La barra (`.nav`) sta fuori dalle pagine e resta la stessa per tutta la visita: un clic messo per sbaglio lì (`$$('[data-k]')`) la rompe ovunque.
+- Una pagina si ridisegna anche da sola (dati nuovi, caricamento finito) e intanto quella che si vede resta in uso: si chiude quando la nuova scrive `app.innerHTML`. Una vista scrive lì una volta sola,
+  e apre timer, canali e mappe dopo.
 - Canali in tempo reale solo con `api.channel`, mai `sb.channel`: riaperto prima che il vecchio sia chiuso resta muto, senza errori.
 - `#app` è l'unico elemento che scorre (fix per iOS a schermo intero): non far scorrere `body`.
 - Il cruscotto (`.dash`) gira al contrario dello schermo per tenere fermo l'orientamento: le misure

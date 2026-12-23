@@ -23,7 +23,7 @@ export async function viewRides(app, { params: [tab, key] }) {
   // le viste d'insieme pesano: si caricano quando si aprono
   if (tab) { const v = await import('./diary.js'); return tab === 'mappa' ? v.viewMyMap(app) : v.viewRecap(app, key); }
   let why = null;
-  const [got, shared, pending] = await Promise.all([api.myRides().catch(e => { why = e; return []; }), api.sharedWithMe().catch(() => []), api.myPending()]);
+  const [got, shared, pending] = await Promise.all([api.myRides().catch(e => { why = e; return []; }), api.soon(api.sharedWithMe(), []), api.myPending()]);
   if (why && !pending.length) throw why;
   const mine = api.withPending(got, pending);
   let whose = shared.length && sessionStorage.getItem('piega_rides_tab') === 'shared' ? 'shared' : 'mine';

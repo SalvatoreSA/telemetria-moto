@@ -163,14 +163,16 @@ let routeSeq = 0, drawnSeq = 0;
 // Se arrivano mentre la pagina si sta ancora preparando (una sua lettura è più lenta delle altre),
 // si aspetta che sia pronta: altrimenti resterebbe a schermo coi dati vecchi.
 let shownReads = new Set(), loadingReads = null, late = false, softT = null;
-const redrawSoon = () => {
-  clearTimeout(softT);
-  softT = setTimeout(() => {
-    // non mentre si scrive, si registra o c'è un pannello aperto: i dati nuovi si vedranno alla prossima apertura
-    if (document.querySelector('.dash:not(.follow), .sheet, .r3d, [data-radio]:not([data-radio=off])') || document.activeElement?.matches?.('input, textarea, select')) return;
-    route({ soft: true });
-  }, 60);
-};
+// non mentre si scrive, si registra o c'è un pannello aperto: i dati nuovi si vedranno alla prossima apertura
+const busy = () => !!document.querySelector('.dash:not(.follow), .sheet, .r3d, [data-radio]:not([data-radio=off])') || !!document.activeElement?.matches?.('input, textarea, select');
+export function redrawSoon() { clearTimeout(softT); softT = setTimeout(() => { if (!loadingReads && !busy()) route({ soft: true }); }, 60); }
+// Un ridisegno parte da sé, mentre la pagina è in uso, e con la rete lenta ci mette secondi. Quella che si vede resta viva, coi suoi
+// comandi, finché la nuova non ne prende il posto (takeover, un attimo prima che si scriva); se intanto si è aperto un pannello, o
+// si sta scrivendo, resta lei. Chiusa subito, «Rivedi in 3D» toccato in quel momento non faceva niente.
+let takeover = null;
+const leave = () => { takeover = null; if (cleanup) { try { cleanup(); } catch {} cleanup = null; } };
+const HTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+Object.defineProperty(app, 'innerHTML', { get() { return HTML.get.call(this); }, set(v) { takeover?.(); HTML.set.call(this, v); } });
 api.onFresh(k => { if (loadingReads?.has(k)) late = true; else if (shownReads.has(k)) redrawSoon(); });
 // animazioni d'entrata già finite (pagina ridisegnata al suo posto, o ritrovata tornando indietro: non è nuova)
 function settle() {
@@ -192,7 +194,7 @@ export function refresh() { return route({ stay: true }); }
 async function route({ soft = false, stay = false } = {}) {
   const seq = ++routeSeq, h = location.hash || '#/';
   const at = enter(soft || stay), still = !!at.same;
-  if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  if (soft) takeover = () => { if (busy()) throw new Error('pagina in uso'); leave(); }; else leave();
   for (const [rx, view, tab, open] of ROUTES) {
     const m = h.match(rx);
     if (!m) continue;
@@ -217,6 +219,7 @@ async function route({ soft = false, stay = false } = {}) {
         if (drawnSeq === routeSeq) route({ stay: true });
         return;
       }
+      if (takeover) leave();                    // non si è scritta: porta altrove
       ready(); shownK = cur?.k; entitle(!still && drawnSeq > 0); drawnSeq = seq;
       shownReads = reads; loadingReads = null;
       if (navWant == null) showNav(null);
@@ -225,8 +228,8 @@ async function route({ soft = false, stay = false } = {}) {
     } catch (e) {
       if (seq !== routeSeq) return;  // errore di una pagina già lasciata: non va mostrato
       loading(false); api.trackReads(null); setQuiet(false); loadingReads = null;
-      // dati nuovi non arrivati (rete assente): resta la pagina che c'era
-      if (soft) { placed?.(); return; }
+      // dati nuovi non arrivati (rete assente), o pagina in uso: resta quella che c'era
+      if (soft) { takeover = null; placed?.(); return; }
       drawnSeq = seq; shownK = cur?.k;
       console.error(e);
       app.innerHTML = `<div class="page narrow">${topbar('Non si è aperta', '#/')}<p class="lead">${esc(api.errText(e))}</p><button class="btn primary" id="again">Riprova</button></div>${me.id ? nav(tab) : ''}`;

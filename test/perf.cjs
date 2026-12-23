@@ -4,7 +4,7 @@
 // poi misura: avvio, cambio scheda, apertura del giro, scorrimento, trascinamento sui grafici,
 // cambio di colore della traccia, apertura di un pannello e lavoro a riposo sulla Home.
 // Per ogni prova: tempo fino alla pagina disegnata, compiti lunghi (>50 ms) e fotogrammi lenti.
-// L'utente va cancellato alla fine (delete from auth.users where email like 'zz\_%@users.piega.app').
+// L'utente lo toglie scripts/pulizia.mjs, come quelli delle altre prove.
 const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:8080/';
 const CPU = +(process.env.CPU || 4), RTT = +(process.env.RTT || 120);

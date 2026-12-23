@@ -17,7 +17,7 @@ const start = () => { try { return JSON.parse(localStorage.getItem('piega_esplor
 export async function viewRoad(app, { params: [id] }) {
   const { list, byId } = await loadRoads(), r = byId.get(id);
   if (!r) { app.innerHTML = `<div class="page">${topbar('Strada', '#/esplora')}${emptyBox('Questa strada non è più nel catalogo.', '<a class="btn" href="#/esplora">Cerca una strada</a>')}</div>${me.id ? nav('explore') : ''}`; return; }
-  const [info, my] = await Promise.all([api.roadInfo(id).catch(() => null), me.id ? api.myRoads().catch(() => ({})) : {}, roadLine(r)]);
+  const [info, my] = await Promise.all([api.soon(api.roadInfo(id), null), me.id ? api.soon(api.myRoads(), {}) : {}, roadLine(r)]);
   const at = start(), name = roadName(r), L0 = r.line, far = p => (at ? dist(at.lat, at.lon, p[0], p[1]) : 0);
   let rev = far(L0[L0.length - 1]) < far(L0[0]), dead = false, map = null, chart = null, dot = null, prof = null; const pc = isComputer();
   const mine = my[id], x = info || {};

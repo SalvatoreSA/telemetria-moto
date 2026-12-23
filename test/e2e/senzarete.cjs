@@ -38,6 +38,26 @@ part(async browser => {
 
   await ctx.setOffline(false); await page.waitForFunction(async () => !(await (await import('./js/api.js')).myPending()).length, null, { timeout: 40000, polling: 1000 }).catch(() => {}); await sleep(1500);
   const up = await page.evaluate(async () => { const { sb, me } = await import('./js/api.js'); return (await sb.from('rides').select('title').eq('owner_id', me.id)).data.map(x => x.title); }); ok('tornata la rete, il giro è partito da solo', up.includes('Fatto senza rete'), up.join(', '));
+  // il secondo si salva mentre il primo sta partendo: deve partire anche lui, senza riaprire l'app
+  const left = await page.evaluate(async () => {
+    const api = await import('./js/api.js'), S = k => Array.from({ length: 1200 }, (_, i) => ({ t: i * 100, la: 45 + Math.cos(i * 0.015 + k) * 9e-4, lo: 9 + Math.sin(i * 0.015 + k) * 1.27e-3, s: 54, l: 12, k: 12, gx: 0.2, gy: 0, al: 100 }));
+    for (const k of [1, 2]) await api.saveRide({ id: crypto.randomUUID(), t0: Date.now() - k * 3600e3, samples: S(k), title: 'Di seguito ' + k });
+    for (let i = 0; i < 60 && (await api.myPending()).length; i++) await new Promise(r => setTimeout(r, 500));
+    return (await api.myPending()).length;
+  });
+  ok('due giri salvati di seguito partono tutti e due', left === 0, `${left} ancora sul telefono`);
+  // e se la rete sparisce appena l'ultimo è partito, quello sta comunque in elenco e si riapre
+  await ctx.setOffline(true); await t.go('#/giri', '#ls .item.ride', 900); const ls = await t.texts('#ls .item.ride'); await page.click('#ls .item.ride:has-text("Di seguito 1")').catch(() => {}); await page.waitForSelector('#ttl', { timeout: 15000 }).catch(() => {});
+  ok('giro partito e subito niente rete: è in elenco e si riapre', ls.filter(x => /Di seguito/.test(x) && !/Sul telefono/.test(x)).length === 2 && (await t.text('#ttl')) === 'Di seguito 1', `${ls.length} in elenco, ${await t.text('#ttl')}`); await ctx.setOffline(false);
+
+  // la rete c'è ma non risponde a niente, subito dopo un cambiamento: ogni pagina si apre lo stesso, coi dati di prima o senza quelli di contorno.
+  // Il 23/12 una pagina così restava ferma sul marchio finché il browser non si stancava di aspettare
+  await t.go('#/giri', '#ls .item.ride', 1500); let free; const gate = new Promise(r => { free = r; }), all = u => /\.supabase\.co\/rest\//.test(u.href); await page.route(all, async q => { await gate; await q.continue().catch(() => {}); });
+  await page.evaluate(async () => (await import('./js/api.js')).changed()); const took = {};
+  for (const [h, sel] of [['#/', '.hero .two'], ['#/registra', '#startBtn'], ['#/giri', '#ls .item.ride'], ['#/strada/' + r.road, '.roadg']]) { const t0 = Date.now(); await t.go(h, sel).catch(() => {}); took[h.slice(0, 11)] = (Date.now() - t0) / 1000; }
+  ok('rete che non risponde: le pagine si aprono in pochi secondi', Object.values(took).every(s => s < 8), JSON.stringify(took));
+  await page.evaluate(() => { for (const e of document.querySelector('#app').children) e.dataset.old = 1; }); free(); await page.unroute(all);
+  ok('la risposta arriva tardi: la pagina si aggiorna da sola', await page.waitForFunction(() => document.querySelector('#app > .page:not([data-old]) .roadg'), null, { timeout: 15000 }).then(() => true).catch(() => false));
 
   // rete che c'è ma è lentissima: dopo 5 secondi si apre la copia del telefono, e quando la risposta arriva la pagina si aggiorna
   await page.evaluate(async id => { const { sb } = await import('./js/api.js'); await sb.from('rides').update({ title: 'Titolo cambiato altrove' }).eq('id', id); }, r.id);
