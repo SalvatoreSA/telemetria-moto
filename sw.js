@@ -1,5 +1,5 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v40';
+const CACHE = 'piega-v41';
 // tile delle mappe: cache a parte, che resta fra una versione e l'altra. 'piega-tiles' (vecchia) conteneva le tile CARTO
 // con la filigrana "API KEY REQUIRED" e viene buttata all'aggiornamento.
 const TILES = 'piega-tiles-2';

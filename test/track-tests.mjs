@@ -397,6 +397,14 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('meteo: le parole del cielo', skyText(0) === 'sereno' && skyText(3) === 'coperto' && skyText(61) === 'pioggia' && skyText(95) === 'temporale');
 }
 
+// scala della mappa del cruscotto: nel traffico, a cavallo di una soglia, non deve saltare avanti e indietro
+{
+  const { mapScale } = await import('../js/cockpit.js'), f = mapScale(), Z = []; let t = 0;
+  const go = (v, s) => { for (let k = 0; k < s; k++) Z.push(f(typeof v === 'function' ? v(k) : v, t += 1000)); return Z.at(-1); }, start = go(0, 3), slow = go(k => (k % 20 < 10 ? 12 : 38), 300), jumps = Z.filter((z, i) => i && z !== Z[i - 1]).length;
+  check('mappa del cruscotto: a singhiozzo intorno ai 25 km/h la scala resta quella', start === 16.5 && jumps === 0, `${jumps} salti in 5 minuti`);
+  check('mappa del cruscotto: più si va forte più strada davanti', go(50, 40) === 16 && go(85, 40) === 15.5 && go(130, 40) === 15 && go(0, 60) === 16.5 && slow === 16.5);
+}
+
 // chi esce dalla voce mentre il telefono sta ancora chiedendo il permesso: il microfono, arrivato dopo, si restituisce
 {
   const { Radio } = await import('../js/radio.js'); let give, freed = 0;

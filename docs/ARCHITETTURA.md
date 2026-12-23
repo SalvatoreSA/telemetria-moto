@@ -113,7 +113,9 @@ GitHub Pages serve i file così come sono (nessuna build).
   Mappa (`roadMap`): il contenitore Leaflet è un quadrato più grande del riquadro, centrato sul pilota (a
   due terzi dell'altezza) e ruotato al contrario della direzione; le etichette girano di nuovo
   (`--unrot`) per restare dritte. Niente trascinamento (girata, i gesti andrebbero al contrario): un tocco
-  passa alla vista d'insieme col nord in alto. Si aggiorna una volta al secondo.
+  passa alla vista d'insieme col nord in alto. Si aggiorna una volta al secondo, quindi **niente che ricrei memoria a ogni
+  passo**: le linee sono in SVG (`preferCanvas: false`), perché la tela di Leaflet si rifà a ogni spostamento (7 MB al secondo) e
+  la pulizia ferma i sensori. La scala segue la velocità smorzata con un margine (`mapScale`), se no nel traffico salta di continuo.
   Grafica da strumento da pista: pannelli con gli angoli tagliati (`clip-path`), etichette maiuscole
   piccole, numeri stretti inclinati (`skewX`), piega come arco di 48 segmenti da 2,5° che si accendono
   (classi `on`/`tip`, solo quando cambiano), filo blu-bianco-ambra sotto la barra. Rosso solo per il massimo.

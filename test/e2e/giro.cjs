@@ -46,7 +46,7 @@ part(async browser => {
       const note = await page.waitForSelector('#dnote:not([hidden])', { timeout: 3000 }).then(e => e.textContent()).catch(() => '');
       ok('interruzione: al ritorno il pilota è avvisato', /Registrazione ferma per 1[5-7] s/.test(note), note); await t.shot('11d-cruscotto-interruzione'); await page.click('#gapOk').catch(() => {});
     }
-    if (k === 30) await t.shot('11-cruscotto');
+    if (k === 30) { await t.shot('11-cruscotto'); ok('cruscotto: la mappa non ricrea la tela a ogni passo', !(await page.$('.dash .leaflet-overlay-pane canvas')) && !!(await page.$('.dash .leaflet-overlay-pane svg path'))); }
     if (k === 33) { await t.shotLand('11b-cruscotto-orizzontale'); k += 1; }
     if (k === 36) {
       // in piega forte il sistema può girare lo schermo: il cruscotto deve restare fermo rispetto al telefono

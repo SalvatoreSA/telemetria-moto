@@ -98,6 +98,19 @@ function ghostText(g) {
   return `<span class="gh-say">${esc(g.ref.title)}</span>`;
 }
 
+// Scala della mappa: più si va forte, più strada davanti. La velocità si smorza (15 s) e la soglia va passata di 5 km/h:
+// nel traffico la mappa saltava ogni 17 secondi e quasi sempre si riscaricava (giro vero del 23/12: da 111 salti a 19).
+const ZOOM = [16.5, 16, 15.5, 15], OVER = [25, 60, 100];
+export function mapScale() {
+  let i = 1, v = null, at = 0;
+  return (speed, now = performance.now()) => {
+    v = v == null ? speed || 0 : v + ((speed || 0) - v) * (1 - Math.exp((at - now) / 15000)); at = now;
+    while (i < OVER.length && v > OVER[i] + 5) i++;
+    while (i > 0 && v < OVER[i - 1] - 5) i--;
+    return ZOOM[i];
+  };
+}
+
 // Mappa del cruscotto: segue il pilota con la strada davanti verso l'alto (il pilota sta in basso,
 // a due terzi, così si vede la forma della strada che arriva). Un tocco passa alla vista d'insieme
 // col nord in alto (tutti i compagni, o il punto di un allarme), e dopo 20 s si torna a seguire.
@@ -105,13 +118,15 @@ function ghostText(g) {
 // a ogni angolo; la mappa non si trascina (girata, i gesti andrebbero al contrario).
 export function roadMap(box) {
   const inner = box.querySelector('.rmap'), label = box.querySelector('#rmode');
-  const map = makeMap(inner, { dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0.25, inertia: false });
+  // linee in SVG: la tela di Leaflet si ricrea a ogni spostamento (7 MB al secondo su un telefono grande, anche da fermi) e
+  // per ripulire la memoria l'iPhone si ferma 50-190 ms ogni 4 secondi, coi sensori fermi (registrazione del 23/12)
+  const map = makeMap(inner, { preferCanvas: false, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0.25, inertia: false });
   map.setView([42.5, 12.5], 6);
   const trail = L.polyline([], { color: '#eceef1', weight: 3, opacity: 0.5, interactive: false }).addTo(map);
   const meIcon = () => L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: '<svg class="rm-me" viewBox="0 0 26 26"><path d="M13 2l9 21-9-5-9 5z"/></svg>' });
   const others = {};
   let ghMk = null, rtAll = null, rtNext = null, rtLine = null, rtI = -1;
-  let me = null, meMk = null, rot = 0, hd = 0, z = 16, mode = 'follow', back = null, extra = [], fresh = true;
+  let me = null, meMk = null, rot = 0, hd = 0, z = 16, scale = mapScale(), mode = 'follow', back = null, extra = [], fresh = true;
 
   const ic = (color, name, stale) => L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
     html: `<div class="rm-ic${stale ? ' stale' : ''}"><div class="marker-dot" style="background:${color}"></div>${name ? `<div class="rider-label">${esc(name)}</div>` : ''}</div>` });
@@ -170,10 +185,7 @@ export function roadMap(box) {
       const svg = meMk.getElement()?.firstChild;
       if (svg) svg.style.transform = `rotate(${hd.toFixed(0)}deg)`;
       if (mode !== 'follow') return;
-      // più si va forte più strada davanti
-      const zt = speed < 25 ? 16.5 : speed < 60 ? 16 : speed < 100 ? 15.5 : 15;
-      const zc = Math.abs(zt - z) >= 0.5;
-      if (zc) z = zt;
+      const zt = scale(speed), zc = zt !== z; z = zt;
       if (fresh) { fresh = false; layout(); }
       else map.setView(ll, z, zc ? { animate: false } : { animate: true, pan: { duration: 0.9, easeLinearity: 1 } });
       turn(true);

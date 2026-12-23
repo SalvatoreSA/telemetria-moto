@@ -139,6 +139,12 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   - **Attrezzi**: sette skill in `.claude/skills/`, `scripts/controlla.mjs`, `consigli-db.mjs`, `pulizia.mjs`, `online.sh`, `diagnosi.sh`, `test/guarda.cjs`,
     `test/cruscotto.cjs`.
 
+- **Mappa del cruscotto più leggera (23/12/2026, v41)**: il primo giro vero con la mappa sempre presente (23/12, 21,7 km, iPhone) aveva 183 vuoti
+  nei sensori da 50-190 ms, uno ogni 4 secondi o multipli, anche da fermi; nei cinque giri di prima erano 0-3. Causa più probabile: la
+  tela della mappa ricreata ogni secondo, che riempie la memoria e fa partire la pulizia del telefono. Tolta (linee in SVG: da 7,3 MB al secondo a
+  zero, misurato). La scala della mappa cambiava 111 volte in mezz'ora, ora 19. La piega di quel giro non ne ha risentito in modo visibile
+  (−1,3° ± 3,2° contro la fisica). **Da confermare col prossimo giro vero**: i vuoti devono tornare a 0-3.
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).

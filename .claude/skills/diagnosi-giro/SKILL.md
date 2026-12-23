@@ -37,6 +37,7 @@ Confronta con [valori-normali.md](valori-normali.md) (cinque giri veri). Nell'or
 | Troppa nelle esse | altezza del telefono, finestre che mischiano destra e sinistra | `fitHeight`, `yawMeasure` |
 | Troppa in piano ad alta velocità | vibrazioni: è un limite noto | `docs/STATO.md` |
 | Zero o al contrario | versi non imparati, giro troppo corto | `SignLearner`, passi di calibrazione |
+| Decine di buchi nei sensori | a che distanza cadono l'uno dall'altro: se è sempre la stessa (o un multiplo) è un lavoro fisso dell'app, non il telefono né la strada; si cerca cosa gira a quel passo e quanta memoria ricrea | `record.js`, `cockpit.js` |
 | Allarme partito per una buca | «Urti e cadute» | `CRASH` |
 
 `campioni.csv` ha un valore ogni decimo: per capire **quando** nasce l'errore si guarda il minuto prima, non solo il picco.
