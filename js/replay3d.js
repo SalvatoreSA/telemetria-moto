@@ -218,7 +218,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     const wait = !world.want(loc.i); if (wait !== hold || q('#r3load').hidden === wait) { hold = wait; q('#r3load').hidden = !wait; }
     if (wait) { numbers(poseAt(A, loc), loc); return; }
     const p = poseAt(A, loc), tA = A.t[loc.i] + (A.t[Math.min(N - 1, loc.i + 1)] - A.t[loc.i]) * loc.f, move = playing ? dt * speed() : 0;
-    world.update(p.x, p.z, p.y);
+    world.update(p.x, p.z, p.y, snap || !!film || !playing);
     const near = others.map(o => o.pair.at(tA, loc.i)), n = near.filter(Boolean).length, W = Math.min(0.85, p.w / 7) * (n > 1 ? 1.25 : 1), k = snap ? 1 : 1 - Math.exp(-dt * 3);
     mySide += ((n ? -W : 0) - mySide) * k; grade += (slope(loc.i) - grade) * (snap ? 1 : 1 - Math.exp(-dt * 6));
     place(me, p, mySide, grade, move);

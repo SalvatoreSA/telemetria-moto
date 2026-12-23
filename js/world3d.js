@@ -253,15 +253,20 @@ export class World {
   }
   // Alberi dove la mappa segna bosco, uno ogni 9 m circa, a posti fissi (sempre gli stessi a ogni replay)
   async trees(p, t, tx, ty, P, inside, out) {
-    const n = 512, k = n / E, wood = (t.landcover?.feats || []).filter(f => f.type === 3 && f.p.class === 'wood'); if (!wood.length || out.round.length + out.pine.length > 5200) return;
-    const cn = this.pad ||= Object.assign(document.createElement('canvas'), { width: n, height: n }), g = cn.getContext('2d', { willReadFrequently: true }); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.setTransform(k, 0, 0, k, 0, 0);
-    g.fillStyle = '#fff'; for (const f of wood) g.fill(rings(f.g), 'evenodd'); g.fillStyle = g.strokeStyle = '#000'; g.lineJoin = 'round'; const mpu = 40075016.7 * Math.cos(this.A.la0 * RAD) / (2 ** Z * E);
-    for (const f of t.transportation?.feats || []) if (f.type === 2) { g.lineWidth = (roadWidth(f.p.class, 0, false) + 5) / mpu * (f.p.class === 'path' ? 0.4 : 1); g.stroke(rings(f.g, false)); } for (const f of t.building?.feats || []) { g.fill(rings(f.g)); g.lineWidth = 6 / mpu; g.stroke(rings(f.g)); } for (const f of t.water?.feats || []) g.fill(rings(f.g), 'evenodd');
-    // il foglio è uno solo per tutti i tratti: si disegna e si legge senza respirare in mezzo
-    const d = g.getImageData(0, 0, n, n).data, S = 9 / mpu, X0 = tx * E, Y0 = ty * E, i0 = Math.ceil(X0 / S), j0 = Math.ceil(Y0 / S);
-    await breathe(); if (this.dead) return; const rest = slices();
+    const n = 512, h = n / 2, k = n / E, wood = (t.landcover?.feats || []).filter(f => f.type === 3 && f.p.class === 'wood'); if (!wood.length || out.round.length + out.pine.length > 5200) return;
+    const cn = this.pad ||= Object.assign(document.createElement('canvas'), { width: h, height: h }), g = cn.getContext('2d', { willReadFrequently: true }), d = new Uint8Array(n * n), mpu = 40075016.7 * Math.cos(this.A.la0 * RAD) / (2 ** Z * E);
+    // il foglio è uno solo per tutti i tratti: ogni quarto si disegna e si legge senza respirare in mezzo
+    for (let q = 0; q < 4; q++) {
+      const qx = (q & 1) * h, qy = (q >> 1) * h; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, h, h); g.setTransform(k, 0, 0, k, -qx, -qy);
+      g.fillStyle = '#fff'; for (const f of wood) g.fill(rings(f.g), 'evenodd'); g.fillStyle = g.strokeStyle = '#000'; g.lineJoin = 'round';
+      for (const f of t.transportation?.feats || []) if (f.type === 2) { g.lineWidth = (roadWidth(f.p.class, 0, false) + 5) / mpu * (f.p.class === 'path' ? 0.4 : 1); g.stroke(rings(f.g, false)); } for (const f of t.building?.feats || []) { g.fill(rings(f.g)); g.lineWidth = 6 / mpu; g.stroke(rings(f.g)); } for (const f of t.water?.feats || []) g.fill(rings(f.g), 'evenodd');
+      const px = g.getImageData(0, 0, h, h).data; for (let y = 0, i = 0; y < h; y++) for (let x = 0, o = (y + qy) * n + qx; x < h; x++, i += 4) d[o + x] = px[i];
+      await breathe(); if (this.dead) return;
+    }
+    const S = 9 / mpu, X0 = tx * E, Y0 = ty * E, i0 = Math.ceil(X0 / S), j0 = Math.ceil(Y0 / S);
+    const rest = slices();
     for (let i = i0; i * S < X0 + E; i++) { await rest(); if (this.dead) return; for (let j = j0; j * S < Y0 + E; j++) {
-      const h1 = hash(i, j), h2 = hash(j + 77, i - 31), u = i * S + (h1 - 0.5) * S * 0.9 - X0, v = j * S + (h2 - 0.5) * S * 0.9 - Y0; if (u < 0 || v < 0 || u >= E || v >= E || !d[(Math.floor(v * k) * n + Math.floor(u * k)) * 4]) continue;
+      const h1 = hash(i, j), h2 = hash(j + 77, i - 31), u = i * S + (h1 - 0.5) * S * 0.9 - X0, v = j * S + (h2 - 0.5) * S * 0.9 - Y0; if (u < 0 || v < 0 || u >= E || v >= E || !d[Math.floor(v * k) * n + Math.floor(u * k)]) continue;
       const [x, z] = P(u, v); if (!inside(x, z, 95)) continue; const r = this.nearRoad(x, z); if (r && r.d < r.hw + 3.4 || this.close(x, z) || !this.claim(p, tx + '/' + ty, 2 ** 35 + (i - i0) * 4096 + j - j0)) continue;
       const alt = (this.lastAlt ??= this.dem(x, z)) || 0, pine = alt > 1350 || (alt > 850 && hash(i + 5, j + 9) < (alt - 850) / 500); out[pine ? 'pine' : 'round'].push([x, z, (pine ? 9 : 6) + h2 * (pine ? 8 : 5), h1]);
     } }
@@ -287,19 +292,22 @@ export class World {
     this.paint = Object.assign(document.createElement('canvas'), { width: PX, height: PX }); this.tex = new T.CanvasTexture(this.paint); this.tex.colorSpace = T.SRGBColorSpace; this.tex.anisotropy = 4; this.uni.uMap.value = this.tex;
     this.paintF = Object.assign(document.createElement('canvas'), { width: 768, height: 768 }); this.texF = new T.CanvasTexture(this.paintF); this.texF.colorSpace = T.SRGBColorSpace; this.uni.uFar.value = this.texF;
   }
-  // maglie attorno al punto: fitta vicino, larga a media distanza, larghissima per i monti in fondo
-  update(x, z, y) {
-    this.lastY = y; if (this.base == null) return;
-    this.uni.uAlt.value = this.base; const sx = Math.round(x / 20) * 20, sz = Math.round(z / 20) * 20;
+  // Maglie attorno al punto: fitta vicino, larga a media distanza, larghissima per i monti in fondo.
+  // Un lavoro pesante per fotogramma, così la moto non scatta quando si va avanti; tutti insieme (all) al primo
+  // disegno e nel video, dove conta il fotogramma e non il ritmo.
+  update(x, z, y, all) {
+    this.lastY = y; this.busy = false; if (this.base == null) return;
+    this.uni.uAlt.value = this.base; const sx = Math.round(x / 20) * 20, sz = Math.round(z / 20) * 20, once = f => { f(); this.busy = true; return !all; };
     const fill = (m, n, s, cx, cz, h) => { const p = m.geometry.attributes.position, a = p.array; let k = 0; for (let r = 0; r <= n; r++) for (let c = 0; c <= n; c++, k += 3) { const X = cx + (c - n / 2) * s, Z1 = cz + (r - n / 2) * s; a[k] = X; a[k + 1] = h(X, Z1, r === 0 || c === 0 || r === n || c === n); a[k + 2] = Z1; } p.needsUpdate = true; m.geometry.computeVertexNormals(); };
-    if (!this.near0 || Math.abs(sx - this.near0[0]) > 20 || Math.abs(sz - this.near0[1]) > 20) { this.near0 = [sx, sz]; fill(this.lnear, 80, NEAR, sx, sz, (a, b, rim) => this.groundAt(Math.round(a / NEAR), Math.round(b / NEAR)) - (rim ? 7 : 0)); this.mid0 = null; }
+    if (!this.near0 || Math.abs(sx - this.near0[0]) > 20 || Math.abs(sz - this.near0[1]) > 20) { if (once(() => { this.near0 = [sx, sz]; fill(this.lnear, 80, NEAR, sx, sz, (a, b, rim) => this.groundAt(Math.round(a / NEAR), Math.round(b / NEAR)) - (rim ? 7 : 0)); this.midOf = null; })) return; }
+    // la maglia media sta sotto quella vicina: si rifà ogni volta che quella si sposta
     const [nx, nz] = this.near0, mx = Math.round(x / 160) * 160, mz = Math.round(z / 160) * 160;
-    if (!this.mid0 || this.mid0[0] !== mx || this.mid0[1] !== mz) { this.mid0 = [mx, mz]; const R = 80 * NEAR / 2; fill(this.lmid, 64, 40, mx, mz, (a, b, rim) => { const h = this.ground(a, b, Math.abs(a - nx) > R + 60 || Math.abs(b - nz) > R + 60), d = Math.min(R - Math.abs(a - nx), R - Math.abs(b - nz)); return h - (d > 0 ? Math.min(14, 3 + d * 0.25) : 0) - (rim ? 25 : 0); }); this.far0 = null; }
+    if (!this.mid0 || this.midOf !== this.near0 || this.mid0[0] !== mx || this.mid0[1] !== mz) { if (once(() => { if (!this.mid0 || this.mid0[0] !== mx || this.mid0[1] !== mz) this.far0 = null; this.mid0 = [mx, mz]; this.midOf = this.near0; const R = 80 * NEAR / 2; fill(this.lmid, 64, 40, mx, mz, (a, b, rim) => { const h = this.ground(a, b, Math.abs(a - nx) > R + 60 || Math.abs(b - nz) > R + 60), d = Math.min(R - Math.abs(a - nx), R - Math.abs(b - nz)); return h - (d > 0 ? Math.min(14, 3 + d * 0.25) : 0) - (rim ? 25 : 0); }); })) return; }
     const fx = Math.round(x / 1280) * 1280, fz = Math.round(z / 1280) * 1280;
-    if (!this.far0) { this.far0 = [fx, fz]; const [qx, qz] = this.mid0; fill(this.lfar, 64, 320, fx, fz, (a, b) => { const v = this.dem(a, b, 9), h = isNaN(v) ? this.lastY - 6 : v - this.base, d = Math.min(1280 - Math.abs(a - qx), 1280 - Math.abs(b - qz)); return h - (d > -1 ? Math.min(90, 12 + Math.max(0, d) * 0.12) : 0); }); }
+    if (!this.far0) { if (once(() => { this.far0 = [fx, fz]; const [qx, qz] = this.mid0; fill(this.lfar, 64, 320, fx, fz, (a, b) => { const v = this.dem(a, b, 9), h = isNaN(v) ? this.lastY - 6 : v - this.base, d = Math.min(1280 - Math.abs(a - qx), 1280 - Math.abs(b - qz)); return h - (d > -1 ? Math.min(90, 12 + Math.max(0, d) * 0.12) : 0); }); })) return; }
     if (!this.farAt || Math.hypot(fx - this.farAt[0], fz - this.farAt[1]) > 4000) { this.farAt = [fx, fz]; this.drawFar(fx - 12000, fz - 12000); }
     const wx = Math.round(x / 400) * 400 - WIN / 2, wz = Math.round(z / 400) * 400 - WIN / 2;
-    if (!this.painted || this.painted[0] !== wx || this.painted[1] !== wz) { this.painted = [wx, wz]; this.draw(wx, wz); }
+    if (!this.painted || this.painted[0] !== wx || this.painted[1] !== wz) once(() => { this.painted = [wx, wz]; this.draw(wx, wz); });
   }
   // I colori fino all'orizzonte (24 km): boschi, campi, laghi e mare dai riquadri z9
   async drawFar(wx, wz) {
@@ -337,7 +345,7 @@ export class World {
   // Mappina in scala, nord in alto: size punti di lato in (X, Y) del disegno c, u punti per ogni punto dello schermo
   plan(c, p, size, X = 0, Y = 0, u = 1) {
     const W = 900, R = 165, D = '#101216'; if (!this.base && this.base !== 0) return;
-    if (!this.mini || Math.abs(p.x - this.mini.x) > W / 2 - R - 20 || Math.abs(p.z - this.mini.z) > W / 2 - R - 20 || this.mini.v !== this.ver) {
+    if (!this.mini || Math.abs(p.x - this.mini.x) > W / 2 - R - 20 || Math.abs(p.z - this.mini.z) > W / 2 - R - 20 || this.mini.v !== this.ver && !this.busy) {
       const m = this.mini ||= { cv: Object.assign(document.createElement('canvas'), { width: W, height: W }) }, g = m.cv.getContext('2d'), { A } = this; m.x = p.x; m.z = p.z; m.v = this.ver; const x0 = p.x - W / 2, z0 = p.z - W / 2;
       g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = D; g.fillRect(0, 0, W, W); g.lineCap = g.lineJoin = 'round';
       for (const [key, t] of this.tiles) {
