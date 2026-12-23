@@ -35,9 +35,11 @@ Cosa sono i numeri:
 - Il telefono misura solo quanto la moto rallenta, non se usi il freno: chiudendo il gas il freno motore
   dà già 0,1-0,25 G. Sotto 0,35 G scrivi "rallenti" (gas chiuso o un filo di freno), mai "freni";
   da 0,35 G in su è freno, ma non si sa se anteriore o posteriore: non dirlo.
-- "Corpo rispetto alla moto": stima dello spostamento del peso (quanto la moto piega meno di quanto
-  servirebbe per quella curva), non l'angolo del busto; il segno è affidabile, il valore è indicativo.
-  Positivo = corpo dentro la curva (la moto piega meno a parità di velocità: è quello che si cerca).
+- "Quanto si sporge": stima di quanti centimetri il baricentro del corpo sta all'interno della curva
+  rispetto alla moto, col suo margine. Testa e spalle dentro sono 4-6 cm, mezza sella fuori circa 12.
+  Positivo = corpo dentro la curva (la moto piega meno a parità di velocità). Una differenza fra destra e
+  sinistra sotto i 4 cm non vuol dire niente. Su strada basta portare dentro testa e spalle: non consigliare
+  di uscire dalla sella.
 - Riferimenti con gomme stradali: frenata 0,5-0,8 G buona, 0,8-1 G da pilota esperto; piega 30-40°
   sportiva, oltre 40° alta. Una frenata "decisa e breve" vale più di un rallentamento lungo e leggero.
 La strada:
@@ -87,7 +89,7 @@ di guidare. Quindi:
 - Per le verifiche usa solo quello che l'app mostra davvero: la frase del dettaglio di ogni curva
   ("rallenti … e smetti prima di piegare", "freni … e continui a frenare dentro la curva", "poi freni di
   nuovo a metà curva", "riapri il gas già alla corda", "riapri il gas 2 s dopo la corda"), il cerchio G
-  (quota del tempo in piega passata rallentando o accelerando), la nota sul corpo sotto le statistiche,
+  (quota del tempo in piega passata rallentando o accelerando), "Quanto ti sporgi" nella scheda Guida,
   la G frenata max e la piega delle curve; oppure la prossima analisi AI. Le percentuali dello stile
   l'app non le mostra.
 Sezioni, in quest'ordine:

@@ -1,7 +1,7 @@
 // Piega: avvio, navigazione e schermate comuni.
 import * as api from './api.js';
 import { sb, me } from './api.js';
-import { $, esc, go, toast, toastBox, I, LOGO, ago, setQuiet, isStandalone } from './ui.js';
+import { $, esc, go, toast, toastBox, toastFit, I, LOGO, ago, setQuiet, isStandalone, closeSheets, reducedMotion } from './ui.js';
 import { idb } from './idb.js';
 import { viewStart } from './views/start.js';
 import { checkInterrupted, dashNotice } from './views/record.js';
@@ -49,7 +49,7 @@ const ROUTES = [
   [/^#\/allarme\/([\w-]+)$/, viewAlert, 'bell'],
   [/^#\/segui\/([\w-]+)$/, viewFollow, null, true],
   [/^#\/admin$/, viewAdmin, 'settings'],
-  [/^#\/garage$/, viewGarage, 'home'],
+  [/^#\/garage$/, viewGarage, 'garage'],
 ];
 
 // Barra in basso: una sola, fuori dalle pagine. Non si ricrea a ogni pagina e la scheda toccata si
@@ -57,28 +57,42 @@ const ROUTES = [
 // Resta la stessa per tutta la visita: un gestore messo per sbaglio da una pagina (con un selettore troppo largo) non se ne va
 // più. Perciò la sua etichetta (data-bar) non la usa nessun altro: lo controlla scripts/controlla.mjs.
 const navEl = document.createElement('nav');
-navEl.className = 'nav'; navEl.hidden = true;
+navEl.className = 'nav'; navEl.hidden = true; navEl.setAttribute('aria-label', 'Pagine');
 document.body.appendChild(navEl);
 let navWant = null;
+// pagine che sulla barra del telefono non ci sono: si accende quella da cui ci si arriva
+const UNDER = { garage: 'home', settings: 'home' };
 function showNav(active) {
+  document.documentElement.classList.toggle('has-nav', active != null);
   if (active == null) { navEl.hidden = true; return; }
   if (!navEl.firstChild) {
-    const a = (h, k, icon, label) => `<a href="${h}" data-bar="${k}">${icon}<span>${label}</span></a>`;
-    navEl.innerHTML = `<a href="#/" class="nside nbrand" aria-label="Piega">${LOGO}<b>Piega</b></a>` + a('#/', 'home', I.home, 'Home') + a('#/giri', 'rides', I.rides, 'Giri') + a('#/esplora', 'explore', I.explore, 'Esplora') + a('#/gruppi', 'groups', I.group, 'Gruppi') + a('#/notifiche', 'bell', I.bell, 'Avvisi')
-      + `<a href="#/impostazioni" class="nside nset" data-bar="settings">${I.gear}<span>Impostazioni</span></a>`;
+    const a = (h, k, icon, label, cls = '') => `<a href="${h}" ${cls && `class="${cls}"`} data-bar="${k}">${icon}<span>${label}</span></a>`;
+    navEl.innerHTML = `<a href="#/" class="nside nbrand" aria-label="Piega">${LOGO}<b>Piega</b></a>` + a('#/', 'home', I.home, 'Home') + a('#/giri', 'rides', I.rides, 'Giri') + a('#/esplora', 'explore', I.explore, 'Esplora') + a('#/gruppi', 'groups', I.group, 'Gruppi') + a('#/garage', 'garage', I.bike, 'Garage', 'nside') + a('#/notifiche', 'bell', I.bell, 'Avvisi')
+      + a('#/impostazioni', 'settings', I.gear, 'Impostazioni', 'nside nset');
     setUnread(unread);
   }
   navEl.hidden = false;
   for (const el of navEl.children) {
     const on = el.dataset.bar === active;
+    el.classList.toggle('under', el.dataset.bar === UNDER[active]);
     if (el.classList.contains('on') === on) continue;
     el.classList.toggle('on', on);
     if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   }
 }
+// La scheda accesa, toccata di nuovo, riporta in cima. Da una pagina interna riporta al suo elenco, dov'era (enter, sotto).
+let again = null;
+navEl.addEventListener('click', e => {
+  const a = e.target.closest('a[data-bar]'); if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const h = a.getAttribute('href');
+  if (h === (location.hash || '#/')) { e.preventDefault(); placed?.(); app.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' }); }
+  else again = a.matches('.on, .under') ? h : null;
+});
 export function nav(active) { navWant = active; showNav(active); return ''; }
-export function topbar(title, back) {
-  return `<div class="top">${back ? `<a class="btn icon ghost" href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1>${esc(title)}</h1></div>`;
+// Testata di ogni pagina: indietro (back: dove si va se dietro non c'è niente), titolo, comandi a destra (acts). Con le linguette
+// fra pagine sorelle (tabs) la riga nera è una sola, sotto di loro.
+export function topbar(title, back, { acts = '', tabs = '', id = '', detail = !!back } = {}) {
+  return `<header class="top${tabs ? ' tabbed' : ''}${detail ? ' detail' : ''}">${back ? `<a class="btn icon ghost back" data-back href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1${id ? ` id="${id}"` : ''}>${esc(title)}</h1>${acts}</header>${tabs}`;
 }
 export function setUnread(n) {
   unread = n;
@@ -88,6 +102,57 @@ export function setUnread(n) {
   if (!n) { el && el.remove(); return; }
   if (!el) { el = document.createElement('i'); el.className = 'badge'; b.appendChild(el); }
   el.textContent = n > 9 ? '9+' : n;
+}
+
+// ------------------------------------------------------------------ avanti, indietro, e il punto in cui si era
+// Ogni voce della cronologia ha un numero (history.state.k) e sa quante pagine dell'app ha dietro (d). Tornando a una pagina già
+// vista la si ritrova dov'era: posizione di lettura e le poche cose che le viste ricordano (remember, recall). Vale anche dopo una
+// ricarica. Una pagina nuova parte dall'alto, ma solo quando è pronta: quella di prima non salta sotto gli occhi mentre si aspetta.
+const SPOTS = 'piega_posti';
+const spots = new Map((() => { try { return JSON.parse(sessionStorage.getItem(SPOTS)) || []; } catch { return []; } })());
+let cur = null, shownK = 0, lastK = 0;             // cur: la voce di adesso { k, d }; shownK: quella che si vede davvero
+// «dov'ero»: si segna lasciando la pagina e quando l'app va in secondo piano (potrebbe non tornare)
+function mark() { const s = cur && shownK === cur.k && spots.get(cur.k); if (s) s.y = Math.round(app.scrollTop); }
+addEventListener('pagehide', () => { mark(); try { sessionStorage.setItem(SPOTS, JSON.stringify([...spots].slice(-60))); } catch {} });
+// entra nella voce mostrata dal browser: { y: dove mettersi, back: già vista, same: è quella che si sta guardando }
+function enter(redraw) {
+  const st = history.state || {}, h = location.hash || '#/', was = cur;
+  if (redraw || st.k && was?.k === st.k) return shownK === was?.k ? { y: app.scrollTop, same: true } : { y: spots.get(was?.k)?.y || 0 };
+  mark();
+  if (st.k && spots.has(st.k)) { cur = { k: st.k, d: st.d || 0 }; again = null; return { y: spots.get(st.k).y, back: true }; }
+  // nuova. Un k senza ricordi (0: ha preso il posto di quella di prima, go con replace; o ricordi persi) ha dietro le stesse pagine
+  cur = { k: lastK = Math.max(lastK + 1, Date.now()), d: st.k != null ? st.d || 0 : was ? was.d + 1 : 0 };
+  history.replaceState({ ...st, ...cur }, '');
+  const from = again === h ? [...spots.values()].reverse().find(s => s.h === h) : null; again = null;
+  spots.set(cur.k, { y: from?.y || 0, h, m: { ...from?.m } });
+  if (spots.size > 80) spots.delete(spots.keys().next().value);
+  return { y: from?.y || 0, back: !!from };
+}
+export const remember = (k, v) => { const s = cur && spots.get(cur.k); if (s) s.m[k] = v; };
+export const recall = (k, other) => (cur && spots.get(cur.k)?.m[k]) ?? other;
+// Indietro: la pagina di prima, se è dell'app; altrimenti quella che le sta sopra
+export function goBack(fallback) { if (cur?.d > 0) history.back(); else go(fallback, { replace: true }); }
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('[data-back]'); if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault(); goBack(a.getAttribute('href'));
+});
+// La pagina nuova prende il posto della vecchia in un colpo solo: lì, prima che si veda, la si porta al suo punto. Se per
+// arrivarci manca contenuto (elenchi e grafici che crescono) si riprova finché c'è, per qualche secondo o fino al primo tocco.
+let placed = null;
+function place(y, still) {
+  placed?.();
+  const put = () => { if (Math.abs(app.scrollTop - y) > 1) app.scrollTop = y; }, stay = () => { y = app.scrollTop; }, hands = ['touchstart', 'wheel', 'keydown', 'pointerdown'];
+  let grow = null, t = 0;
+  const swap = new MutationObserver(() => {
+    app.removeEventListener('scroll', stay); put(); if (still) settle();
+    if (y < 1) return;
+    grow ??= new ResizeObserver(put); grow.disconnect(); for (const e of app.children) grow.observe(e);
+    if (!t) { hands.forEach(x => addEventListener(x, end, { passive: true, capture: true })); t = setTimeout(end, 5000); }
+  });
+  function end() { swap.disconnect(); grow?.disconnect(); clearTimeout(t); app.removeEventListener('scroll', stay); hands.forEach(x => removeEventListener(x, end, { capture: true })); if (placed === end) placed = null; }
+  swap.observe(app, { childList: true }); if (still === 'here') app.addEventListener('scroll', stay, { passive: true });
+  placed = end;
+  return () => { swap.disconnect(); if (!grow) end(); };          // pagina pronta: si aspetta solo che cresca
 }
 
 // Le schermate caricano dati prima di disegnarsi: se nel frattempo si cambia pagina, quella
@@ -100,13 +165,13 @@ let shownReads = new Set(), loadingReads = null, late = false, softT = null;
 const redrawSoon = () => {
   clearTimeout(softT);
   softT = setTimeout(() => {
-    // non mentre si scrive o con un pannello aperto: i dati nuovi si vedranno alla prossima apertura
-    if (document.querySelector('.sheet, .r3d, [data-radio]:not([data-radio=off])') || document.activeElement?.matches?.('input, textarea, select')) return;
+    // non mentre si scrive, si registra o c'è un pannello aperto: i dati nuovi si vedranno alla prossima apertura
+    if (document.querySelector('.dash:not(.follow), .sheet, .r3d, [data-radio]:not([data-radio=off])') || document.activeElement?.matches?.('input, textarea, select')) return;
     route({ soft: true });
   }, 60);
 };
 api.onFresh(k => { if (loadingReads?.has(k)) late = true; else if (shownReads.has(k)) redrawSoon(); });
-// animazioni d'entrata già finite (pagina ridisegnata al suo posto, non nuova)
+// animazioni d'entrata già finite (pagina ridisegnata al suo posto, o ritrovata tornando indietro: non è nuova)
 function settle() {
   for (const a of app.getAnimations?.({ subtree: true }) || []) {
     try { if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish(); } catch {}
@@ -121,26 +186,25 @@ function entitle(moved) {
   if (moved && h && (!document.activeElement || document.activeElement === document.body)) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
 }
 // Ridisegna la pagina attuale passando dal router, così timer, canali e mappe della versione
-// precedente vengono chiusi.
-export function refresh() { return route(); }
-async function route(opts) {
-  const soft = opts?.soft === true;
-  const seq = ++routeSeq;
-  const h = location.hash || '#/';
-  const keepY = app.scrollTop;
+// precedente vengono chiusi. Resta dov'è: dopo aver cambiato una cosa si guarda quella, non la cima.
+export function refresh() { return route({ stay: true }); }
+async function route({ soft = false, stay = false } = {}) {
+  const seq = ++routeSeq, h = location.hash || '#/';
+  const at = enter(soft || stay), still = !!at.same;
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
   for (const [rx, view, tab, open] of ROUTES) {
     const m = h.match(rx);
     if (!m) continue;
     if (!open && !me.id) {
       sessionStorage.setItem('piega_after', h);
-      return go('#/accedi');
+      return go('#/accedi', { replace: true });
     }
     // la scheda toccata si accende subito
     if (!navEl.hidden && tab) showNav(tab);
     navWant = null;
-    if (!soft) { app.scrollTop = 0; loading(true); }
-    setQuiet(soft);
+    if (!soft) loading(true);
+    setQuiet(still || at.back);
+    const ready = place(at.y, still ? 'here' : at.back);
     const reads = loadingReads = new Set();
     late = false; api.trackReads(reads);
     try {
@@ -149,28 +213,27 @@ async function route(opts) {
       if (seq !== routeSeq) {
         if (typeof c === 'function') { try { c(); } catch {} }
         // la pagina attuale era già pronta e questa l'ha coperta: va ridisegnata
-        if (drawnSeq === routeSeq) route();
+        if (drawnSeq === routeSeq) route({ stay: true });
         return;
       }
-      entitle(!soft && drawnSeq > 0); drawnSeq = seq;
+      ready(); shownK = cur?.k; entitle(!still && drawnSeq > 0); drawnSeq = seq;
       shownReads = reads; loadingReads = null;
       if (navWant == null) showNav(null);
-      if (soft) { settle(); app.scrollTop = keepY; }
-      if (typeof c === 'function') cleanup = c;
+      if (typeof c === 'function') cleanup = c; toastFit();
       if (late) redrawSoon();
     } catch (e) {
       if (seq !== routeSeq) return;  // errore di una pagina già lasciata: non va mostrato
       loading(false); api.trackReads(null); setQuiet(false); loadingReads = null;
       // dati nuovi non arrivati (rete assente): resta la pagina che c'era
-      if (soft) return;
-      drawnSeq = seq;
+      if (soft) { placed?.(); return; }
+      drawnSeq = seq; shownK = cur?.k;
       console.error(e);
-      app.innerHTML = `<div class="page">${topbar('Ops', '#/')}<p class="err">${esc(api.errText(e))}</p><button class="btn" id="again">Riprova</button></div>${me.id ? nav(tab) : ''}`;
-      $('#again').onclick = () => location.reload(); entitle(false);
+      app.innerHTML = `<div class="page narrow">${topbar('Non si è aperta', '#/')}<p class="lead">${esc(api.errText(e))}</p><button class="btn primary" id="again">Riprova</button></div>${me.id ? nav(tab) : ''}`;
+      $('#again').onclick = () => location.reload(); entitle(false); await null; ready();
     }
     return;
   }
-  go('#/');
+  go('#/', { replace: true });
 }
 
 let realtime = null;
@@ -194,7 +257,7 @@ export function afterLogin() {
   api.uploadPending().then(n => { if (n) toast(n === 1 ? 'Giro caricato' : `${n} giri caricati`); });
   const next = sessionStorage.getItem('piega_after');
   sessionStorage.removeItem('piega_after');
-  go(next && next !== '#/accedi' ? next : '#/');
+  go(next && next !== '#/accedi' ? next : '#/', { replace: true });
 }
 
 async function boot() {
@@ -211,17 +274,21 @@ async function boot() {
     navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));
     navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.url) go(e.data.url); });
   }
-  app.innerHTML = `<div class="auth" style="text-align:center"><div class="logo" style="margin:30vh auto 0">${LOGO}</div></div>`;
+  app.innerHTML = `<div class="boot">${LOGO}</div>`;
   await api.loadMe().catch(() => {});
   sb.auth.onAuthStateChange((ev) => {
     if (ev !== 'SIGNED_OUT' || !me.id) return;
     // accesso revocato (password cambiata altrove) o uscita: si torna al login, ma non durante una
     // registrazione: il giro resta sul telefono e si carica dopo il nuovo accesso
-    me.id = null; me.profile = null; me.hasCode = null; api.forget(); listen();
-    if (!document.querySelector('.dash:not(.follow)') && location.hash !== '#/accedi') { toast('Accedi di nuovo.'); go('#/accedi'); }
+    me.id = null; me.profile = null; me.hasCode = null; api.forget(); spots.clear(); listen();
+    if (!document.querySelector('.dash:not(.follow)') && location.hash !== '#/accedi') { toast('Accedi di nuovo.'); go('#/accedi', { replace: true }); }
   });
   if (me.id) listen();
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => {
+    // «Indietro» mentre si registra: record.js riporta subito avanti, la pagina sotto il cruscotto non cambia
+    if (history.state?.k && document.querySelector('.dash:not(.follow)')) return;
+    closeSheets(); route();
+  });
   // ?go=#/... dalle notifiche quando l'app era chiusa
   const q = new URLSearchParams(location.search).get('go');
   if (q) { history.replaceState(null, '', location.pathname + q); }

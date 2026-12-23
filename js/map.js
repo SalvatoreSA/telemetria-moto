@@ -92,9 +92,19 @@ export function coloredTrack(map, pts, metric = 'speed', layer) {
 }
 
 export function dotIcon(color, label) {
-  return L.divIcon({
-    className: '', iconSize: [18, 18], iconAnchor: [9, 9],
-    html: `<div class="marker-dot" style="background:${color}"></div>${label ? `<div class="rider-label" style="position:absolute;left:20px;top:-2px">${label}</div>` : ''}`,
+  return L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="rm-ic"><div class="marker-dot" style="background:${color}"></div>${label ? `<div class="rider-label">${label}</div>` : ''}</div>` });
+}
+// Chi viaggia insieme sta a pochi metri e i nomi si coprirebbero: si impilano, ognuno di fianco al suo punto; vicino al bordo destro
+// passano a sinistra. Da chiamare a ogni movimento dei punti e della mappa.
+export function spreadLabels(map, marks) {
+  const W = map.getSize().x, put = [], all = marks.map(m => [m.getElement()?.querySelector('.rider-label'), map.latLngToContainerPoint(m.getLatLng())]).filter(a => a[0]).sort((a, b) => a[1].y - b[1].y);
+  const wide = all.map(([e]) => e._w ||= e.offsetWidth);
+  all.forEach(([e, p], i) => {
+    const w = wide[i], lf = p.x + 24 + w > W && p.x - 24 - w > 0, x = lf ? p.x - 20 - w : p.x + 20; let y = p.y;
+    for (const q of put) if (x < q.x + q.w + 4 && q.x < x + w + 4 && Math.abs(y - q.y) < 24) y = q.y + 24;
+    put.push({ x, y, w }); e.classList.toggle('lf', lf); e.style.transform = y > p.y ? `translateY(${Math.round(y - p.y)}px)` : '';
   });
 }
+// Partenza e arrivo di una traccia: cerchio vuoto e quadrato pieno. In un giro ad anello stanno uno dentro l'altro.
+export const endIcon = arrive => L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: `<div class="${arrive ? 'marker-end' : 'marker-start'}"></div>` });
 export const RIDER_COLORS = ['#1f6fe0', '#e86a00', '#12a36b', '#8b5cf6', '#d6409f', '#0e9bb5', '#b88a00', '#5b6470'];

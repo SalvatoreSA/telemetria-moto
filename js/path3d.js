@@ -134,10 +134,19 @@ export function locate(arr, t, hint = 0) {
   const w = arr[i + 1] - arr[i];
   return { i, f: w > 0 ? Math.max(0, Math.min(1, (t - arr[i]) / w)) : 0 };
 }
+// Fra due campioni la strada non è una corda dritta: si passa sulla curva che nei due capi ha le loro direzioni (Hermite), così a pochi
+// metri di distanza non si vedono spigoli. Dove le direzioni non tornano col tratto (salti, campioni quasi uguali) resta la corda.
+export function between(p, i, j, f) {
+  const dx = p.x[j] - p.x[i], dz = p.z[j] - p.z[i], L = Math.hypot(dx, dz), a = p.hd[i], b = p.hd[j], along = h => (Math.sin(h) * dx - Math.cos(h) * dz) / (L || 1);
+  if (L < 0.3 || along(a) < 0.8 || along(b) < 0.8) return [p.x[i] + dx * f, p.z[i] + dz * f];
+  const f2 = f * f, f3 = f2 * f, s = 3 * f2 - 2 * f3, u = f3 - 2 * f2 + f, v = f3 - f2;
+  return [p.x[i] + dx * s + L * (Math.sin(a) * u + Math.sin(b) * v), p.z[i] + dz * s - L * (Math.cos(a) * u + Math.cos(b) * v)];
+}
 const KEYS = ['x', 'y', 'z', 'hd', 'lean', 'body', 's', 'gx', 'gy'], ROAD = [...KEYS, 'w', 'lane'];
 export function poseAt(p, { i, f }) {
-  const j = Math.min(p.n - 1, i + 1), o = { i };
-  for (const k of p.lane ? ROAD : KEYS) o[k] = p[k][i] + (p[k][j] - p[k][i]) * (p.seg[i] === p.seg[j] ? f : 0);
+  const j = Math.min(p.n - 1, i + 1), o = { i }, same = p.seg[i] === p.seg[j];
+  for (const k of p.lane ? ROAD : KEYS) o[k] = p[k][i] + (p[k][j] - p[k][i]) * (same ? f : 0);
+  if (same && j > i) [o.x, o.z] = between(p, i, j, f);
   return o;
 }
 

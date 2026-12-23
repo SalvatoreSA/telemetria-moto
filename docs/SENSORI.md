@@ -24,9 +24,8 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
     stessa fine giro sui campioni salvati sul telefono, con lo stato (versi, errore di montaggio, sterzo)
     che il registratore scrive ogni 5 s in `localStorage` `piega_fine_giro`. Prima restava la piega dal
     vivo (16/12 sera: 33,8° salvati contro 29,3° rifiniti).
-- Piega `k` (richiesta dalla curva) salvata insieme a `l` (moto): la differenza dice se il corpo era
-  dentro o fuori (nota sotto le statistiche del giro). È lo spostamento del peso dell'insieme, non l'angolo
-  del busto; le gomme larghe fanno piegare la moto un po' più del teorico (spinge la stima verso «fuori»).
+- Piega `k` (richiesta dalla curva) salvata insieme a `l` (moto). Di quanto si sporge il pilota lo dice un terzo campo, `b`,
+  misurato dall'accelerometro da solo: sezione «Quanto si sporge il pilota».
 - Freno o gas chiuso non si distinguono: si misura solo il rallentamento. Il freno motore dà già
   0,1-0,25 G, quindi nei testi «freni» vale da 0,35 G (`BRAKE_G` in `js/views/rides.js`, `FRENATA_DECISA`
   in `supabase/functions/_shared/coach-dati.ts`); sotto si dice «rallenti».
@@ -166,6 +165,27 @@ rollio, `h·φ̇²` sull'asse "su", è di secondo ordine e non si corregge.)
   OpenStreetMap invariate (la spinta c'è solo quando la piega cambia).
 - Qualità del giro: `quality.height` (`h`, `se`, `n`, `used`). Prove «telefono in alto» in `test/sim-recorder.mjs`
   (`HEIGHT.on = false` per confrontare).
+
+## Quanto si sporge il pilota (`b`, `js/body.js`, dic. 2026)
+
+In curva la forza che si sente (gravità e centrifuga insieme) passa per il punto d'appoggio e per il baricentro di moto e pilota. Se il pilota è in linea con la
+moto, il baricentro sta sul piano della moto; se si sporge, di lato. L'accelerometro misura l'angolo fra la forza e quel piano: è il campo `b` dei campioni
+(°, + a destra), scritto a fine giro da `bodyAngle` in `js/recorder.js`, solo in curva (oltre 20 km/h e 8° richiesti), media di un secondo.
+
+- **Perché non `k − l`**: `k` usa velocità GPS e imbardata, che sopra i 75-90 km/h sbagliano di qualche grado. `b` si ricava da `φk − A` dove φk si semplifica: resta il
+  solo accelerometro, meno l'errore di montaggio, lo sterzo girato e la spinta del rollio sul telefono in alto.
+- **Dalla gomma ai centimetri** (`bodyCm`): una gomma è tonda e in piega appoggia di lato, perciò anche chi sta fermo in sella vede la moto piegata 2-3° più della forza. Con
+  `t` raggio del profilo (0,54 × larghezza media), `h` altezza del baricentro, `d` l'angolo misurato e `f` la piega della forza: `y = (h − t)·tan d + t·sin f / cos d`, tutto
+  moltiplicato per massa totale / massa del pilota. Pesi, altezze e gomme sono tipici per tipo di moto (`TYPE`), il pilota 80 kg vestito.
+- **Curva e giro** (`rideBody`): media nella curva, più peso dove si piega di più; sul giro la mediana, a sinistra e a destra separate.
+- **Altezza del telefono** (`heightRest`): `fitHeight` esce bassa per il rumore del giroscopio, e per una media sulla curva quel resto conta (−2,6 cm). Si corregge col rumore
+  misurato nei rettilinei; vale solo per `b`, la piega non cambia.
+- **Giri senza `b`** (salvati prima della v44): si usa `k − l` meno 1,1°, solo sotto i 75 km/h, e il margine dichiarato è più largo.
+
+**Quanto è precisa.** Simulatore con vibrazioni vere, 64 giri (8 semi, convenzioni Android e iPhone, telefono fisso e sullo sterzo, pilota 11 e 26 cm dentro la curva): errore sul giro
+2,4 cm rms (media −2,0), una parte sola 3,1, una curva 3,1; col telefono fermo sul telaio 1,6-1,9 cm. A questo si somma ciò che non si misura (peso del pilota e altezze vere), perciò l'app dichiara
+±4 cm sul giro e ±5 in una curva (±6 e ±7 senza `b`). Il confronto fra due giri della stessa persona è più preciso, perché peso e misure sbagliano allo stesso modo.
+Sui tre giri veri con diagnostica: +1,5, +1,2 e +5,5 cm, cioè quasi in linea con la moto, con poche curve chiaramente dentro. **Mai confrontata con un video**: è la prova che manca.
 
 ## Rollio 3D (`LEAN3D`, dic. 2026)
 
@@ -316,12 +336,12 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 ## Come verificare una modifica
 
-1. `npm test` → `test/sim-recorder.mjs` (212 controlli: Android/iPhone, supporti storti, sterzo,
+1. `npm test` → `test/sim-recorder.mjs` (224 controlli: Android/iPhone, supporti storti, sterzo,
    cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente,
-   imbardata nel rollio, rollio 3D in pendenza, velocità e posizione a fine giro) + `test/track-tests.mjs` (30).
+   imbardata nel rollio, rollio 3D in pendenza, velocità e posizione a fine giro, quanto si sporge il pilota) + `test/track-tests.mjs` (110).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi
    `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`. Stampa versi imparati, piega,
-   urti, curve, passi di calibrazione e consumi.
+   quanto si sporge il pilota, urti, curve, passi di calibrazione e consumi.
 3. Confronti di precisione su più semi: `test/sim-lib.mjs` (`makeRun({ vibe: 'real', ... })`).
 4. Piega contro la fisica con le strade vere: `NODE_USE_ENV_PROXY=1 node test/valida-osm.mjs file.json.gz …`
    (raggio delle curve da OpenStreetMap, vedi "Rollio sporcato dall'imbardata").

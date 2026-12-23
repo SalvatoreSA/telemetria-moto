@@ -7,7 +7,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { Recorder, CRASH, steerMedian } from '../js/recorder.js';
-import { stats, bodyLean, curves } from '../js/track.js';
+import { stats, curves } from '../js/track.js';
+import { rideBody } from '../js/body.js';
 
 const RAD = Math.PI / 180;
 const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : NaN; };
@@ -104,6 +105,9 @@ export function report(res) {
   if (holes.length) say(`  buchi nel GPS oltre 10 s: ${holes.map(([a, b]) => `${fmtT(a)} (${Math.round((b - a) / 1000)} s)`).join(', ')}`);
   const vis = events.filter(e => e.kind === 'vis');
   if (vis.length) say(`  app in secondo piano / schermo spento: ${vis.filter(e => e.data === 'hidden').length} volte`);
+  // schermo tenuto acceso (js/awake.js): blocco del browser o video; se manca, il motivo che ha dato il browser
+  const scr = events.filter(e => e.kind === 'schermo' && Array.isArray(e.data));
+  if (scr.length) say(`  schermo: ${scr.map(({ t, data: [on, how] }) => `${on ? 'tenuto acceso' : 'libero di spegnersi'}${how ? ` (${how})` : ''} da ${fmtT(t)}`).join(', ')}`);
   const gaps = events.filter(e => e.kind === 'gap');
   if (gaps.length) say(`  interruzioni segnalate al pilota: ${gaps.map(e => `${fmtT(e.t)} (${Math.round(e.data / 1000)} s)`).join(', ')}`);
   // fedeltà del ripasso
@@ -151,8 +155,8 @@ export function report(res) {
   say('\nGUIDA');
   say(`  ${f1(st.distance_m / 1000)} km, max ${Math.round(st.max_speed)} km/h, media ${Math.round(st.avg_speed)} km/h`);
   say(`  piega max a fine giro: sx ${f1(st.max_lean_left)}°, dx ${f1(st.max_lean_right)}° · dal vivo: sx ${f1(Math.max(0, ...mov.map(p => -p.l * p.ys * rec.sYaw.value)))}°, dx ${f1(Math.max(0, ...mov.map(p => p.l * p.ys * rec.sYaw.value)))}°`);
-  const bl = bodyLean(samples);
-  if (bl != null) say(`  corpo rispetto alla moto in curva: ${bl > 0 ? '+' : ''}${f1(bl)}° (+ = dentro)`);
+  const bd = rideBody(samples, curves(samples)), cm = q => (q ? `${q.cm > 0 ? '+' : ''}${f1(q.cm)} cm` : '–');
+  if (bd.all) say(`  quanto si sporge (+ = dentro la curva): sx ${cm(bd.left)}, dx ${cm(bd.right)}, giro ${cm(bd.all)} ±${bd.all.err}`);
   // come il cruscotto: massimi su 3 campioni di fila (0,3 s), piega sopra i 10 km/h
   const rob = f => { let b = 0; for (let i = 0; i + 3 <= trace.length; i++) b = Math.max(b, Math.min(f(trace[i]), f(trace[i + 1]), f(trace[i + 2]))); return b; };
   say(`  G laterale max ${st.max_g_lat} (dal vivo ${rob(p => Math.abs(p.gx)).toFixed(2)}), frenata ${st.max_g_brake}, accelerazione ${st.max_g_accel}`);

@@ -1,6 +1,7 @@
 // Prove della fusione dei sensori sul simulatore fisico (node test/sim-recorder.mjs): vedi sim-lib.mjs.
 import { Recorder, calibrationFrom, CRASH, MountProbe, probeRecord, finishStored, finishSamples, lastRefine, YAWLEAN, HEIGHT, MOTION, LEAN3D } from '../js/recorder.js';
-import { stats, curves } from '../js/track.js';
+import { stats, curves, encode, decode } from '../js/track.js';
+import { rideBody, bodyCm, bikeSpec } from '../js/body.js';
 import { DiagLog } from '../js/diag.js';
 import { replay, report } from './replay.mjs';
 import { makeRun, clock, setSeed, G, RAD, dot, add, sc, cross, gauss, rnd, deviceAxes } from './sim-lib.mjs';
@@ -605,6 +606,24 @@ for (const ios of [false, true]) for (const lk of [0, 0.08, -0.12]) {
     check(`velocità e posizione a fine giro, ${name}: posizione più vicina al vero`, r(c.p) < 0.4 * r(c.pl), `rms ${f(c.p)} m (dal vivo ${f(c.pl)})`);
     check(`velocità e posizione a fine giro, ${name}: piega non peggiore`, r(c.l) < r(E.senza.l) + 0.05, `rms ${r(c.l).toFixed(2)}° (senza ${r(E.senza.l).toFixed(2)}°)`);
   }
+}
+
+// ---------------------------------------------------------------- quanto ci si sporge (js/body.js)
+// Il pilota tiene la moto più dritta (o più piegata) di quanto la curva chieda: i centimetri ritrovati dal giro finito e salvato
+// contro quelli veri, col telefono fisso e sul manubrio che gira, vibrazioni vere.
+for (const ios of [false, true]) for (const steer of [false, true]) {
+  const got = [], real = [], look = { kind: 'naked' };
+  for (const hang of [-0.25, 0]) {
+    clock.reset(); setSeed(31);
+    const { rec, drive, log } = makeRun({ ios, vibe: 'real', steer, mount: steer ? { tilt: 61 * RAD, roll: 0 } : { tilt: 25 * RAD, roll: 4 * RAD } });
+    for (const [s, o] of [[4, { v: 0 }], ...warm]) drive(s, { ...o, hang });
+    for (let i = 0; i < 4; i++) for (const R of [75, -75]) { drive(9, { v: 65 / 3.6, R, hang }); drive(5, { v: 75 / 3.6 }); }
+    const S = decode(encode(rec.finalize(), 0)), b = rideBody(S, curves(S), look), q = log.filter(p => Math.abs(p.trueK) > 15).map(p => bodyCm(Math.abs(p.trueK) - Math.abs(p.trueLean), Math.abs(p.trueLean), bikeSpec(look)));
+    got.push(b); real.push(mean(q));
+  }
+  const name = `quanto ci si sporge, ${ios ? 'iPhone' : 'Android'}${steer ? ' sul manubrio' : ''}`, all = got.map(b => b.all?.cm ?? NaN);
+  check(`${name}: i centimetri tornano`, got.every((b, i) => !b.rough && Math.abs(all[i] - real[i]) < 5), all.map((c, i) => `${c.toFixed(1)} (veri ${real[i].toFixed(1)})`).join(', '));
+  check(`${name}: destra e sinistra insieme`, got.every(b => b.left && b.right && Math.abs(b.left.cm - b.right.cm) < 5), got.map(b => `sx ${b.left?.cm.toFixed(1)} dx ${b.right?.cm.toFixed(1)}`).join(', '));
 }
 
 // ---------------------------------------------------------------- senza sensori di movimento (solo GPS)

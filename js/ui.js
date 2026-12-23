@@ -2,61 +2,86 @@
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const go = h => { if (location.hash !== h) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); };
+// Vai a una pagina. Con replace la nuova prende il posto di quella di adesso: «Indietro» non ripassa da una pagina di passaggio
+// (accesso fatto, invito accettato, giro salvato). Il numero della voce lo mette js/app.js.
+export const go = (h, { replace = false } = {}) => {
+  if (replace && location.hash !== h) history.replaceState({ ...history.state, k: 0 }, '', h);
+  else if (location.hash !== h) { location.hash = h; return; }
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+};
 
 // Il riquadro degli avvisi c'è dall'inizio, vuoto: un lettore di schermo legge ciò che cambia lì dentro, non ciò che nasce.
 let toastT;
 export function toastBox() {
   let el = $('.toast');
-  if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); }
+  // in sella sta dentro il cruscotto: ne prende i colori e gira con lui
+  const home = $('.dash') || document.body; if (el.parentNode !== home) home.appendChild(el);
   return el;
+}
+// Il messaggio non copre «Via», né un avviso fermo in basso sul cruscotto: ci sta sopra. Si rimisura quando la pagina è cambiata.
+export function toastFit() {
+  const el = $('.toast'); if (!el?.textContent) return;
+  el.style.bottom = ''; const dash = el.closest('.dash'), low = parseFloat(getComputedStyle(el).bottom) || 0;
+  // offset e non rettangoli: il cruscotto può essere girato
+  const at = n => { if (dash) return [n.offsetTop, n.offsetTop + n.offsetHeight]; const r = n.getBoundingClientRect(); return [r.top, r.bottom]; }, [top, end] = at(el);
+  for (const n of dash ? dash.querySelectorAll('.dalert') : document.querySelectorAll('.gobar .btn')) { const [a, b] = at(n); if (b > a && a < end + 12 && b > top && a > end - top + 60) el.style.bottom = `${low + end - a + 10}px`; }
 }
 export function toast(msg, ms = 2800) {
   const el = toastBox();
-  el.textContent = msg;
+  el.textContent = msg; toastFit();
   el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');  // riparte l'animazione
   clearTimeout(toastT); toastT = setTimeout(() => { el.textContent = ''; }, ms);
 }
 
-// Pannello sopra la pagina. Lo chiudono i comandi con data-close, un tocco fuori ed Esc; con modal solo i suoi pulsanti.
+// Pannello sopra la pagina. Lo chiudono la X in alto, un tocco fuori, Esc e «Indietro»; con modal solo i suoi pulsanti.
+// La X c'è da sola, tranne dove il pannello chiede qualcosa e finisce con «Annulla»: lì si toglie da sé.
 // Con la tastiera o un lettore di schermo ci si entra, ci si resta dentro e alla fine si torna dove si era.
 export function sheet(html, onMount, { modal = false, onClose } = {}) {
   const w = document.createElement('div'), from = document.activeElement;
   w.className = 'sheet';
-  w.innerHTML = `<div role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
-  const box = w.firstElementChild;
-  const name = () => { const h = box.querySelector('h1, h2, h3, label, p'); if (h) box.setAttribute('aria-label', h.textContent.trim().slice(0, 120)); };
+  w.innerHTML = `<div role="dialog" aria-modal="true" tabindex="-1">${modal ? '' : `<button type="button" class="btn icon ghost sx" data-close aria-label="Chiudi">${I.close}</button>`}<div class="sb">${html}</div></div>`;
+  const dlg = w.firstElementChild, box = dlg.lastElementChild;
+  const name = () => { const h = box.querySelector('h1, h2, h3, label, p'); if (h) dlg.setAttribute('aria-label', h.textContent.trim().slice(0, 120)); };
   const keys = e => {
     if ($$('.sheet:not(.closing)').pop() !== w) return;                            // ce n'è un altro sopra
-    if (e.key === 'Escape') { if (!modal) { e.preventDefault(); w.click(); } return; }
+    if (e.key === 'Escape') { if (!modal) { e.preventDefault(); close(); } return; }
     if (e.key !== 'Tab') return;
-    const F = $$('a[href], button, input, select, textarea, video[controls]', box).filter(x => !x.disabled && x.getClientRects().length), at = document.activeElement;
+    const F = $$('a[href], button, input, select, textarea, video[controls]', dlg).filter(x => !x.disabled && x.getClientRects().length), at = document.activeElement;
     if (!F.length) e.preventDefault();
-    else if (!box.contains(at) || at === (e.shiftKey ? F[0] : F[F.length - 1]) || (e.shiftKey && at === box)) { e.preventDefault(); F[e.shiftKey ? F.length - 1 : 0].focus(); }
+    else if (!dlg.contains(at) || at === (e.shiftKey ? F[0] : F[F.length - 1]) || (e.shiftKey && at === dlg)) { e.preventDefault(); F[e.shiftKey ? F.length - 1 : 0].focus(); }
   };
+  // «Indietro» del telefono chiude il pannello e non lascia la pagina, dove il browser lo permette (altrove si cambia pagina e il
+  // pannello se ne va con lei: closeSheets)
+  let watcher = null;
+  if (!modal && globalThis.CloseWatcher) try { watcher = new CloseWatcher(); watcher.onclose = () => close(); } catch {}
   // chiusura animata (il pannello scende); senza animazioni si toglie subito
   const close = () => {
     if (w.classList.contains('closing')) return;
-    w.classList.add('closing'); document.removeEventListener('keydown', keys); onClose?.();
+    w.classList.add('closing'); document.removeEventListener('keydown', keys); watcher?.destroy(); onClose?.();
     // (sul telefono non si torna in un campo da scrivere: si riaprirebbe la tastiera)
     if (from?.isConnected && w.contains(document.activeElement) && (isComputer() || !from.matches('input, textarea'))) from.focus({ preventScroll: true });
     setTimeout(() => w.remove(), reducedMotion() ? 0 : 200);
   };
+  if (!modal) { w.at = location.hash; w.shut = close; }
   w.addEventListener('click', e => { if ((e.target === w && !modal) || e.target.closest('[data-close]')) close(); });
   document.body.appendChild(w); document.addEventListener('keydown', keys);
-  const ready = onMount && onMount(box, close); name(); Promise.resolve(ready).then(name, () => {});
-  if (!w.contains(document.activeElement)) box.focus({ preventScroll: true });
+  // un pannello che ha già il suo «Annulla» non ha bisogno anche della X
+  const settle = () => { name(); if (box.querySelector('button[data-close]')) dlg.querySelector('.sx')?.remove(); };
+  const ready = onMount && onMount(box, close); settle(); Promise.resolve(ready).then(settle, () => {});
+  if (!w.contains(document.activeElement)) dlg.focus({ preventScroll: true });
   return close;
 }
+// Cambiata pagina: i pannelli aperti sopra quella di prima se ne vanno con lei
+export const closeSheets = () => $$('.sheet').forEach(w => { if (w.shut && w.at !== location.hash) w.shut(); });
 // Linguette fra pagine sorelle (Giri, Esplora): collegamenti veri. L: [[chiave, nome, indirizzo]…]
 export const segNav = (label, on, L) => `<nav class="seg" aria-label="${label}">${L.map(([k, t, h]) => `<a ${k === on ? 'class="on" aria-current="page"' : ''} href="${h}">${t}</a>`).join('')}</nav>`;
+// Una domanda: il titolo è la domanda, sotto che cosa succede. Restituisce true solo se si tocca il pulsante che dice di sì.
 export function confirmBox(text, okLabel = 'Conferma', danger = false) {
+  const [, ask, rest] = String(text).match(/^(.*?\?)\s*(.*)$/s) || ['', text, ''];
   return new Promise(res => {
-    sheet(`<p style="font-size:17px">${esc(text)}</p><div class="row" style="margin-top:16px"><button class="btn grow" data-close>Annulla</button><button class="btn grow ${danger ? 'danger' : 'primary'}" id="ok">${esc(okLabel)}</button></div>`,
-      (el, close) => {
-        el.closest('.sheet').addEventListener('click', e => { if (e.target.closest('[data-close]') || e.target === el.parentElement) res(false); });
-        el.querySelector('#ok').onclick = () => { close(); res(true); };
-      });
+    sheet(`<h2>${esc(ask)}</h2>${rest ? `<p>${esc(rest)}</p>` : ''}<div class="row end"><button class="btn grow" data-close>Annulla</button><button class="btn grow ${danger ? 'danger' : 'primary'}" id="ok">${esc(okLabel)}</button></div>`,
+      (el, close) => { el.querySelector('#ok').onclick = () => { res(true); close(); }; }, { onClose: () => res(false) });
   });
 }
 // Campo della password, col comando per rileggere quello che si è scritto (in guanti si sbaglia spesso)
@@ -66,14 +91,15 @@ const page = globalThis.document;               // manca quando i moduli si prov
 page?.addEventListener('click', e => { const b = e.target.closest?.('[data-eye]'); if (b) eye(b, b.textContent === 'Mostra'); });
 // il portachiavi del browser propone di salvarla solo se il campo è tornato nascosto
 page?.addEventListener('submit', e => $$('[data-eye]', e.target).forEach(b => eye(b, false)), true);
-export function promptBox(label, { value = '', type = 'text', ok = 'Salva', placeholder = '' } = {}) {
+// Una cosa sola da scrivere: il titolo del pannello è il nome del campo
+export function promptBox(label, { value = '', type = 'text', ok = 'Salva', placeholder = '', note = '' } = {}) {
+  const field = type === 'password' ? pwField('pv', 'Almeno 6 caratteri', 'new-password') : `<input type="${type}" id="pv" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(label)}">`;
   return new Promise(res => {
-    sheet(`<form id="pf" class="stack">${type === 'password' ? pwField('pv', esc(label), 'new-password') : `<label class="f">${esc(label)}<input type="${type}" id="pv" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off"></label>`}<div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">${esc(ok)}</button></div></form>`,
+    sheet(`<form id="pf"><h2>${esc(label)}</h2>${note ? `<p class="muted">${esc(note)}</p>` : ''}${field}<div class="row end"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">${esc(ok)}</button></div></form>`,
       (el, close) => {
         const i = el.querySelector('#pv'); setTimeout(() => i.focus(), 50);
-        el.closest('.sheet').addEventListener('click', e => { if (e.target.closest('[data-close]') || e.target === el.parentElement) res(null); });
-        el.querySelector('#pf').onsubmit = e => { e.preventDefault(); close(); res(i.value.trim()); };
-      });
+        el.querySelector('#pf').onsubmit = e => { e.preventDefault(); res(i.value.trim()); close(); };
+      }, { onClose: () => res(null) });
   });
 }
 
@@ -163,14 +189,14 @@ export const STALE_S = 45;
 export function staleText(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
   if (s < STALE_S) return null;
-  return `non invia la posizione da ${s < 90 ? Math.round(s / 10) * 10 + ' s' : Math.round(s / 60) + ' min'}`;
+  return `non invia la posizione da ${s < 90 ? Math.round(s / 10) * 10 + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h'}`;
 }
 
 export function ago(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
   if (s < 60) return 'adesso';
-  if (s < 3600) return `${Math.floor(s / 60)} min fa`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h fa`;
+  if (s < 3600) return `${Math.floor(s / 60)}\u00a0min\u00a0fa`;
+  if (s < 86400) return `${Math.floor(s / 3600)}\u00a0h\u00a0fa`;
   return fmtDate(iso, false);
 }
 
@@ -183,6 +209,9 @@ export const I = {
   bell: P('<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21a2 2 0 0 0 4 0"/>'),
   gear: P('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   back: P('<path d="M15 18l-6-6 6-6"/>'),
+  fwd: P('<path d="M9 18l6-6-6-6"/>'),
+  go: P('<path d="M4 12h15M13 6l6 6-6 6"/>'),
+  bike: P('<circle cx="5.5" cy="16" r="3.6"/><circle cx="18.5" cy="16" r="3.6"/><path d="M5.5 16l4.5-5.5h5.5L18.5 16M10 10.5L12.5 16h-3M14 7h2.2l1 3"/>'),
   share: P('<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/>'),
   play: P('<path d="M7 4l13 8-13 8z" fill="currentColor"/>'),
   pause: P('<path d="M7 4h3v16H7zM14 4h3v16h-3z" fill="currentColor"/>'),
@@ -208,7 +237,7 @@ export function leanTrend(vals) {
   const step = W / Math.max(n, 10);
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${vals.map((v, k) => {
     const h = 6 + (v - lo) / Math.max(1, hi - lo) * (H - 12), x = (k + 0.5) * step;
-    return `<rect x="${(x - 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="4" height="${h.toFixed(1)}" fill="${k === n - 1 ? 'var(--text)' : '#b9b9b3'}"/>${k === best ? `<rect x="${(x - 7).toFixed(1)}" y="${(H - h - 5).toFixed(1)}" width="14" height="3" fill="var(--max)"/>` : ''}`;
+    return `<rect x="${(x - 2).toFixed(1)}" y="${(H - h).toFixed(1)}" width="4" height="${h.toFixed(1)}" fill="${k === n - 1 ? 'var(--text)' : 'var(--tick)'}"/>${k === best ? `<rect x="${(x - 7).toFixed(1)}" y="${(H - h - 5).toFixed(1)}" width="14" height="3" fill="var(--max)"/>` : ''}`;
   }).join('')}</svg>`;
 }
 
@@ -218,10 +247,19 @@ export function leanStrip(l, r, { label = '' } = {}) {
   const W = 240, H = 22, x = a => +((a + 60) / 120 * (W - 4) + 2).toFixed(1);
   const L = Math.min(60, Math.max(0, +l || 0)), Rr = Math.min(60, Math.max(0, +r || 0));
   let s = '';
-  for (let a = -60; a <= 60; a += 10) s += `<line x1="${x(a)}" x2="${x(a)}" y1="${a ? (a % 30 ? 10 : 7) : 3}" y2="${H - 5}" stroke="${a ? (a % 30 ? '#c4c4be' : '#8f9196') : 'var(--text)'}" stroke-width="${a ? 1 : 1.6}" vector-effect="non-scaling-stroke"/>`;
+  for (let a = -60; a <= 60; a += 10) s += `<line x1="${x(a)}" x2="${x(a)}" y1="${a ? (a % 30 ? 10 : 7) : 3}" y2="${H - 5}" stroke="${a ? (a % 30 ? 'var(--tick)' : 'var(--tick2)') : 'var(--text)'}" stroke-width="${a ? 1 : 1.6}" vector-effect="non-scaling-stroke"/>`;
   if (L) s += `<rect x="${x(-L)}" y="11" width="${x(0) - x(-L)}" height="3" fill="var(--left)"/><line x1="${x(-L)}" x2="${x(-L)}" y1="1" y2="${H - 1}" stroke="var(--max)" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
   if (Rr) s += `<rect x="${x(0)}" y="11" width="${x(Rr) - x(0)}" height="3" fill="var(--right)"/><line x1="${x(Rr)}" x2="${x(Rr)}" y1="1" y2="${H - 1}" stroke="var(--max)" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
   return `<svg class="strip" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${s}</svg>`;
+}
+
+// Riga in centimetri di quanto ci si sporge, da 10 fuori a 20 dentro la curva: la sinistra sopra la riga, la destra sotto, con la fascia
+// del margine. l, r: { cm, err } o null (js/body.js).
+export function bodyStrip(l, r) {
+  const x = c => +((Math.max(-10, Math.min(20, c)) + 10) * 10).toFixed(1); let s = '<line x1="0" x2="300" y1="17" y2="17" stroke="var(--tick)" vector-effect="non-scaling-stroke"/>';
+  for (let c = -10; c <= 20; c++) { const h = c ? (c % 5 ? 3 : 6) : 17; s += `<line x1="${x(c)}" x2="${x(c)}" y1="${17 - h}" y2="${17 + h}" stroke="${c ? (c % 5 ? 'var(--tick)' : 'var(--tick2)') : 'var(--text)'}" stroke-width="${c ? 1 : 1.6}" vector-effect="non-scaling-stroke"/>`; }
+  for (const [q, y, col] of [[l, 3, 'var(--left)'], [r, 21, 'var(--right)']]) if (q) s += `<rect x="${x(q.cm - q.err)}" y="${y + 3}" width="${(x(q.cm + q.err) - x(q.cm - q.err)).toFixed(1)}" height="4" fill="${col}" opacity=".28"/><rect x="${(x(q.cm) - 1.6).toFixed(1)}" y="${y}" width="3.2" height="10" fill="${col}"/>`;
+  return `<svg class="cmstrip" viewBox="0 0 300 34" preserveAspectRatio="none" aria-hidden="true">${s}</svg>`;
 }
 
 // Forma di una strada o di un giro in piccolo: nord in alto, proporzioni vere (come la vedrebbe un drone).
@@ -248,7 +286,13 @@ export const installer = {
 };
 globalThis.addEventListener?.('beforeinstallprompt', e => { e.preventDefault(); installer.ev = e; });
 
-// Riga «nome, valore di adesso»: un tocco apre il suo pannello. Con v booleano è un interruttore.
+// Riga «nome, valore di adesso»: un tocco apre il suo pannello. Con v booleano è un interruttore, con href porta a un'altra pagina.
+const rowName = (n, note) => `<span class="n">${n}${note ? `<small>${note}</small>` : ''}</span>`;
 export const setRow = (k, n, v, { note = '', cls = '' } = {}) => (typeof v === 'boolean'
-  ? `<label class="setr"><span class="n">${n}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" role="switch" class="sw" data-sw="${k}" ${v ? 'checked' : ''}></label>`
-  : `<button type="button" class="setr ${cls}" data-k="${k}"><span class="n">${n}${note ? `<small>${note}</small>` : ''}</span><span class="v">${v}</span></button>`);
+  ? `<label class="setr">${rowName(n, note)}<input type="checkbox" role="switch" class="sw" data-sw="${k}" ${v ? 'checked' : ''}></label>`
+  : `<button type="button" class="setr ${cls}" data-k="${k}">${rowName(n, note)}<span class="v">${v}</span>${I.next}</button>`);
+export const linkRow = (href, n, v = '', { note = '' } = {}) => `<a class="setr" href="${href}">${rowName(n, note)}<span class="v">${v}</span>${I.next}</a>`;
+
+// Niente da mostrare: che cosa ci sarà, e il comando per riempirlo. Attesa: le tacche che corrono, con che cosa si aspetta.
+export const emptyBox = (text, action = '') => `<div class="empty"><p>${text}</p>${action}</div>`;
+export const waitBox = text => `<p class="wait" role="status">${text}</p>`;

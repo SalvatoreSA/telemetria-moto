@@ -40,6 +40,7 @@ const chk = ({ data, error }) => { if (error) throw error; return data; };
 // (onFresh) e la ridisegna. Ogni modifica fatta dall'app svuota la cache, così dopo un cambiamento
 // si aspettano i dati veri invece di mostrare per un attimo quelli vecchi.
 const memo = new Map();          // chiave → { d: dati, s: firma, at: quando sono arrivati }
+const aside = new Map();         // le copie di prima dell'ultimo cambiamento: si usano solo se la rete non risponde
 const FRESH_MS = 5000;           // appena arrivati: non si richiedono di nuovo
 const STORE = 'piega_cache', ME = 'piega_me';
 const flying = new Map();        // letture in corso: chi chiede la stessa cosa aspetta la stessa risposta
@@ -50,7 +51,7 @@ function saveSoon() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     const out = {};
-    for (const [k, c] of memo) if (c.keep) out[k] = c.d;
+    for (const m of [aside, memo]) for (const [k, c] of m) if (c.keep) out[k] = c.d;
     try { localStorage.setItem(STORE, JSON.stringify(out)); } catch {}
   }, 800);
 }
@@ -58,11 +59,12 @@ try {
   const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
   for (const k in saved) memo.set(k, { d: saved[k], s: JSON.stringify(saved[k]), at: 0, keep: true });
 } catch {}
-// Qualcosa è cambiato: si ricomincia dai dati del server.
-export function changed() { gen++; memo.clear(); saveSoon(); }
+// Qualcosa è cambiato: si ricomincia dai dati del server. Le copie di prima restano da parte per quando la rete non risponde:
+// senza, chi salvava un giro dove non prende non trovava più nemmeno quelli vecchi.
+export function changed() { gen++; for (const [k, c] of memo) if (c.keep) aside.set(k, c); memo.clear(); saveSoon(); }
 // Uscita o cambio di account: via anche quanto salvato sul telefono.
 export function forget() {
-  gen++; memo.clear(); clearTimeout(saveT);
+  gen++; memo.clear(); aside.clear(); clearTimeout(saveT);
   // piega_esplora: il punto da cui si cercano le strade, spesso casa propria
   try { for (const k of [STORE, ME, 'piega_esplora']) localStorage.removeItem(k); } catch {}
   return dropRides();
@@ -80,13 +82,14 @@ function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify, late = f
       // nel frattempo l'app ha cambiato qualcosa: questa risposta può essere già vecchia
       if (g !== gen) return d;
       const s = sig(d), was = memo.get(k) || c;
-      memo.delete(k); memo.set(k, { d, s, at: Date.now(), keep, name });
+      memo.delete(k); aside.delete(k); memo.set(k, { d, s, at: Date.now(), keep, name });
       if (max) { const mine = [...memo].filter(([, e]) => e.name === name); for (const [kk] of mine.slice(0, -max)) memo.delete(kk); }
       if (keep) saveSoon();
       if (was && was.s !== s && freshCb) freshCb(k);
       return d;
     };
-    const p = f && f.g === g ? f.p : (late ? fn(...args, put) : fn(...args)).then(put).finally(() => { if (flying.get(k)?.p === p) flying.delete(k); });
+    const spare = e => { const o = aside.get(k); if (o && noNet(e)) return o.d; throw e; };
+    const p = f && f.g === g ? f.p : (late ? fn(...args, put) : fn(...args)).then(put, spare).finally(() => { if (flying.get(k)?.p === p) flying.delete(k); });
     if (p !== f?.p) flying.set(k, { g, p });
     if (!c) return p;
     p.catch(() => {});
@@ -359,7 +362,13 @@ export async function saveRide({ id, t0, samples, title, visibility, group_id, s
 }
 // Giri in attesa di caricamento dell'account attuale.
 export async function myPending() {
+  if (reads) reads.add('pending');                      // finito il caricamento, la pagina che li mostra si ridisegna
   return (await idb.allPending()).filter(p => !p.owner || p.owner === me.id);
+}
+// I giri ancora sul telefono stanno in elenco come gli altri: chi salva dove non prende deve poterli riguardare.
+export function withPending(list, pending) {
+  const got = new Set(list.map(r => r.id)), mine = pending.filter(p => !got.has(p.id)).map(p => ({ ...p.ride, id: p.id, pending: true }));
+  return mine.length ? [...mine, ...list].sort((a, b) => new Date(b.started_at) - new Date(a.started_at)) : list;
 }
 // Cerca un posto per nome (un solo invio alla volta, quando si preme Cerca: lo chiede Nominatim)
 export async function findPlace(q) {
@@ -409,7 +418,7 @@ export function uploadPending() {
         await idb.delPending(p.id); done++;
       } catch (e) { console.warn('upload', e); }
     }
-    if (done) changed();
+    if (done) { changed(); if (freshCb) freshCb('pending'); }
     return done;
   })().finally(() => { uploading = null; });
   return uploading;

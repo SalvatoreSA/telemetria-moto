@@ -17,7 +17,7 @@ Tre domande, scritte in una riga ciascuna:
 
 ## Le regole che si sbagliano più spesso
 
-- **Colori solo dalle variabili** in cima a `css/app.css`. Il blocco `.dash, .alarm, .darkmap, .r3d` le ridefinisce in scuro: un componente che usa solo variabili va bene in tutti e due.
+- **Colori solo dalle variabili** in cima a `css/app.css`. Il blocco `.dash, .alarm` le ridefinisce in scuro: un componente che usa solo variabili va bene in tutti e due. Il 3D non legge il css: i suoi colori sono in `INK` (`js/world3d.js`), gli stessi della carta.
 - **Rosso `--max` solo per il massimo raggiunto.** Errori: `--bad`. Sinistra `--left` e destra `--right` solo per i dati, mai per decorare; fantasma e giro di confronto `--ghost`.
 - Niente riquadri, ombre, angoli tondi, sfumature, emoji. Le sezioni si dividono con una riga (`h3`), gli elenchi sono righe (`.list`, `.item`), la carta millimetrata (`.paper`) solo dove si misura.
 - Numeri con `--display` stretto e i formattatori di `js/ui.js` (virgola italiana, unità sempre presente, cifre larghe uguali). Nelle scorciatoie `font:` serve la parola `extra-condensed`.

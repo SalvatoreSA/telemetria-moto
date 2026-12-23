@@ -11,7 +11,7 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
   l'accelerometro lo riaggancia alla verticale vera (la direzione della forza che sente il telefono
   confrontata con quella che la curva richiede, `atan(v·ω/g)`). Così due moto sulla stessa curva
   danno angoli diversi se il pilota sposta il corpo o le gomme sono diverse. Si salva anche la piega
-  «richiesta dalla curva» (moto + pilota): la differenza dice se il corpo stava dentro o fuori.
+  «richiesta dalla curva» (moto + pilota).
   Il supporto storto si corregge da solo sui rettilinei; la deriva del giroscopio si stima da fermi.
   Giroscopio e misura assoluta sono uniti da un **filtro di Kalman** (`LeanKF`) i cui pesi non sono
   fissati a mano: vengono dal rumore misurato in quel momento (quello del giroscopio dalle letture
@@ -54,8 +54,9 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
 - **Cruscotto** (uno solo, uguale da soli, in gruppo e per chi ti segue; grafica da strumento da pista):
   piega come arco di segmenti con i massimi destro/sinistro, velocità, cerchio G, G max, velocità max,
   distanza e la **mappa con la strada davanti in alto** (tu in basso, così si vede la forma della curva
-  che arriva; un tocco passa alla vista d'insieme col nord in alto e dopo 20 s torna a seguirti). Schermo sempre acceso
-  (su iPhone, se manca il blocco schermo del browser, con un video muto in loop). Funziona in verticale
+  che arriva; un tocco passa alla vista d'insieme col nord in alto e dopo 20 s torna a seguirti). Schermo sempre acceso:
+  il blocco si chiede col tocco su «Via» e, dove il browser non ce l'ha, ci pensa un video senza suono; se non si riesce, il cruscotto lo dice.
+  Il tasto Indietro non chiude il giro: si ferma solo tenendo premuto. Funziona in verticale
   e in orizzontale, anche a tutto schermo da Home su iPhone (tacca e barretta Home rispettate; aperta
   dalla Home la barra in basso arriva al bordo con le icone appena sopra la barretta, solo CSS; il documento non scorre mai, scorre solo il contenuto dell'app, così la barra resta giù in tutte le schede; nell'app installata la radice è alta quanto lo schermo intero, per aggirare il difetto di iOS che la avvia più corta della barra di stato).
   Durante il giro l'orientamento resta quello della partenza: in piega forte il sistema crede che il
@@ -97,6 +98,8 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
 - **Voto e consiglio per ogni curva**: da 0 a 10 quanto la curva è pulita (linea, freno a moto piegata, gas), con la
   cosa da correggere. Andare più forte o piegare di più non alza il voto. Nel giro: voto medio, a destra e a
   sinistra, il difetto che torna più spesso, tempo passato a ogni piega e i 10 km più guidati.
+- **Quanto ti sporgi**: di quanti centimetri il corpo sta all'interno della curva rispetto alla moto, curva per curva, a sinistra e a
+  destra. È una stima dall'accelerometro e dalla fisica della curva (±4 cm sul giro, ±5 in una curva), con pesi tipici per tipo di moto.
 - **Quanto fidarsi dei gradi**: sotto i massimi di ogni giro il margine tipico e cosa lo allarga. Una piega
   sbagliata (colpo al telefono) si toglie dal conto, e si può rimettere.
 - **Video della curva**: dal giro o dal replay 3D, verticale, coi gradi misurati e il rallentatore alla corda. Si
@@ -119,12 +122,13 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
   anche di altri); Piega trova i tratti percorsi da entrambi nello stesso verso (anche se i giri
   partono in punti diversi o fanno strade in parte diverse), li colora sulla mappa dove si guadagna o
   si perde, e mostra tempi e grafico del distacco metro per metro.
-- **Replay 3D** («Rivedi in 3D» nella pagina del giro): la **strada vera**, con la forma e le proporzioni della mappa, il rilievo, le case,
-  i boschi, l'acqua e il sole all'ora del giro, e la tua moto che piega dei gradi misurati. Viste da dietro, dal casco, di
-  fianco, dal drone e dall'alto; si gira attorno col dito, si avvicina con due. Rallentatore fino a 0,25×, salto da una curva
+- **Replay 3D** («Rivedi in 3D» nella pagina del giro): il giro su un **foglio di misura in scala**. La strada ha la forma, le curve e il
+  rilievo della mappa e la larghezza tipica del suo tipo; quadretti da 1 e 10 metri, tacche ogni 10 metri e chilometri sul bordo. La tua moto
+  piega dei gradi misurati e il pilota si sporge dei centimetri stimati; alla corda di ogni curva un cartello coi gradi. Viste da dietro, da
+  davanti, di fianco, dal casco e dal drone; si gira attorno col dito, si avvicina con due. Rallentatore fino a 0,25×, salto da una curva
   all'altra, piega di tutto il giro sulla linea del tempo. Con «Affianca» e «Aggiungi» si corre contro uno o due altri giri, tuoi o dei tuoi amici:
-  partono alla pari prima di ogni curva e si legge chi guadagna. La larghezza della strada, la posizione nella corsia e i singoli
-  alberi sono disegno; forma, posizione, quote e piega no. Strade © OpenStreetMap (OpenFreeMap), rilievo Mapterhorn.
+  partono alla pari prima di ogni curva e si legge chi guadagna. La larghezza della strada, la posizione nella corsia e il gesto del pilota
+  sono disegno; forma, posizione, quote e piega no. Strade © OpenStreetMap (OpenFreeMap), rilievo Mapterhorn.
 - **Esportazione GPX** (con velocità, piega e G per punto), per Strava, Komoot, Google Earth e simili.
 - **Esportazione CSV**: tutti i canali, un campione per riga (velocità, piega, piega richiesta, G laterale
   calcolata, G longitudinale, imbardata, raggio di curva, quota, precisione GPS), per Excel o altri software.

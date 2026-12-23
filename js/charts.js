@@ -62,7 +62,7 @@ function picker(el, x, geo, onCursor) {
 const niceStep = v => { const p = 10 ** Math.floor(Math.log10(v)), m = v / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; };
 const num = (v, d) => (v || 0).toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
 
-// xLabel: testo in basso a destra (predefinito: distanza in km); band: [x0, x1] zona evidenziata.
+// xLabel: testo in basso a destra (predefinito: distanza in km; '' per nessuno, e allora sotto non resta spazio); band: [x0, x1] zona evidenziata.
 // min: valore da cui parte la scala (predefinito: zero o il minimo, se è sotto zero).
 export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel, band, min }) {
   const cv = document.createElement('canvas');
@@ -82,7 +82,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel,
     size = W + 'x' + H;
     const c = fit(cv, W, H);
     // l'unità di misura sta in una riga sua sopra il grafico: dentro, la linea le passerebbe sopra
-    const L = 34, Rr = 6, T = yLabel ? 18 : 8, B = 18, pw = W - L - Rr, ph = H - T - B;
+    const L = 34, Rr = 6, T = yLabel ? 18 : 8, B = xLabel === '' ? 6 : 18, pw = W - L - Rr, ph = H - T - B;
     const xmax = x[x.length - 1] || 1;
     let ymin = Infinity, ymax = -Infinity;
     // valori mancanti (null o NaN): non contano per la scala e interrompono la linea
@@ -92,7 +92,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel,
     else ymin = min ?? Math.min(0, ymin);
     if (ymax - ymin < 1e-6) ymax = ymin + 1;
     // righe su numeri tondi (1, 2, 5 e le loro decine): 0, 20, 40, 60, 80 e non 0, 21, 41, 62, 83
-    const step = niceStep((ymax - ymin) / 4), k0 = Math.ceil(ymin / step - 1e-9), k1 = Math.floor(ymax / step + 1e-9), dec = step < 1 ? (step < 0.1 ? 2 : 1) : 0;
+    const step = niceStep((ymax - ymin) / (H < 110 ? 2.5 : 4)), k0 = Math.ceil(ymin / step - 1e-9), k1 = Math.floor(ymax / step + 1e-9), dec = step < 1 ? (step < 0.1 ? 2 : 1) : 0;
     const X = v => L + (v / xmax) * pw, Y = v => T + ph - ((v - ymin) / (ymax - ymin)) * ph;
     const muted = css('--muted');
     if (band) { c.fillStyle = 'rgba(0,0,0,.05)'; c.fillRect(X(band[0]), T, X(band[1]) - X(band[0]), ph); }
@@ -144,7 +144,11 @@ export function leanRibbon(box, samples, cum, { onCursor, peaks = [] } = {}) {
   const draw = () => {
     const W = box.clientWidth, H = box.clientHeight; if (!alive || W < 60 || size === W + 'x' + H) return; size = W + 'x' + H;
     const c = fit(cv, W, H), h = H - 14, mid = h / 2, L = new Float32Array(Math.ceil(W) + 1), R = new Float32Array(Math.ceil(W) + 1), X = d => d / end * W, top = Math.max(35, ...peaks.map(p => p.lean)), S = (mid - 4) / top;
-    for (let i = 0; i < n; i++) { const k = Math.floor(X(cum[i])), l = samples[i].l; if (samples[i].s < 10) continue; if (l < 0) L[k] = Math.max(L[k], Math.min(top, -l)); else R[k] = Math.max(R[k], Math.min(top, l)); }
+    // ogni campione arriva fino al prossimo: in un giro corto i punti dello schermo sono più dei campioni, e la striscia usciva a righe
+    for (let i = 0; i < n; i++) {
+      if (samples[i].s < 10) continue; const l = Math.max(-top, Math.min(top, samples[i].l)), T = l < 0 ? L : R, a = Math.floor(X(cum[i])), b = i + 1 < n && samples[i + 1].t - samples[i].t < 3000 ? Math.floor(X(cum[i + 1])) : 0;
+      for (let k = a; k < Math.max(a + 1, b); k++) T[k] = Math.max(T[k], Math.abs(l));
+    }
     c.fillStyle = css('--left'); for (let k = 0; k < W; k++) if (L[k] > 1) c.fillRect(k, mid - L[k] * S, 1, L[k] * S);
     c.fillStyle = css('--right'); for (let k = 0; k < W; k++) if (R[k] > 1) c.fillRect(k, mid, 1, R[k] * S);
     c.fillStyle = css('--muted'); c.fillRect(0, mid - 0.5, W, 1);
@@ -219,7 +223,7 @@ export function ggChart(box, samples, max = 1.5) {
       c.fillRect(cx + ix * cell - cell / 2, cy - iy * cell - cell / 2, cell, cell);
     }
     c.lineJoin = 'round';
-    if (refEnv) { c.strokeStyle = '#7c4dff'; c.lineWidth = 1.5; c.setLineDash([4, 4]); envPath(c, refEnv, cx, cy, r); c.setLineDash([]); }
+    if (refEnv) { c.strokeStyle = css('--ghost'); c.lineWidth = 1.5; c.setLineDash([4, 4]); envPath(c, refEnv, cx, cy, r); c.setLineDash([]); }
     c.strokeStyle = css('--max'); c.lineWidth = 2; envPath(c, prof.env, cx, cy, r);
     c.lineWidth = 1;
     place();

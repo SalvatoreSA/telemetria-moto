@@ -7,45 +7,16 @@ import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { Ghost, ghostRef } from '../ghost.js';
 import { realRide } from '../coach.js';
 import { idb } from '../idb.js';
-import { cumulative, decode, dist, bearing, trimStill } from '../track.js';
+import { cumulative, decode, dist, bearing, trimStill, stats } from '../track.js';
 import { Narrator, prime, speak, beep as limitBeep, hush } from '../voice.js';
 import { Radio, radioSupported, radioButton, voiceItem } from '../radio.js';
 import { RouteFollower, getRoute, clearRoute } from '../route.js';
 import { RIDER_COLORS } from '../map.js';
 import { startDiag, linkDiag } from '../diag.js';
+import { awake, keepAwake, releaseAwake, readyAwake } from '../awake.js';
+import { goBack } from '../app.js';
 
 // --------------------------------------------------------------- cruscotto
-let wakeLock = null, keepOn = false, keepVideo = null;
-// Dove le app si aggiungono alla Home dal menu Condividi, lì dentro il blocco dello schermo del browser non
-// sempre funziona (fino a iOS 18.4): in aggiunta si riproduce in loop un video muto e minuscolo, che tiene
-// acceso lo schermo come quando si guarda un video.
-function videoAwake(on) {
-  if (!addFromShare) return;
-  if (on) {
-    if (!keepVideo) {
-      keepVideo = document.createElement('video');
-      keepVideo.muted = true; keepVideo.loop = true; keepVideo.playsInline = true;
-      keepVideo.setAttribute('muted', ''); keepVideo.setAttribute('playsinline', '');
-      keepVideo.className = 'keepawake'; keepVideo.src = 'vendor/keepawake.mp4';
-      document.body.appendChild(keepVideo);
-    }
-    keepVideo.play().catch(() => {});
-  } else if (keepVideo) { keepVideo.pause(); keepVideo.remove(); keepVideo = null; }
-}
-// true se lo schermo resta acceso; il sistema può revocarlo (batteria scarica, cambio app): si richiede
-async function keepAwake() {
-  keepOn = true;
-  videoAwake(true);
-  if (!('wakeLock' in navigator)) return addFromShare;
-  if (wakeLock && !wakeLock.released) return true;
-  try {
-    wakeLock = await navigator.wakeLock.request('screen');
-    wakeLock.addEventListener('release', () => { if (keepOn && document.visibilityState === 'visible') setTimeout(keepAwake, 1000); });
-    return true;
-  } catch { return false; }
-}
-function releaseAwake() { keepOn = false; videoAwake(false); try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; }
-
 // Orientamento fermo durante il giro. In piega forte il telefono "crede" di essere stato girato e il
 // sistema ruota lo schermo. Dove il browser lo permette (Android, app installata o a tutto schermo)
 // l'orientamento si blocca davvero; dove non si può (iPhone) il cruscotto viene ruotato al contrario
@@ -104,7 +75,7 @@ export async function dashNotice(n) {
   const id = (n.url || '').split('/').pop();
   if (dash._grp && await dash._grp.hasAlert(id)) return true;
   const bad = /caduta/i.test(n.title || '');
-  box.classList.toggle('ok', !bad);
+  box.classList.toggle('ok', !bad); box.dataset.k = '';
   box.hidden = false;
   box.innerHTML = `<b>${esc(n.title || 'Avviso')}</b><span>${esc(n.body || '')}</span><span class="row"><button class="btn sm" id="dnOk">Ho visto</button></span>`;
   box.querySelector('#dnOk').onclick = () => { box.hidden = true; };
@@ -127,7 +98,13 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   });
   document.body.appendChild(dash);
   const releaseOrient = holdOrientation(dash);
-  if (!(await keepAwake())) toast(addFromShare ? 'Lo schermo potrebbe spegnersi: imposta Blocco automatico su Mai.' : 'Lo schermo potrebbe spegnersi: allunga lo spegnimento automatico nelle impostazioni.', 6000);
+  // chiesto già nel tocco che ha fatto partire il giro (awake.js); da qui si segue come va
+  let diagLog = null;
+  keepAwake({ moving: () => last?.s > 15, change: (yes, how) => diagLog?.event('schermo', [yes, how]) });
+  // «Indietro» mentre si registra (basta un gesto col guanto) non porta via niente: si torna alla voce messa qui
+  history.pushState({ ...history.state, dash: 1 }, '', location.href);
+  const onPop = () => { if (!history.state || history.state.dash) return; history.forward(); toast('Il giro continua. Per fermarlo tieni premuto il pulsante in basso.', 4000); };
+  window.addEventListener('popstate', onPop);
   // Interruzioni: con lo schermo spento o l'app in secondo piano il telefono ferma tutto (GPS,
   // sensori, rilevamento caduta, posizione live). Al ritorno lo si dice al pilota.
   let beat = Date.now(), hiddenAt = null;
@@ -136,7 +113,6 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
     if (hiddenAt && Date.now() - hiddenAt > 10000 && rec.running) interrupted(Date.now() - hiddenAt);
     hiddenAt = null; beat = Date.now();
-    if (rec.running) keepAwake();
   };
   function interrupted(ms) {
     rec.diag && rec.diag.event('gap', ms);
@@ -144,7 +120,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     const nb = dash.querySelector('#dnote');
     // non si copre un avviso importante (allarme di un amico): basta un messaggio breve
     if (!nb || (!nb.hidden && !nb.classList.contains('ok'))) { toast(`Registrazione ferma per ${len}`, 5000); return; }
-    nb.classList.add('ok'); nb.hidden = false;
+    nb.dataset.k = ''; nb.classList.add('ok'); nb.hidden = false;
     nb.innerHTML = `<b>Registrazione ferma per ${len}</b><span>Lo schermo si è spento o Piega era in secondo piano: in quel tratto niente dati${crash ? ' e niente rilevamento caduta' : ''}${session || followToken ? ', e la tua posizione non è arrivata a chi ti segue' : ''}. Tieni Piega aperta sul supporto.</span><span class="row"><button class="btn sm" id="gapOk">Ok</button></span>`;
     nb.querySelector('#gapOk').onclick = () => { nb.hidden = true; };
     try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
@@ -182,7 +158,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   }
   // registrazione diagnostica: copia dei dati grezzi (calibrazione letta adesso, prima che il
   // registratore la aggiorni)
-  const diagLog = diag ? await startDiag({ owner: me.id, crash, resumed: !!resume, group: !!session, cal: loadCalibration(), gyro: loadGyroOrder() }).catch(() => null) : null;
+  diagLog = diag ? await startDiag({ owner: me.id, crash, resumed: !!resume, group: !!session, cal: loadCalibration(), gyro: loadGyroOrder() }).catch(() => null) : null;
   const rec = new Recorder({
     diag: diagLog,
     crashDetection: crash,
@@ -262,13 +238,26 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       vmax = Math.max(vmax, p.s);
     }
   }
-  if (diagLog) { diagLog.meta.rideT0 = rec.t0; diagLog.flush(); }
+  if (diagLog) { diagLog.meta.rideT0 = rec.t0; diagLog.event('schermo', [awake()]); diagLog.flush(); }
+  // Lo schermo può spegnersi (blocco rifiutato, risparmio energetico): lo si dice finché non torna o finché si è letto. Il tocco su
+  // «Riprova» basta da sé: awake.js lo richiede a ogni tocco. Un allarme sullo stesso riquadro ha la precedenza.
+  let dim = 0, told = false;
+  const sleepy = () => {
+    const nb = dash.querySelector('#dnote'), mine = nb.dataset.k === 'schermo' && !nb.hidden;
+    dim = awake() ? 0 : dim + 1;
+    if (!dim) { if (mine) nb.hidden = true; return; }
+    if (dim < 3 || told || !nb.hidden || document.visibilityState !== 'visible') return;
+    nb.dataset.k = 'schermo'; nb.classList.add('ok'); nb.hidden = false;
+    nb.innerHTML = `<b>Lo schermo può spegnersi</b><span>E a schermo spento la registrazione si ferma. Se «Riprova» non basta, ${addFromShare ? 'in Impostazioni, Schermo e luminosità, metti Blocco automatico su Mai' : 'allunga lo spegnimento automatico nelle impostazioni del telefono'}.</span><span class="row"><button class="btn sm primary" id="awTry">Riprova</button><button class="btn sm" id="awOk">Ho visto</button></span>`;
+    nb.querySelector('#awTry').onclick = () => { nb.hidden = true; dim = 0; };
+    nb.querySelector('#awOk').onclick = () => { nb.hidden = told = true; };
+  };
   // battito ogni secondo: se la pagina è rimasta ferma senza che il sistema lo dicesse (succede su
   // Android) lo si scopre qui; e se il GPS tace da qualche secondo, l'indicatore lo mostra
   const heart = setInterval(() => {
     const now = Date.now();
     if (now - beat > 15000 && document.visibilityState === 'visible' && !hiddenAt) interrupted(now - beat);
-    beat = now;
+    beat = now; sleepy();
     const quiet = rec.lastFix ? performance.now() - rec.lastFix.t : 0;
     if (quiet > 6000) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = `GPS perso da ${quiet < 90000 ? Math.round(quiet / 1000) + ' s' : Math.round(quiet / 60000) + ' min'}`; }
   }, 1000);
@@ -301,7 +290,10 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     releaseOrient();
     document.removeEventListener('visibilitychange', onVis);
     if (session || followToken) api.stopPosition().catch(() => {});
-    dash.remove();
+    dash.remove(); toast('');
+    // via la voce di cronologia messa alla partenza; si aspetta di esserne fuori, perché salvare cambia pagina
+    window.removeEventListener('popstate', onPop);
+    if (history.state?.dash) await new Promise(r => { window.addEventListener('popstate', r, { once: true }); setTimeout(r, 800); history.back(); });
     await saveDialog({ t0, samples, session, quality, ghost: ghosts && ghosts.summary() });
   }
 }
@@ -333,7 +325,7 @@ function groupTracker(dash, session, road, inVoice) {
     if (al) {
       const d = mine && al.lat != null ? dist(mine.la, mine.lo, al.lat, al.lon) : null;
       box.hidden = false;
-      box.innerHTML = `<b>⚠️ ${esc(al.profiles?.display_name || 'Un compagno')} potrebbe essere caduto</b><span>${d != null ? kmTxt(d) + ' da te · ' : ''}${new Date(al.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
+      box.innerHTML = `<b>${esc(al.profiles?.display_name || 'Un compagno')} potrebbe essere caduto</b><span>${d != null ? kmTxt(d) + ' da te · ' : ''}${new Date(al.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
         <span class="row">${al.lat != null ? `<button class="btn sm" id="alSee">Vedi sulla mappa</button><a class="btn sm primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${al.lat},${al.lon}">Portami lì</a>` : ''}</span>`;
       const see = q('#alSee');
       if (see) see.onclick = () => road.overview([[al.lat, al.lon]]);
@@ -433,9 +425,11 @@ function ghostRider(sel) {
 }
 function ghostSummary(g) {
   const t = Math.abs(g.gap);
-  return `<p style="margin:0"><b class="num" style="font-size:22px">${t < 60 ? fmt1(t) + ' s' : fmtDur(t)}</b> di ${g.gap >= 0 ? 'vantaggio' : 'ritardo'} sul fantasma in ${fmtKm(g.meters)} km di strada in comune, soste escluse${g.curves ? `. Più svelto in ${g.faster} curve su ${g.curves}` : ''}.</p>`;
+  return `<div class="vote-sum"><b>${t < 60 ? fmt1(t) + ' s' : fmtDur(t)}</b><p>di ${g.gap >= 0 ? 'vantaggio' : 'ritardo'} sul fantasma in ${fmtKm(g.meters)} km di strada in comune, soste escluse${g.curves ? `. Più svelto in ${g.faster} curve su ${g.curves}` : ''}.</p></div>`;
 }
 
+// Giro finito senza salvarlo: si torna dove si era prima della partenza (chi ha ripreso un giro interrotto è già lì)
+const starting = () => /^#\/registra/.test(location.hash), leave = () => { if (starting()) goBack('#/'); };
 async function saveDialog({ t0, samples, session, quality = null, ghost = null }) {
   // si preme «Via» prima di casco e guanti: i minuti fermi in testa e in coda non fanno parte del giro
   const recT0 = t0, tr = trimStill(samples);
@@ -447,21 +441,23 @@ async function saveDialog({ t0, samples, session, quality = null, ghost = null }
   if (samples.length < 20) {
     await idb.clearChunks(); await idb.delMeta('rec');
     toast('Giro troppo corto: non salvato.');
-    return go('#/');
+    return leave();
   }
   const d = new Date(t0);
   const defTitle = session ? session.name : `Giro del ${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`;
+  const st = stats(samples), lean = Math.max(st.max_lean_left, st.max_lean_right);
   sheet(`<form id="sv" class="stack"><h2>Salva il giro</h2>
+    <p class="sub">${[`${fmtKm(st.distance_m)} km`, fmtDur(st.duration_s), lean >= 1 && `piega ${fmtInt(st.max_lean_left)}° a sinistra, ${fmtInt(st.max_lean_right)}° a destra`].filter(Boolean).join(' · ')}</p>
     ${ghost ? ghostSummary(ghost) : ''}
     <label class="f">Titolo<input type="text" id="tt" maxlength="100" value="${esc(defTitle)}"></label>
     ${session ? '<p class="small muted">Il giro sarà visibile a tutto il gruppo.</p>' : `<label class="f">Chi può vederlo<select id="vis"><option value="private">Solo io (posso condividerlo dopo)</option><option value="public">Pubblico: chiunque lo trova in Esplora</option></select></label>`}
     ${bikes.length ? `<label class="f">Moto<select id="bk">${bikes.map((b, i) => `<option value="${b.id}" ${lastBike === b.id || (!bikes.some(x => x.id === lastBike) && lastBike !== 'none' && !i) ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}<option value="" ${lastBike === 'none' ? 'selected' : ''}>Nessuna di queste</option></select></label>` : ''}
-    ${cutMin ? `<p class="small muted" style="margin:0">Ho tolto ${cutMin} ${cutMin === 1 ? 'minuto' : 'minuti'} da fermo all'inizio e alla fine.</p>` : ''}
-    <div class="row"><button type="button" class="btn danger" id="drop">Scarta</button><button class="btn primary grow">Salva</button></div></form>`,
+    ${cutMin ? `<p class="small muted">Ho tolto ${cutMin} ${cutMin === 1 ? 'minuto' : 'minuti'} da fermo all'inizio e alla fine.</p>` : ''}
+    <div class="row end"><button type="button" class="btn danger" id="drop">Scarta</button><button class="btn primary grow">Salva</button></div></form>`,
     (el, close) => {
       el.querySelector('#drop').onclick = async () => {
         if (!(await confirmBox('Scartare il giro? Non si potrà recuperare.', 'Scarta', true))) return;
-        await idb.clearChunks(); await idb.delMeta('rec'); close(); go('#/');
+        await idb.clearChunks(); await idb.delMeta('rec'); close(); leave();
       };
       el.querySelector('#sv').onsubmit = async e => {
         e.preventDefault();
@@ -477,7 +473,7 @@ async function saveDialog({ t0, samples, session, quality = null, ghost = null }
         toast(navigator.onLine ? 'Giro salvato' : 'Salvato sul telefono: verrà caricato appena c\'è rete.');
         // la pagina del giro si apre già col confronto contro il fantasma (rides.js)
         if (ghost && ghost.refs.length === 1) sessionStorage.setItem('piega_cmp', id + '|' + ghost.refs[0]);
-        go('#/giro/' + id);
+        go('#/giro/' + id, { replace: starting() });       // al posto della partenza: Indietro non riporta a «Via»
       };
     }, { modal: true });
 }
@@ -491,13 +487,14 @@ export async function checkInterrupted() {
   const chunks = await idb.allChunks();
   const n = chunks.reduce((s, c) => s + c.length, 0);
   if (!n) { await idb.delMeta('rec'); return false; }
+  readyAwake();
   // se non si riprende, la posizione live di quel giro va spenta
   const stopLive = () => { if (meta.shareLive || meta.session_id) api.stopPosition().catch(() => {}); };
-  sheet(`<h2>Registrazione interrotta</h2><p>C'è un giro iniziato il ${new Date(meta.t0).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} che non è stato fermato.</p>
+  sheet(`<h2>Registrazione interrotta</h2><p>Il giro iniziato ${new Date(meta.t0).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} non è stato fermato: i dati fino all'interruzione ci sono.</p>
     <div class="stack"><button class="btn primary" id="res">Riprendi a registrare</button><button class="btn" id="sav">Fermalo e salvalo</button><button class="btn danger" id="dis">Scartalo</button></div>`,
     (el, close) => {
       el.querySelector('#res').onclick = async () => {
-        close();
+        keepAwake(); close();
         if (meta.voice) prime();
         const session = meta.session_id ? await api.getSession(meta.session_id).catch(() => null) : null, route = meta.route ? await getRoute() : null;
         startRide(document.querySelector('#app'), { route, radio: !!meta.radio, session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, diag: !!meta.diag, ghost: meta.ghost, voice: meta.voice, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
@@ -550,7 +547,7 @@ export function crashAlarm({ rec, session, notifyIds, followToken, test }) {
       box.innerHTML = '<h1>Invio avviso…</h1>';
       try {
         const { result } = await api.raiseAlert({ id, session_id: session?.id, lat: p[0], lon: p[1], notify_ids: notifyIds, follow_token: followToken });
-        box.style.animation = 'none'; box.style.background = '#1a0505';
+        box.classList.add('sent');
         box.innerHTML = `<h1>Avviso inviato</h1><p>${result && result.notified ? `Avvisate ${result.notified} persone.` : 'Nessuno da avvisare.'}</p><button class="cancel" id="fine">STO BENE</button><button class="btn" id="keep">Lascia l'avviso aperto</button>`;
         box.querySelector('#fine').onclick = async () => { await api.resolveAlert(id, true).catch(() => {}); box.remove(); toast('Ho avvisato che stai bene.'); };
         box.querySelector('#keep').onclick = () => box.remove();

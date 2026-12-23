@@ -9,7 +9,7 @@ part(async browser => {
   // ---------------------------------------------------------------- gruppo, codice, invito
   await A.go('#/gruppi', '#new'); await A.shot('30-gruppi-vuoto'); await A.page.click('#new'); await A.page.fill('#pv', 'Gruppo prova'); await A.page.click('#pf button.primary'); await A.page.waitForSelector('#startS', { timeout: 15000 });
   const gUrl = '#' + A.page.url().split('#')[1]; await A.page.click('[data-k=invite]'); const code = await A.text('.sheet .code'); await A.shot('31-invita'); ok('gruppo creato, col codice', /^[0-9A-F]{8}$/.test(code), code);
-  await B.go('#/entra/' + code, '#j'); ok('col codice si vede che gruppo è, prima di entrare', /Gruppo prova/.test(await B.text('.hero')) && /1 membro/.test(await B.text('.hero')));
+  await B.go('#/entra/' + code, '#j'); ok('col codice si vede che gruppo è, prima di entrare', /Gruppo prova/.test(await B.text('.outing')) && /1 membro/.test(await B.text('.outing')));
   await A.page.fill('#invU', 'zz_nessuno_così'); await A.page.click('#invF button'); ok('invito a un nome che non c\'è: lo dice', await A.page.waitForFunction(() => /Nessun utente/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 10000 }).then(() => true).catch(() => false), await A.text('.toast'));
   await A.page.fill('#invU', bruno); await A.page.click('#invF button'); await A.page.waitForFunction(() => /Invito mandato a Bruno/.test(document.body.textContent), null, { timeout: 15000 }); await A.close();
   await B.go('#/', '[data-acc]'); ok('invito nella home di chi lo riceve', /Anna Prova ti ha invitato nel gruppo Gruppo prova/.test(await B.text('.notes')), await B.text('.notes')); await B.shot('32-home-invito'); await B.page.click('[data-acc]');
@@ -69,7 +69,9 @@ part(async browser => {
   const at = circle(100, 20); let q = 0; const go = async n => { for (let k = 0; k < n; k++) { await A.ctx.setGeolocation(at(q++)); await sleep(1000); } }; await go(5); await A.page.click('#shareLink'); await sleep(400);
   const link = await A.page.evaluate(() => window.__url); ok('cruscotto: il link della diretta', /#\/segui\//.test(link || ''), link);
   const O = await open(browser, { who: 'ospite', ...mic }); await O.page.goto(link || BASE); await O.page.waitForSelector('.dash.follow', { timeout: 20000 }); await go(12);
-  const f = await O.page.evaluate(() => ({ spd: +document.querySelector('#spd').textContent, r: parseInt(document.querySelector('#mxR').textContent), who: document.querySelector('#who').textContent, st: document.querySelector('#st').textContent }));
+  const follow = () => O.page.evaluate(() => ({ spd: +document.querySelector('#spd').textContent, r: parseInt(document.querySelector('#mxR').textContent), who: document.querySelector('#who').textContent, st: document.querySelector('#st').textContent }));
+  // il verso (destra o sinistra) si impara dalle prime curve: col computer carico può volerci qualche secondo in più
+  let f = await follow(); for (let k = 0; k < 8 && !(Math.abs(f.r - 22) <= 5); k++) { await go(1); f = await follow(); }
   ok('chi segue vede lo stesso cruscotto, in diretta', Math.abs(f.spd - 72) <= 6 && Math.abs(f.r - 22) <= 5 && f.who === 'Anna Prova' && f.st === 'In diretta', JSON.stringify(f)); await O.shot('41-diretta-col-link');
   ok('chi segue può parlare col pilota', await O.page.waitForSelector('#talk:not([hidden])', { timeout: 8000 }).then(() => true).catch(() => false)); await O.page.click('#talk').catch(() => {}); await go(8); ok('voce fra pilota e chi lo segue', /Anna Prova/.test(await O.text('#glist')), await O.text('#glist'));
   await hold(A.page, '#stop'); await sleep(1500); if (await A.page.$('#sv')) { await A.page.click('#drop'); await sleep(400); await A.page.locator('.sheet .btn.danger').last().click(); } await sleep(11000);

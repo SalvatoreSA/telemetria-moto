@@ -35,9 +35,10 @@ E2E locale: prima `python3 -m http.server 8080 --bind 127.0.0.1` (in sottofondo)
 `SAFE=1 SHOTS=/percorso/cartella node test/e2e.cjs` e guarda le schermate (circa 7 minuti, due browser alla volta).
 Sul sito vero: `SAFE=1 BASE=https://salvatoresa.github.io/telemetria-moto/ node test/e2e.cjs`.
 
-Le parti stanno in `test/e2e/` e non dipendono l'una dall'altra: `account`, `giro`, `replay`, `gruppo`, `strade`, `pc`, `senzarete`, `tocca`.
+Le parti stanno in `test/e2e/` e non dipendono l'una dall'altra: `account`, `giro`, `replay`, `gruppo`, `strade`, `pc`, `senzarete`, `tocca`, `flusso`.
 `tocca` prova ogni comando che si vede in ogni pagina, telefono e computer (circa 500): non guarda se fa la cosa giusta, solo che non dia
 un errore del codice né una pagina vuota. Le altre parti toccano solo ciò che serve loro, e certi errori non li vedono.
+`flusso` prova come ci si muove: Indietro e posizione negli elenchi, Indietro durante il giro, schermo tenuto acceso (il blocco finto in `lib.cjs` ha la regola di Safari: solo dentro un tocco).
 Per una parte sola: `node test/e2e.cjs giro`. `PAR=1` ne lancia una alla volta (con poca memoria). `ADMIN_SQL=1` prova anche il
 backoffice: per qualche secondo dà il ruolo di amministratore a un utente di prova nel database vero, quindi si usa **solo con il
 permesso del proprietario** (dalle sessioni automatiche viene bloccata).
@@ -77,7 +78,8 @@ con l'API dell'archivio, poi gli utenti `zz_…`) e scrive chi resta: solo le pe
    (Impostazioni → Registrazioni diagnostiche).
 2. `./scripts/diagnosi.sh` mostra le ultime inviate; `./scripts/diagnosi.sh <id>` la scarica, la ripassa nel registratore e la confronta col giro
    salvato. A mano: backoffice (`#/admin` → Diagnostica) o `./scripts/diag.sh <id> cartella`. Come leggere i numeri: skill `diagnosi-giro`.
-3. `node test/replay.mjs file.json.gz` (opzioni `--csv`, `--da-zero` per imparare tutto da capo).
+3. `node test/replay.mjs file.json.gz` (opzioni `--csv`, `--da-zero` per imparare tutto da capo). Dalla v44 dice anche se lo schermo è stato tenuto acceso, come
+   (blocco del browser o video) e, se no, il motivo dato dal browser.
 4. Ricalcolo di un giro salvato quando migliora la fusione: `node scripts/ricalcola.mjs file.json.gz --sql giro.sql`
    (stampa cosa cambia; l'SQL copia prima traccia e riga in `ride_tracks_backup`), poi si applica con il comando
    "SQL molto lungo" qui sopra. Per rifare un ricalcolo già fatto: `--senza-copia` (la copia buona resta quella di prima).

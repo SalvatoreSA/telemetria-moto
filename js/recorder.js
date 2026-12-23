@@ -922,6 +922,9 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = f
   LAST_REFINE = { leak, fit: null };
   if (solve && roll && samples.some(p => p.dy !== undefined)) LAST_REFINE = solveLeak(samples, segs, roll, leak, run);
   LAST_REFINE.yaw = ym.info; LAST_REFINE.height = hf;
+  // per il corpo il resto dell'altezza (vedi heightRest): lì conta la media sulla curva, non il rumore del singolo campione
+  const more = hf?.ok ? hf.c * roll * (heightRest(samples) - 1) : 0;
+  for (const [a, b] of segs) bodyAngle(samples, a, b, p => (steer && p.tr ? yaw * p.tr : 0) + more * (p.ra || 0));
   for (const p of samples) {
     // piega "richiesta" con la velocità troppo incerta (σ oltre 5°): non si salva
     if (p.k !== undefined) p.k = p.kv > 25 ? undefined : Math.round(p.k * 10) / 10;
@@ -933,6 +936,16 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = f
   }
   return samples;
 }
+// Quanto la forza cade fuori dal piano della moto (b, °, + a destra): lo dice l'accelerometro da solo, perché in A c'è φk e qui si
+// ritoglie. Non dipende quindi dalla velocità né dall'imbardata, che sopra i 90 km/h sbagliano φk di qualche grado. Da qui i
+// centimetri di cui il pilota si sporge (js/body.js). Media di un secondo, e solo in curva: altrove non vuol dire niente.
+function bodyAngle(S, a, b, tilt) {
+  const v = []; for (let i = a; i <= b; i++) v.push(S[i].k - S[i].A + tilt(S[i]));
+  for (let i = a; i <= b; i++) {
+    const p = S[i], h = Math.min(5, i - a, b - i); if (p.s < 20 || Math.abs(p.k) < 8 || Math.sign(p.k) !== Math.sign(p.l)) continue;
+    let s = 0; for (let j = i - a - h; j <= i - a + h; j++) s += v[j]; p.b = Math.round(clamp(s / (2 * h + 1), -25, 25) * 10) / 10;
+  }
+}
 // Telefono in alto. La moto rolla attorno a un asse basso: il telefono, sul manubrio, sta sopra e
 // in un cambio di piega veloce (esse, cambi di corsia) sente una spinta laterale pari all'altezza per
 // l'accelerazione del rollio. L'accelerometro la scambia per piega: A sbaglia di h·φ̈/g. L'altezza
@@ -942,6 +955,13 @@ export function refineLean(samples, { yaw = 1, roll = 0, mountOff = 0, steer = f
 // quelle vere (il rumore del giroscopio abbassa la stima: la correzione resta per difetto). Si applica
 // solo se netta (oltre 4 errori standard), col verso fisico e tra 0,1 e 2 m.
 export const HEIGHT = { on: true };   // per i confronti nei test
+// Di quanto la stima è bassa per colpa del rumore: nei rettilinei l'accelerazione del rollio misurata è quasi tutta rumore (la sua mediana, che
+// non sente i momenti in cui la moto si muove davvero), e quella parte non spiega niente. Rapporto fra l'altezza senza quel rumore e quella stimata.
+function heightRest(S) {
+  let xx = 0, n = 0; const still = [];
+  for (const p of S) { if (p.ra === undefined || p.A === undefined || p.s < 15) continue; xx += p.ra ** 2; n++; if (Math.abs(p.k) < 3 && Math.abs(p.l) < 3) still.push(Math.abs(p.ra)); }
+  return still.length > 100 ? clamp(xx / Math.max(xx / 2, xx - n * (1.4826 * median(still)) ** 2), 1, 2) : 1;
+}
 function fitHeight(S, roll) {
   let xx = 0, xy = 0, yy = 0, n = 0;
   for (const p of S) {

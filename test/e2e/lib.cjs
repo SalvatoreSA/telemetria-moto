@@ -40,6 +40,17 @@ async function open(browser, { who = 'telefono', pc = false, state, geo = { lati
     permissions: ['geolocation', ...(pc ? [] : ['accelerometer', 'gyroscope'])], geolocation: { accuracy: 5, ...geo }, storageState: state, ...extra,
   });
   if (!pc) await ctx.addInitScript(() => Object.defineProperty(window, 'orientation', { configurable: true, get: () => window.__ang || 0 }));  // verso dello schermo: 0 dritto, 90/270 girato
+  // Schermo acceso (js/awake.js) con la regola di Safari: il primo sì solo dentro un tocco, poi anche da solo; a pagina nascosta si
+  // perde. Il browser senza schermo direbbe sempre di no. __schermo: i blocchi attivi; __schermoNo: li rifiuta tutti.
+  if (!pc) await ctx.addInitScript(() => {
+    let yes = false; const held = window.__schermo = [];
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+      if (window.__schermoNo || document.visibilityState !== 'visible' || !(yes ||= navigator.userActivation.isActive)) throw new DOMException('Permission was denied', 'NotAllowedError');
+      const l = Object.assign(new EventTarget(), { released: false, release: async () => { if (l.released) return; l.released = true; held.splice(held.indexOf(l), 1); l.dispatchEvent(new Event('release')); } });
+      held.push(l); return l;
+    } } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') [...held].forEach(l => l.release()); });
+  });
   if (SAFE && !pc) await ctx.addInitScript(css => addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }), SAFE);
   const page = await ctx.newPage(); watch(page, who, allow);
   // cambio pagina: quella di prima si segna, così sel si cerca solo in quella nuova
@@ -52,7 +63,7 @@ async function open(browser, { who = 'telefono', pc = false, state, geo = { lati
   const shot = async (name, full) => {
     if (!SS) return;
     // la pagina scorre dentro #app: per la foto intera lo si stende per un attimo
-    if (full) await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}#app{position:static!important;overflow:visible!important}.nav{position:absolute!important}@media(min-width:960px){body:has(.nav:not([hidden])) #app{margin-left:var(--side)!important}}' }).then(h => h.evaluate(e => { e.id = 'shotfull'; }));
+    if (full) await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}html{position:relative}#app{position:static!important;overflow:visible!important}.has-nav #app{margin-left:var(--side,0)!important}.nav{position:absolute!important}@media(min-width:960px),(orientation:landscape){.nav{bottom:auto!important;height:100vh}}.stick,.tabs,.gobar{position:static!important}' }).then(h => h.evaluate(e => { e.id = 'shotfull'; }));
     await page.screenshot({ path: path.join(SS, name + '.png'), fullPage: !!full });
     if (full) await page.evaluate(() => document.getElementById('shotfull')?.remove());
   };

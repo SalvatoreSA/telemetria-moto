@@ -91,7 +91,7 @@ check('file di prova zz_ fuori da git', tracked.filter(temp));
 // a mano prima che il vecchio sia chiuso resta muto
 check('pagine: nessun clic messo su ogni [data-k] del documento (.setr[data-k] o dentro il proprio riquadro)', grep(/\$\$\('\[data-k\b[^)]*'\)/, JS));
 {
-  const bar = read('js/app.js').match(/<a href="\$\{h\}" data-(\w+)=/)?.[1];
+  const bar = read('js/app.js').match(/<a href="\$\{h\}".*? data-(\w+)="\$\{k\}"/)?.[1];
   check(`barra: la sua etichetta (data-${bar}) non la usa nessun altro`, bar ? grep(new RegExp(`data-${bar}\\b|dataset\\.${bar}\\b`), JS.filter(f => f !== 'js/app.js')) : ['non la trovo in js/app.js']);
 }
 check('canali in tempo reale: solo con api.channel', grep(/\bsb\.(channel|removeChannel)\(/, JS.filter(f => f !== 'js/api.js')));

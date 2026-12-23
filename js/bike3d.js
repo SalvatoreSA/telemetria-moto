@@ -1,20 +1,21 @@
 // Moto e pilota del replay 3D, costruiti dalle stesse sagome dell'icona del garage (js/bikes.js): un modello
 // per tipo, col colore scelto. Forme generiche, nessuna marca. Davanti = −z, terra = 0, metri veri.
+// Disegnati come una tavola tecnica: tre toni piatti e il contorno a inchiostro, sulla stessa carta delle pagine.
 // root: posizione e direzione; tilt: piega attorno al punto d'appoggio; sprung: beccheggio sulle sospensioni;
-// rider: il corpo, che si sposta rispetto alla moto; eye: l'occhio del pilota (vista casco).
-// ghost: colore unico e trasparente, per la moto affiancata.
+// rider: il corpo snodato (js/rider3d.js). ghost: colore unico e trasparente, per la moto affiancata.
 import * as T from '../vendor/three.module.min.js';
 import { BIKES, lookOf, soft } from './bikes.js';
+import { makeRider } from './rider3d.js';
 
-const P = ([f, u, r = 0]) => new T.Vector3(r, u, -f);
+const P = ([f, u, r = 0]) => new T.Vector3(r, u, -f), RAD = Math.PI / 180;
 const pale = c => { const k = new T.Color(c); return k.r + k.g + k.b > 1.35; };
 
-// Unisce più geometrie in una (posizioni e normali)
-export function mergeGeo(list) {
-  let n = 0; for (const g of list) n += g.attributes.position.count;
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
-  for (const g of list) { pos.set(g.attributes.position.array, o); nor.set(g.attributes.normal.array, o); o += g.attributes.position.array.length; g.dispose(); }
-  const out = new T.BufferGeometry(); out.setAttribute('position', new T.BufferAttribute(pos, 3)); out.setAttribute('normal', new T.BufferAttribute(nor, 3));
+// Unisce più geometrie in una (posizioni, normali e un colore per ognuna)
+function mergeGeo(list) {
+  let n = 0; for (const [g] of list) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
+  for (const [g, c] of list) { const L = g.attributes.position.array.length; pos.set(g.attributes.position.array, o); nor.set(g.attributes.normal.array, o); for (let i = 0; i < L; i += 3) col.set([c.r, c.g, c.b], o + i); o += L; g.dispose(); }
+  const out = new T.BufferGeometry(); out.setAttribute('position', new T.BufferAttribute(pos, 3)); out.setAttribute('normal', new T.BufferAttribute(nor, 3)); out.setAttribute('color', new T.BufferAttribute(col, 3));
   return out;
 }
 // Normali morbide dove le facce fanno un angolo piccolo, spigolo vivo dove è grande
@@ -26,19 +27,23 @@ function crease(g, deg = 38) {
   g.setAttribute('normal', new T.BufferAttribute(nor, 3)); return g;
 }
 
+// Toni della tavola: luce, mezza luce e ombra, senza sfumature
+let steps = null;
+const tones = () => steps ||= Object.assign(new T.DataTexture(new Uint8Array([150, 205, 255]), 3, 1, T.RedFormat), { minFilter: T.NearestFilter, magFilter: T.NearestFilter, needsUpdate: true });
+// Contorno a inchiostro: la stessa forma un filo più grande, vista da dietro. uEdge (metri) segue la distanza, così sullo schermo il filo è sempre lo stesso
+export const uEdge = { value: 0.008 };
+const inked = (color, o = {}) => { const m = new T.MeshBasicMaterial({ color, side: T.BackSide, ...o }); m.onBeforeCompile = s => { s.uniforms.uEdge = uEdge; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uEdge;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * uEdge;'); }; m.customProgramCacheKey = () => 'inchiostro'; return m; };
+
 export function makeBike(look, { ghost = null } = {}) {
-  const { kind, color } = lookOf(look), B = BIKES[kind], mats = {}, root = new T.Group(), tilt = new T.Group(), sprung = new T.Group(), rider = new T.Group();
-  root.add(tilt); tilt.add(sprung); sprung.add(rider);
-  const light = pale(color), mat = (color, o = {}) => (ghost ? new T.MeshStandardMaterial({ color: ghost, emissive: ghost, emissiveIntensity: 0.25, roughness: 0.6, transparent: true, opacity: 0.62 }) : new T.MeshStandardMaterial({ color, roughness: 0.6, envMapIntensity: 0.7, ...o }));
-  Object.assign(mats, {
-    paint: mat(color, { roughness: 0.28, metalness: 0.12, envMapIntensity: 1 }), trim: mat(light ? '#2b2f36' : '#eef0f3', { roughness: 0.35 }), dark: mat('#1d2024', { roughness: 0.75 }), seat: mat('#141518', { roughness: 0.9 }),
-    metal: mat('#9aa0aa', { roughness: 0.32, metalness: 0.75, envMapIntensity: 1.1 }), tyre: mat('#17181a', { roughness: 0.92 }), rim: mat(B.wire ? '#aab0b9' : '#3a3e45', { roughness: 0.35, metalness: 0.7 }),
-    suit: mat('#2c3037', { roughness: 0.78 }), shell: mat(light ? color : '#e9ebee', { roughness: 0.25, envMapIntensity: 1 }), visor: mat('#0c0e12', { roughness: 0.12, metalness: 0.3, envMapIntensity: 1.3 }), skin: mat('#15171a', { roughness: 0.8 }),
-    lamp: ghost ? mat() : new T.MeshStandardMaterial({ color: '#fff4d6', emissive: '#fff0c4', emissiveIntensity: 0.9, roughness: 0.3 }), stop: ghost ? mat() : new T.MeshStandardMaterial({ color: '#5a1016', emissive: '#ff2a2a', emissiveIntensity: 0.15, roughness: 0.4 }),
-  });
-  // i pezzi dello stesso gruppo e materiale diventano un oggetto solo: poche chiamate di disegno
-  const bags = new Map(), put = (g, m, to = sprung) => { if (g.index) { const q = g.toNonIndexed(); g.dispose(); g = q; } if (!bags.has(to)) bags.set(to, new Map()); const b = bags.get(to); if (!b.has(m)) b.set(m, []); b.get(m).push(g); return g; };
-  const flush = () => { for (const [to, b] of bags) for (const [m, list] of b) { const o = new T.Mesh(mergeGeo(list), mats[m]); o.castShadow = !ghost; o.receiveShadow = !ghost; to.add(o); } bags.clear(); };
+  const { kind, color } = lookOf(look), B = BIKES[kind], root = new T.Group(), tilt = new T.Group(), sprung = new T.Group();
+  root.add(tilt); tilt.add(sprung);
+  const light = pale(color), G = ghost && new T.Color(ghost), C = {}, tone = { paint: color, trim: light ? '#3a3e45' : '#f4f4f1', dark: '#3b3f46', seat: '#2a2d32', metal: '#a9aeb6', tyre: '#2b2d31', rim: B.wire ? '#b4b9c1' : '#5b6069', lamp: '#fff6d8', suit: '#4a4f58', glove: '#26292e', shell: light ? color : '#f7f7f4', visor: '#23262b' };
+  for (const k in tone) { C[k] = new T.Color(tone[k]); if (G) C[k].lerp(new T.Color('#ffffff'), 0.35).lerp(G, 0.6); }
+  // tinta e contorno: due materiali per tutta la moto. La moto affiancata è trasparente: prima si scrive la profondità, se no si vedrebbe attraverso i suoi pezzi
+  const mat = new T.MeshToonMaterial({ vertexColors: true, gradientMap: tones(), ...(G ? { transparent: true, opacity: 0.6 } : {}) }), edge = inked(G || '#111214', G ? { transparent: true, opacity: 0.9 } : {}), stop = ghost ? null : new T.MeshBasicMaterial({ color: '#7a1d24' });
+  // i pezzi dello stesso gruppo diventano un oggetto solo: poche chiamate di disegno
+  const bags = new Map(), put = (g, m, to = sprung) => { if (g.index) { const q = g.toNonIndexed(); g.dispose(); g = q; } if (!bags.has(to)) bags.set(to, []); bags.get(to).push([g, C[m]]); return g; };
+  const flush = () => { for (const [to, list] of bags) { const g = mergeGeo(list); for (const m of [mat, edge]) { const o = new T.Mesh(g, m); o.castShadow = o.receiveShadow = !ghost && m === mat; to.add(o); } } bags.clear(); };
   // sagoma di profilo larga w, coi bordi arrotondati quanto lo spessore permette; x: spostata di lato (borse)
   const plate = (pts, w, m, { round = false, x = 0, to = sprung } = {}) => {
     const s = new T.Shape(); if (round) { const [a, ...r] = soft(pts); s.moveTo(...a); for (const q of r) s.bezierCurveTo(...q); } else { s.moveTo(...pts[0]); for (const q of pts.slice(1)) s.lineTo(...q); } s.closePath();
@@ -84,42 +89,53 @@ export function makeBike(look, { ghost = null } = {}) {
   if (B.lamp) { const [f, h, r] = B.lamp; ball([f - 0.03, h], r, 'dark', sprung, [1, 1, 0.8]); const g = new T.SphereGeometry(r * 0.93, 22, 8, 0, Math.PI * 2, 0, 1.1); g.deleteAttribute('uv'); g.scale(1, 0.5, 1); g.rotateX(-Math.PI / 2); g.translate(...P([f + r * 0.16, h]).toArray()); put(g, 'lamp'); }
   // fanalino in fondo alla coda: si accende quando i dati dicono che si frena
   let end = [9, 0], tail = null; for (const [m, , pts, , pair] of B.parts) if (!pair && (m === 'paint' || m === 'seat')) for (const p of pts) if (p[1] > 0.66 && p[0] < end[0]) { end = p; tail = pts; }
-  { const g = new T.BoxGeometry(0.13, 0.035, 0.03); g.deleteAttribute('uv'); g.translate(...P([end[0] - 0.005, end[1] - 0.025]).toArray()); put(g, 'stop'); }
+  { const g = new T.BoxGeometry(0.13, 0.035, 0.03); g.deleteAttribute('uv'); g.translate(...P([end[0] - 0.005, end[1] - 0.025]).toArray()); if (stop) sprung.add(new T.Mesh(g, stop)); else put(g, 'dark'); }
   // targa e portatarga
   if (kind !== 'cruiser' && kind !== 'classic') { const x = end[0] + 0.2, y = Math.min(...tail.map((a, i) => { const b = tail[(i + 1) % tail.length]; return (a[0] - x) * (b[0] - x) < 0 ? a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) : 9; })); rod([x, y + 0.03], [rf - 0.33, 0.67], 0.016, 'dark'); } { const g = new T.BoxGeometry(0.17, 0.12, 0.006); g.deleteAttribute('uv'); g.rotateX(-0.35); g.translate(...P([rf - 0.34, 0.63]).toArray()); put(g, 'trim'); }
   // plexi curvo: più arretrato ai lati
   let screen = null;
   if (B.screen && !ghost) {
     const [a, b, w] = B.screen, n = 8, v = [], ix = []; for (let i = 0; i <= 5; i++) for (let j = 0; j <= n; j++) { const u = i / 5, s = j / n * 2 - 1, k = 1 - 0.25 * u * u; v.push(s * w / 2 * k * 1.1, a[1] + (b[1] - a[1]) * u, -(a[0] + (b[0] - a[0]) * u) + 0.13 * s * s + 0.03 * Math.sin(u * 3)); if (i < 5 && j < n) { const q = i * (n + 1) + j; ix.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1); } }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.setIndex(ix); g.computeVertexNormals(); screen = new T.Mesh(g, new T.MeshStandardMaterial({ color: '#8fa9c0', transparent: true, opacity: 0.32, side: T.DoubleSide, roughness: 0.08, metalness: 0.1, depthWrite: false })); sprung.add(screen);
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.setIndex(ix); g.computeVertexNormals(); screen = new T.Mesh(g, new T.MeshBasicMaterial({ color: '#7f95a8', transparent: true, opacity: 0.34, side: T.DoubleSide, depthWrite: false })); sprung.add(screen);
   }
   // strumento sul manubrio: quello che si vede dal casco
   const [bf, bh] = B.bar, dash = new T.Vector3(0, bh + 0.07, -(bf + 0.13)); { const g = new T.BoxGeometry(0.19, 0.11, 0.02); g.deleteAttribute('uv'); g.rotateX(-0.65); g.translate(...dash.toArray()); put(g, 'dark'); }
 
-  // ---------------------------------------------------------------- pilota
-  const R = B.rider, mid = (a, b, k) => a.map((v, i) => v + ((b[i] ?? 0) - v) * k), [hf, hh] = R.head, S = [R.chest[0] + 0.01, R.chest[1] - 0.02];
-  rod([R.hip[0], R.hip[1] + 0.02, 0], [mid(R.hip, R.chest, 0.4)[0] - 0.02, mid(R.hip, R.chest, 0.4)[1], 0], 0.125, 'suit', rider, [1.28, 1, 1]); rod([mid(R.hip, R.chest, 0.35)[0] - 0.02, mid(R.hip, R.chest, 0.35)[1]], [R.chest[0] - 0.02, R.chest[1] - 0.06], 0.142, 'suit', rider, [1.32, 1, 1]);
-  { const a = mid(R.hip, R.chest, 0.5), b = mid(R.hip, R.chest, 0.98); rod([a[0] - 0.115, a[1] + 0.04], [b[0] - 0.11, b[1] - 0.01], 0.075, 'paint', rider, [1.25, 1, 0.9]); }
-  rod([R.chest[0], R.chest[1] - 0.02], [hf - 0.01, hh - 0.1], 0.062, 'skin', rider);
-  ball([hf, hh], 0.142, 'shell', rider, [0.92, 1.02, 1.12]); { const g = new T.SphereGeometry(0.144, 24, 10, Math.PI * 1.08, Math.PI * 0.84, Math.PI * 0.36, Math.PI * 0.27); g.deleteAttribute('uv'); g.scale(0.93, 1.02, 1.13); g.translate(...P([hf + 0.004, hh]).toArray()); put(g, 'visor', rider); }
-  ball([hf + 0.09, hh - 0.075], 0.062, 'shell', rider, [1.15, 0.72, 0.9]); { const g = new T.TorusGeometry(0.136, 0.006, 6, 30, Math.PI); g.deleteAttribute('uv'); g.scale(1, 1, 1); g.rotateY(Math.PI / 2); g.translate(...P([hf, hh + 0.008]).toArray()); put(g, 'paint', rider); }
-  for (const s of [-1, 1]) {
-    const sh = [S[0], S[1], s * 0.19], el = [R.elbow[0], R.elbow[1], s * R.elbow[2]], ha = [R.hand[0], R.hand[1] + 0.02, s * R.hand[2]], hp = [R.hip[0] + 0.03, R.hip[1] - 0.03, s * 0.1], kn = [R.knee[0], R.knee[1], s * R.knee[2]], fo = [R.foot[0], R.foot[1], s * R.foot[2]];
-    ball(sh, 0.078, 'paint', rider); rod(sh, el, 0.055, 'suit', rider); rod(el, ha, 0.044, 'suit', rider); ball(el, 0.052, 'suit', rider); ball(ha, 0.046, 'skin', rider, [0.9, 0.8, 1.2]);
-    rod(hp, kn, 0.082, 'suit', rider); rod(kn, [fo[0], fo[1] + 0.08, fo[2]], 0.058, 'suit', rider); ball(kn, 0.074, 'dark', rider, [0.95, 1, 1.05]); rod([fo[0] - 0.05, fo[1], fo[2]], [fo[0] + 0.13, fo[1] - 0.02, fo[2]], 0.042, 'skin', rider); rod([fo[0], fo[1], s * 0.1], [fo[0], fo[1] - 0.03, s * (R.foot[2] + 0.04)], 0.012, 'metal');
-  }
   flush();
+  const rider = makeRider(B.rider, C, mat, edge, { hump: kind === 'sport', shadow: !ghost }); sprung.add(rider.root);
   // ombra di contatto: una macchia morbida dove le gomme toccano, che c'è anche quando il telefono spegne le ombre vere
   let touch = null;
   if (!ghost) {
     const N = 32, px = new Uint8Array(N * N * 4); for (let i = 0; i < N * N; i++) { const x = (i % N + 0.5) / N * 2 - 1, y = (Math.floor(i / N) + 0.5) / N * 2 - 1, d = Math.max(0, 1 - Math.hypot(x, y)); px[i * 4 + 3] = 255 * Math.min(1, d * d * 1.7); }
-    const map = new T.DataTexture(px, N, N); map.minFilter = map.magFilter = T.LinearFilter; map.needsUpdate = true; touch = new T.MeshBasicMaterial({ map, color: 0x000000, transparent: true, opacity: 0.75, depthWrite: false });
+    const map = new T.DataTexture(px, N, N); map.minFilter = map.magFilter = T.LinearFilter; map.needsUpdate = true; touch = new T.MeshBasicMaterial({ map, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false });
     for (const [f, , t] of [B.front, B.rear]) { const g = new T.PlaneGeometry(t * 4.4, 0.62); g.rotateX(-Math.PI / 2); const o = new T.Mesh(g, touch); o.position.set(0, 0.004, -f); o.renderOrder = 1; root.add(o); }
   }
   return {
-    root, tilt, sprung, rider, wheels, screen, radius: [fr, rr], eye: new T.Vector3(0, hh + 0.02, -(hf + 0.05)), kind, color,
-    fade(k) { for (const m of Object.values(mats)) if (ghost) m.opacity = 0.62 * k; },
-    brake(on) { if (!ghost) mats.stop.emissiveIntensity = on ? 3 : 0.15; },
-    dispose() { root.traverse(o => o.geometry?.dispose()); for (const m of Object.values(mats)) m.dispose(); screen?.material.dispose(); touch?.map.dispose(); touch?.dispose(); },
+    root, tilt, sprung, rider, wheels, screen, radius: [fr, rr], kind, color,
+    fade(k) { if (ghost) { mat.opacity = 0.6 * k; edge.opacity = 0.9 * k; } },
+    brake(on) { stop?.color.set(on ? '#ff2a2a' : '#7a1d24'); },
+    dispose() { root.traverse(o => { o.geometry?.dispose(); o.skeleton?.dispose(); }); mat.dispose(); edge.dispose(); stop?.dispose(); screen?.material.dispose(); touch?.map.dispose(); touch?.dispose(); },
+  };
+}
+
+// Goniometro dietro alla moto, in piedi sulla strada e perpendicolare alla corsa, col centro dove le gomme toccano: una tacca ogni 5°, l'arco
+// colorato arriva alla piega misurata in quel punto, la tacca rossa è il massimo tenuto della curva.
+export function makeScale({ left, right, max, ink, tick }) {
+  const W = 4.4, H = 2.3, k = 232, cn = document.createElement('canvas'), g = cn.getContext('2d'), R = 1.92, at = (a, r) => [W / 2 * k + Math.sin(a * RAD) * r * k, (H - Math.cos(a * RAD) * r) * k]; cn.width = W * k; cn.height = H * k;
+  g.strokeStyle = tick; g.lineWidth = 2; g.beginPath(); g.arc(W / 2 * k, H * k, R * k, (-90 - 60) * RAD, (-90 + 60) * RAD); g.stroke();
+  g.font = '600 26px Archivo, "Arial Narrow", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let a = -60; a <= 60; a += 5) { const big = a % 10 === 0, L = a === 0 ? 0.16 : big ? 0.1 : 0.055, [x0, y0] = at(a, R), [x1, y1] = at(a, R - L); g.strokeStyle = a === 0 || a % 30 === 0 ? ink : tick; g.lineWidth = a === 0 ? 4 : big ? 3 : 2; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); if (a && a % 20 === 0) { const [x, y] = at(a, R + 0.12); g.fillStyle = ink; g.fillText(Math.abs(a), x, y); } }
+  const map = new T.CanvasTexture(cn); map.colorSpace = T.SRGBColorSpace; map.anisotropy = 8;
+  const flat = (color, o = {}) => new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, depthWrite: false, ...o }), root = new T.Group(), disc = new T.Mesh(new T.PlaneGeometry(W, H), flat('#fff', { map })); disc.position.y = H / 2;
+  // l'arco: 120 passi da mezzo grado, se ne mostrano quanti ne dice la piega; a sinistra è lo stesso, specchiato
+  const pos = [], ix = []; for (let i = 0; i <= 120; i++) { const a = i / 2 * RAD; pos.push(Math.sin(a) * (R - 0.03), Math.cos(a) * (R - 0.03), 0, Math.sin(a) * (R + 0.03), Math.cos(a) * (R + 0.03), 0); if (i) ix.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i); }
+  const ag = new T.BufferGeometry(); ag.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); ag.setIndex(ix); const arc = new T.Mesh(ag, flat(left)), bar = (r0, r1, w, c) => { const q = new T.PlaneGeometry(w, r1 - r0); q.translate(0, (r0 + r1) / 2, 0); const m = new T.Mesh(q, flat(c)); root.add(m); return m; };
+  arc.position.z = 0.002; root.add(disc, arc); const needle = bar(1.74, R + 0.03, 0.02, ink), top = bar(R - 0.06, R + 0.2, 0.034, max); needle.position.z = top.position.z = 0.004; root.traverse(o => { if (o.isMesh) o.renderOrder = 2; });
+  const cL = new T.Color(left), cR = new T.Color(right);
+  return {
+    root,
+    // piega adesso e massimo tenuto della curva (0 = fuori dalle curve: niente tacca)
+    set(l, m) { const a = Math.min(60, Math.abs(l)); ag.setDrawRange(0, Math.round(a * 2) * 6); arc.scale.x = l < 0 ? -1 : 1; arc.material.color.copy(l < 0 ? cL : cR); needle.rotation.z = -Math.max(-60, Math.min(60, l)) * RAD; top.visible = !!m; top.rotation.z = -m * RAD; },
+    dispose() { map.dispose(); root.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); },
   };
 }
