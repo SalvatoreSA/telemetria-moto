@@ -375,7 +375,7 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .sheet { position: fixed; inset: 0; z-index: 150; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
 .sheet > div { width: 100%; max-width: 720px; max-height: calc(88vh - var(--safe-t)); overflow: auto; overscroll-behavior: contain; background: var(--bg); border-radius: 0; padding: 18px calc(16px + var(--safe-r)) calc(20px + var(--safe-b)) calc(16px + var(--safe-l)); border-top: 3px solid var(--rule); }
 .sheet > div::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: -8px auto 12px; }
-.toast { position: fixed; left: 50%; bottom: calc(80px + var(--nav-b)); transform: translateX(-50%); z-index: 300; background: var(--text); color: var(--ink); padding: 10px 16px; border-radius: var(--r); font-weight: 650; max-width: calc(100vw - 32px); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.toast { position: fixed; left: 50%; bottom: calc(80px + var(--nav-b)); transform: translateX(-50%); z-index: 300; background: var(--text); color: var(--ink); padding: 10px 16px; border-radius: var(--r); font-weight: 650; width: max-content; max-width: min(calc(100vw - 32px), 440px); box-shadow: 0 8px 30px rgba(0,0,0,.5); }
 .banner { padding: 10px 12px; border-radius: 0; background: #fff3c4; border-left: 3px solid #c99a00; color: #4a3600; font-size: 14px; }
 .banner.info { background: transparent; border-left-color: var(--rule); color: var(--text); }
 .banner.alert { background: #fde6e3; border-left-color: var(--bad); color: #5c120b; }
@@ -578,6 +578,16 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 
 /* ---------------------------------------------------------------- garage */
 .bike { padding: 14px 0 22px; } .bike + .bike { border-top: 1.5px solid var(--rule); }
+/* la moto: sagoma nel tipo e colore scelti (js/bikes.js) */
+.bhead { align-items: flex-start; } .bikeic { display: block; height: auto; max-width: 100%; }
+.blook { padding: 0; margin: 0 4px 0 0; border: 0; background: none; cursor: pointer; flex: none; }
+.kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.kinds button { display: grid; justify-items: center; gap: 2px; padding: 8px 2px 6px; border: 1.5px solid var(--line); background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; min-width: 0; }
+.kinds button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.kinds button[aria-checked=true] { border-color: var(--text); background: var(--raised); font-weight: 650; }
+.swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.swatches button { height: 44px; padding: 0; border: 1px solid rgba(0,0,0,.28); background: var(--c); cursor: pointer; }
+.swatches button[aria-checked=true] { outline: 3px solid var(--text); outline-offset: 2px; }
 .odo { display: flex; align-items: baseline; gap: 10px; padding: 12px 0 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .odo b { font: extra-condensed 800 72px/.85 var(--display); font-variant-numeric: tabular-nums; } .odo span { color: var(--muted); font-size: 14px; }
 .svcs { margin-bottom: 14px; }
@@ -679,3 +689,25 @@ button.setr:active { background: var(--raised); }
 .vbox { display: flex; align-items: center; gap: 12px; margin: 10px 0; } .vbox[hidden] { display: none; } .vbox .btn { gap: 8px; flex: none; min-width: 118px; } .vbox .btn[data-radio=talk] { background: var(--text); color: var(--ink); }
 .glist.in { position: static; padding: 0; } .glist.in .gitem { background: var(--raised); } .glist.in .gitem.talk { background: var(--text); color: var(--ink); }
 .bikeic { display: block; height: auto; }
+
+/* ---------------------------------------------------------------- pagina del giro */
+/* la piega di tutto il giro sotto la mappa: ci si trascina il dito per scegliere il punto */
+.ribbon { position: relative; height: 74px; margin-top: 8px; border-bottom: 1px solid var(--line); } .ribbon canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ribbon i { position: absolute; top: 0; bottom: 14px; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; } .ribbon i::after { content: ""; position: absolute; left: -5px; bottom: -6px; border: 6px solid transparent; border-top: 0; border-bottom: 8px solid var(--text); }
+.ribbon input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; } .ribbon:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.tabs { margin-top: 12px; } .rcol2 [role=tabpanel] { padding-top: 14px; } .rcol2 [role=tabpanel] > :first-child, .rcol2 [role=tabpanel] > div:first-child > h3:first-child { margin-top: 0; }
+.cvhead { display: flex; align-items: center; justify-content: space-between; gap: 6px; } .cvhead h3 { flex: 1; margin: 0; padding: 0; border: 0; text-align: center; min-width: 0; }
+/* la stessa curva nei giri a confronto */
+.cmpc { margin: 0 0 12px; font-size: 13px; } .cmpc > div { display: grid; grid-template-columns: minmax(0, 1fr) 44px 48px 44px 62px; gap: 4px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.cmpc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cmpc > div:first-child { color: var(--muted); font-size: 12px; } .cmpc > div > :not(:first-child) { text-align: right; }
+.cmpc b { font: extra-condensed 800 20px/1 var(--display); font-variant-numeric: tabular-nums; } .cmpc i, .sq { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; } .sq { width: 14px; height: 14px; margin: 0; }
+/* foto: segnaposto sulla mappa, striscia nella scheda, una alla volta nel pannello */
+.shotpin { width: 40px; height: 40px; background: #fff; padding: 2px; box-shadow: 0 1px 5px rgba(0,0,0,.45); } .leaflet-container .leaflet-marker-pane .shotpin img { display: block; width: 100%; height: 100%; object-fit: cover; } .shotpin::after { content: ""; position: absolute; left: 14px; top: 100%; border: 6px solid transparent; border-top: 7px solid #fff; border-bottom: 0; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; margin-bottom: 10px; } .shots button { display: block; padding: 0; border: 0; background: var(--raised); aspect-ratio: 4 / 3; cursor: pointer; } .shots img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.viewer { background: #0c0d10; } .viewer img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; } label.btn.busy { opacity: .6; pointer-events: none; }
+.askbox { position: relative; margin: 4px 0 12px; padding: 10px 0 12px; border-top: 1.5px solid var(--rule); border-bottom: 1.5px solid var(--rule); } .askbox > p { margin: 0 44px 0 0; font-size: 16px; } .askbox > .btn { position: absolute; right: -6px; top: 2px; } .askbox .ask { padding: 10px 0 0; }
+.rdone + .rdone { margin-top: 18px; } .rdone .item { border-bottom: 0; }
+.lnk { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* gomma dietro: quanto battistrada ha toccato, visto di fronte */
+.tyre svg { display: block; width: 100%; height: 34px; border-radius: 17px; } .tyre .row { justify-content: space-between; margin-top: 6px; font-size: 14px; }
+@media (min-width: 960px) { .ribbon { height: 92px; } .rgrid .rcol1 .map { height: min(56vh, 560px); } }

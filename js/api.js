@@ -241,7 +241,12 @@ export async function fillSummary(id, samples) {
 export const mySketches = cached('mySketches', async () =>
   chk(await sb.from('rides').select('id, title, place, started_at, distance_m, moving_s, max_lean_left, max_lean_right, curves, score, lean_typ, bike_id, sketch').eq('owner_id', me.id).order('started_at', { ascending: false }).limit(1000)),
   { keep: false, max: 1, sig: d => String(d.length) + (d[0]?.id || '') + d.filter(r => r.sketch).length });
-export async function deleteRide(id) { chk(await sb.from('rides').delete().eq('id', id)); changed(); }
+// prima i file delle foto (dopo, senza la riga del giro, nessuno saprebbe più di chi sono)
+export async function deleteRide(id) {
+  const ph = chk(await sb.from('ride_photos').select('path').eq('ride_id', id).eq('owner_id', me.id));
+  if (ph.length) { const { error } = await sb.storage.from('foto').remove(ph.map(p => p.path)); if (error) throw error; }
+  chk(await sb.from('rides').delete().eq('id', id)); changed();
+}
 export async function rideShares(id) {
   return chk(await sb.from('ride_shares').select('user_id, profiles(username, display_name)').eq('ride_id', id));
 }
@@ -332,6 +337,27 @@ export function uploadPending() {
   return uploading;
 }
 window.addEventListener('online', () => uploadPending());
+
+// ------------------------------------------------------------ foto lungo il giro (contenitore privato «foto»)
+// Indirizzi firmati, validi un'ora: chi non può vedere il giro non apre nemmeno le foto.
+export async function signPhotos(rows) {
+  if (!rows?.length) return [];
+  const { data } = await sb.storage.from('foto').createSignedUrls(rows.map(r => r.path), 3600), by = new Map((data || []).map(d => [d.path, d.signedUrl]));
+  return rows.map(r => ({ ...r, url: by.get(r.path) || null })).filter(r => r.url);
+}
+export const ridePhotos = async id => signPhotos(chk(await sb.from('ride_photos').select('id, ride_id, path, t_ms, lat, lon, w, h').eq('ride_id', id).order('t_ms')));
+const photoRow = (p, at) => ({ ride_id: p.ride_id, path: p.path, w: p.w, h: p.h, t_ms: at.t, lat: at.la, lon: at.lo });
+export async function addPhoto(ride_id, { blob, w, h }, at) {
+  const path = `${me.id}/${ride_id}/${crypto.randomUUID()}.jpg`, up = await sb.storage.from('foto').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+  if (up.error) throw up.error;
+  try { chk(await sb.from('ride_photos').insert(photoRow({ ride_id, path, w, h }, at))); } catch (e) { await sb.storage.from('foto').remove([path]).catch(() => {}); throw e; }
+}
+export async function deletePhoto(p) {
+  const { error } = await sb.storage.from('foto').remove([p.path]); if (error) throw error;
+  chk(await sb.from('ride_photos').delete().eq('id', p.id));
+}
+// Spostata in un altro punto del giro: si rifà la riga, il file resta quello
+export async function movePhoto(p, at) { chk(await sb.from('ride_photos').delete().eq('id', p.id)); chk(await sb.from('ride_photos').insert(photoRow(p, at))); }
 
 // ------------------------------------------------------------ strade belle (catalogo in js/roads.js)
 // Numeri delle strade: chi ci è passato (giri pubblici), giudizi, i propri passaggi. Al massimo 100 per volta.

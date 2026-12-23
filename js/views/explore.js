@@ -44,6 +44,27 @@ export async function fillShapes(root, list, my = {}) {
   await roadLines(list);
   for (const r of list) { const el = root.querySelector(`[data-shp="${r.id}"]`); if (el && r.line) el.innerHTML = shape(r.line, { color: my[r.id] ? leanColor(my[r.id].lean) : INK }); }
 }
+// Giudizio di una strada: due domande, tre risposte, un tocco. x: riga di roads_info (si aggiorna qui).
+// quiet: solo le domande, senza il conto dei giudizi; onAll: chiamata quando ha risposto a tutte e due.
+const ASKS = [['asphalt', 'Asfalto', ['Rovinato', 'Così così', 'Buono'], ASPHALT], ['traffic', 'Traffico', ['Tanto', 'Un po\'', 'Poco'], TRAFFIC]];
+export function reviewBox(el, r, x, { quiet = false, onAll } = {}) {
+  const draw = () => {
+    el.innerHTML = ASKS.map(([k, t, opts, words]) => { const mine = x['my_' + k], all = x[k] && !quiet ? words[Math.round(x[k])] : ''; return `<div class="ask"><span>${t}${all ? ` <span class="muted small">Per i piloti: ${all}</span>` : ''}</span>${me.id ? `<div class="chips" role="group" aria-label="${t}">${opts.map((o, i) => `<button class="chip${mine === i + 1 ? ' on' : ''}" aria-pressed="${mine === i + 1}" data-k="${k}" data-v="${i + 1}">${o}</button>`).join('')}</div>` : ''}</div>`; }).join('')
+      + (quiet ? '' : `<p class="small muted">${x.reviews ? `${x.reviews === 1 ? 'Un giudizio' : x.reviews + ' giudizi'} finora.` : me.id ? 'Nessun giudizio ancora. Se la conosci, basta un tocco.' : 'Nessun giudizio ancora.'}</p>`);
+    el.querySelectorAll('[data-k]').forEach(b => b.onclick = async () => {
+      const k = b.dataset.k, v = +b.dataset.v, was = x['my_' + k];
+      if (was === v) return;
+      x['my_' + k] = v; draw(); el.querySelector(`[data-k=${k}][data-v="${v}"]`).focus({ preventScroll: true });
+      try {
+        await api.reviewRoad({ ...r, name: roadName(r) }, { [k]: v });
+        if (x.my_asphalt && x.my_traffic && onAll) return onAll();
+        toast('Salvato'); if (quiet) return;
+        const n = await api.roadInfo(r.id).catch(() => null); if (n && el.isConnected) { Object.assign(x, n); draw(); }
+      } catch (e) { x['my_' + k] = was; if (el.isConnected) draw(); toast(api.errText(e)); }
+    });
+  };
+  draw();
+}
 // Il navigatore lo sceglie chi guida: l'ultimo usato è il primo. Sono collegamenti veri, si aprono con un tocco.
 export function openNav(points, title, note = '') {
   const last = localStorage.getItem('piega_nav'), keys = Object.keys(NAVS).sort((a, b) => (b === last) - (a === last));

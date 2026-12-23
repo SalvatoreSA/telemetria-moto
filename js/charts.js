@@ -123,10 +123,34 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel,
   ro.observe(box);
   later(() => { ready = true; draw(); });
   return {
-    setCursor(i) { cursor = i; place(); },
+    // fuori dal grafico (il dettaglio di una curva mostra solo qualche secondo): nessun cursore
+    setCursor(i) { cursor = i >= 0 && i < x.length ? i : null; place(); },
     redraw() { size = ''; draw(); },
     destroy() { alive = false; ro.disconnect(); stop(); },
   };
+}
+
+// La piega di tutto il giro in una striscia: sinistra sopra, destra sotto, sui due massimi la tacca rossa. Ci si
+// trascina il dito per scegliere il punto; sopra c'è un cursore vero, così si usa anche da tastiera.
+export function leanRibbon(box, samples, cum, { onCursor, peaks = [] } = {}) {
+  const cv = document.createElement('canvas'), line = document.createElement('i'), rng = document.createElement('input'), n = samples.length, end = cum[n - 1] || 1;
+  Object.assign(rng, { type: 'range', min: 0, max: 1000, step: 1, value: 0 }); rng.setAttribute('aria-label', 'Punto del giro'); box.classList.add('ribbon'); box.innerHTML = ''; box.append(cv, line, rng);
+  let size = '', alive = true, raf = 0; const at = d => { let a = 0, b = n - 1; while (a < b) { const m = (a + b) >> 1; if (cum[m] < d) a = m + 1; else b = m; } return a; };
+  const draw = () => {
+    const W = box.clientWidth, H = box.clientHeight; if (!alive || W < 60 || size === W + 'x' + H) return; size = W + 'x' + H;
+    const c = fit(cv, W, H), h = H - 14, mid = h / 2, L = new Float32Array(Math.ceil(W) + 1), R = new Float32Array(Math.ceil(W) + 1), X = d => d / end * W, top = Math.max(35, ...peaks.map(p => p.lean)), S = (mid - 4) / top;
+    for (let i = 0; i < n; i++) { const k = Math.floor(X(cum[i])), l = samples[i].l; if (samples[i].s < 10) continue; if (l < 0) L[k] = Math.max(L[k], Math.min(top, -l)); else R[k] = Math.max(R[k], Math.min(top, l)); }
+    c.fillStyle = css('--left'); for (let k = 0; k < W; k++) if (L[k] > 1) c.fillRect(k, mid - L[k] * S, 1, L[k] * S);
+    c.fillStyle = css('--right'); for (let k = 0; k < W; k++) if (R[k] > 1) c.fillRect(k, mid, 1, R[k] * S);
+    c.fillStyle = css('--muted'); c.fillRect(0, mid - 0.5, W, 1);
+    // tacche dei chilometri
+    const km = end / 1000, st = [1, 2, 5, 10, 20, 50, 100, 200].find(v => km / v <= 6) || 500; c.font = '11px Archivo, system-ui'; c.textAlign = 'center';
+    for (let v = st; v < km * 0.97; v += st) { c.fillRect(X(v * 1000), h, 1, 3); c.fillText(v + (v + st >= km * 0.97 ? ' km' : ''), X(v * 1000), H - 1); }
+    c.fillStyle = css('--max'); for (const p of peaks) c.fillRect(X(cum[p.i]) - 4, mid + p.dir * p.lean * S - 1.5, 9, 3);
+  };
+  rng.oninput = () => { const i = at(rng.value / 1000 * end); if (!raf) raf = requestAnimationFrame(() => { raf = 0; onCursor?.(at(rng.value / 1000 * end)); }); line.style.left = cum[i] / end * 100 + '%'; };
+  const ro = new ResizeObserver(draw); ro.observe(box); later(draw);
+  return { setCursor(i) { line.style.left = cum[i] / end * 100 + '%'; if (document.activeElement !== rng) rng.value = cum[i] / end * 1000; }, setPeaks(p) { peaks = p; size = ''; draw(); }, destroy() { alive = false; ro.disconnect(); } };
 }
 
 // Cerchio G: G laterale (x) e longitudinale (y). Scala fissa (1,5 G) uguale per tutti i giri, così

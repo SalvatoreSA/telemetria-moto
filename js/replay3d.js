@@ -258,7 +258,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     const lag = snap || reducedMotion() ? 1 : 1 - Math.exp(-dt * speed() * 3.2); cy += (p.hd - cy) * lag;
     cam.up.set(0, 1, 0); me.rider.visible = true; if (me.screen) me.screen.visible = k !== 'helmet';
     if (k === 'helmet') {
-      me.rider.visible = false; me.root.updateMatrixWorld(); me.tilt.localToWorld(v3.copy(me.eye));
+      me.rider.visible = false; me.root.updateMatrixWorld(); v3.copy(me.eye); v3.z += 0.46; v3.y += 0.05; me.tilt.localToWorld(v3);
       const h = p.hd + orb.yaw, [fx, fz] = fwd(h), [rx, rz] = right(h), r = p.lean * RAD * 0.55;
       aim.set(v3.x + fx * 10, v3.y - 3.4 + Math.tan(grade) * 10 - orb.pitch * 8, v3.z + fz * 10); wide(cam.aspect < 1 ? 84 : 64);
       cam.up.set(rx * Math.sin(r), Math.cos(r), rz * Math.sin(r)); cam.position.copy(v3); cam.lookAt(aim); snap = false; return;

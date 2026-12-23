@@ -2,14 +2,14 @@
 // e i tre modi di andarci: il navigatore fino all'inizio, la linea sul cruscotto, il link a un amico.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, toast, share, fmtInt, fmt1, fmtDate, I, afterPaint } from '../ui.js';
+import { $, esc, share, fmtInt, fmt1, fmtDate, I, afterPaint } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { makeMap, dotIcon } from '../map.js';
 import { lineChart } from '../charts.js';
 import { loadRoads, roadLine, roadLines, roadName, roadSub, roadPoints, near } from '../roads.js';
 import { terrainFor, TERRAIN_CREDIT } from '../terrain.js';
 import { dist } from '../track.js';
-import { roadItem, fillShapes, fillInfo, openNav, follow, leanColor, ASPHALT, TRAFFIC } from './explore.js';
+import { roadItem, fillShapes, fillInfo, openNav, follow, leanColor, reviewBox } from './explore.js';
 
 const start = () => { try { return JSON.parse(localStorage.getItem('piega_esplora') || '{}').at || null; } catch { return null; } };
 
@@ -50,19 +50,7 @@ export async function viewRoad(app, { params: [id] }) {
   $('#nav').onclick = () => openNav([roadPoints(r, rev, 0)[0]], 'Fino all\'inizio della strada');
   if ($('#fol')) $('#fol').onclick = () => follow({ name, kind: 'road', id: r.id, line: rev ? L0.slice().reverse() : L0 });
 
-  // giudizio: due domande, tre risposte, un tocco
-  const drawRev = () => {
-    const q = (k, t, opts, all) => `<div class="ask"><span>${t}${all ? ` <span class="muted small">Per i piloti: ${all}</span>` : ''}</span>${me.id ? `<div class="chips" role="group" aria-label="${t}">${opts.map((o, i) => `<button class="chip${x['my_' + k] === i + 1 ? ' on' : ''}" aria-pressed="${x['my_' + k] === i + 1}" data-k="${k}" data-v="${i + 1}">${o}</button>`).join('')}</div>` : ''}</div>`;
-    $('#rev').innerHTML = q('asphalt', 'Asfalto', ['Rovinato', 'Così così', 'Buono'], x.asphalt ? ASPHALT[Math.round(x.asphalt)] : '') + q('traffic', 'Traffico', ['Tanto', 'Un po\'', 'Poco'], x.traffic ? TRAFFIC[Math.round(x.traffic)] : '')
-      + `<p class="small muted">${x.reviews ? `${x.reviews === 1 ? 'Un giudizio' : x.reviews + ' giudizi'} finora.` : me.id ? 'Nessun giudizio ancora. Se la conosci, basta un tocco.' : 'Nessun giudizio ancora.'}</p>`;
-    $$('#rev [data-k]').forEach(b => b.onclick = async () => {
-      const k = b.dataset.k, v = +b.dataset.v, was = x['my_' + k];
-      x['my_' + k] = v; drawRev();
-      try { await api.reviewRoad({ ...r, name }, { [k]: v }); toast('Salvato'); const n = await api.roadInfo(r.id); if (!dead && n) { Object.assign(x, n); drawRev(); } }
-      catch (e) { x['my_' + k] = was; drawRev(); toast(api.errText(e)); }
-    });
-  };
-  drawRev();
+  reviewBox($('#rev'), r, x);
   $('#who').innerHTML = [mine ? `<p><b>Tu</b>, ${mine.n === 1 ? 'una volta' : mine.n + ' volte'} (l'ultima ${fmtDate(mine.last, false).toLowerCase()}): piega tipica <b style="color:${leanColor(mine.lean)}">${fmtInt(mine.lean)}°</b>, massima ${fmtInt(mine.lean_max)}°${mine.score != null ? `, voto di guida pulita ${fmt1(mine.score)}` : ''}.</p>` : '',
     x.riders ? `<p>${x.riders === 1 ? 'Un pilota' : x.riders + ' piloti'}, ${x.rides === 1 ? 'un giro pubblico' : x.rides + ' giri pubblici'}: piega tipica ${fmtInt(x.lean)}°${x.score != null ? `, voto ${fmt1(x.score)}` : ''}.</p>` : '',
     !mine && !x.riders ? `<p class="muted">Ancora nessuno con Piega.${me.id ? ' Quando la fai registrando il giro, la riconosco da sola.' : ''}</p>` : ''].join('');
