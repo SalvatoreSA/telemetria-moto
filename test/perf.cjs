@@ -82,6 +82,7 @@ const PROBE = () => {
 
   // --------------------------------------------------------------- misure
   await slow(true);
+  const bar = h => `.nav a[href="${h}"]:not(.nbrand)`;           // il marchio porta alla Home anche lui, ma sul telefono non si vede
   const home = () => !!document.querySelector('.hero') && !document.querySelector('.loadbar.on');
   await measure('avvio (Home)', () => page.reload(), home, true);
   await page.waitForTimeout(2500);
@@ -89,7 +90,7 @@ const PROBE = () => {
   await page.waitForTimeout(2500);
   for (let round = 1; round <= 2; round++) {
     for (const [h, sel] of [['#/giri', '.list .item'], ['#/esplora', '.page'], ['#/gruppi', '.page'], ['#/notifiche', '.page'], ['#/', '.hero']]) {
-      await measure(`scheda ${h} (${round}ª volta)`, () => page.tap(`.nav a[href="${h}"]`),
+      await measure(`scheda ${h} (${round}ª volta)`, () => page.tap(bar(h)),
         new Function(`return location.hash === '${h === '#/' ? '#/' : h}' && document.querySelector('.nav a.on[href="${h}"]') && !!document.querySelector('${sel}') && !document.querySelector('.loadbar.on')`));
     }
   }
@@ -100,17 +101,17 @@ const PROBE = () => {
   const g = (m, k) => m.find(x => x.name === k).value;
   console.log(`Home a riposo: script ${Math.round((g(m1, 'ScriptDuration') - g(m0, 'ScriptDuration')) * 1000)} ms, stile+layout ${Math.round((g(m1, 'RecalcStyleDuration') + g(m1, 'LayoutDuration') - g(m0, 'RecalcStyleDuration') - g(m0, 'LayoutDuration')) * 1000)} ms, compiti ${Math.round((g(m1, 'TaskDuration') - g(m0, 'TaskDuration')) * 1000)} ms su 3000`);
 
-  await page.tap('.nav a[href="#/giri"]'); await page.waitForSelector('.list .item');
-  await measure('apri il giro lungo (36 000 punti)', () => page.evaluate(id => { location.hash = '#/giro/' + id; }, longId), () => !!document.querySelector('#cS canvas') && !!document.querySelector('#curves .item') && !document.querySelector('.loadbar.on'));
+  await page.tap(bar('#/giri')); await page.waitForSelector('.list .item');
+  await measure('apri il giro lungo (36 000 punti)', () => page.evaluate(id => { location.hash = '#/giro/' + id; }, longId), () => !!document.querySelector('#cvS canvas') && !!document.querySelector('#curves .item') && !document.querySelector('.loadbar.on'));
   // scorrimento della pagina del giro
   await measure('scorri la pagina del giro', async () => {
     await cdp.send('Input.synthesizeScrollGesture', { x: 200, y: 600, yDistance: -1600, speed: 1600, gestureSourceType: 'touch' });
     await cdp.send('Input.synthesizeScrollGesture', { x: 200, y: 300, yDistance: 1600, speed: 1600, gestureSourceType: 'touch' });
   });
-  // trascinamento sul grafico della velocità
-  await page.evaluate(() => document.querySelector('#cS').scrollIntoView({ block: 'center' }));
+  // trascinamento sul grafico della velocità in curva
+  await page.evaluate(() => document.querySelector('#cvS').scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(500);
-  const box = await (await page.$('#cS canvas')).boundingBox();
+  const box = await (await page.$('#cvS canvas')).boundingBox();
   await measure('trascina il dito sul grafico', async () => {
     const y = box.y + box.height / 2;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 40, y }] });
@@ -119,7 +120,7 @@ const PROBE = () => {
   });
   await page.evaluate(() => document.querySelector('#map').scrollIntoView({ block: 'center' }));
   await page.waitForTimeout(500);
-  await measure('colori traccia: Piega', () => page.tap('#met [data-m="lean"]'));
+  await measure('colori traccia: Velocità', () => page.tap('#met [data-m="speed"]'));
   await measure('colori traccia: G', () => page.tap('#met [data-m="g"]'));
   // la mappa: trascinamento e zoom con le dita
   const mb = await (await page.$('#map')).boundingBox();
@@ -129,15 +130,16 @@ const PROBE = () => {
   await measure('zoom sulla mappa', async () => {
     await cdp.send('Input.synthesizePinchGesture', { x: Math.round(mb.x + mb.width / 2), y: Math.round(mb.y + mb.height / 2), scaleFactor: 2, relativeSpeed: 400, gestureSourceType: 'touch' });
   });
+  await page.tap('[data-tab=confronto]');
   await measure('pannello «Confronta»', () => page.tap('#cmpBtn'), () => !!document.querySelector('.sheet [data-id]'));
   await page.tap('.sheet [data-id]');
   await measure('confronto con un altro giro', async () => {}, () => !!document.querySelector('#cmpBox .list, #cmpBox .banner'));
-  await measure('torna all\'elenco', () => page.tap('.nav a[href="#/giri"]'), () => !!document.querySelector('.list .item') && !document.querySelector('#map'));
+  await measure('torna all\'elenco', () => page.tap(bar('#/giri')), () => !!document.querySelector('.list .item') && !document.querySelector('#map'));
 
   // cruscotto durante un giro: sensori a 50 Hz, GPS ogni secondo su un cerchio
-  await page.tap('.nav a[href="#/"]'); await page.waitForSelector('.hero');
+  await page.tap(bar('#/')); await page.waitForSelector('.hero');
   await page.evaluate(() => { location.hash = '#/registra'; });
-  await page.waitForSelector('#calBtn');
+  await page.waitForSelector('[data-k=sensors]'); await page.tap('[data-k=sensors]'); await page.waitForSelector('#calBtn');
   await page.evaluate(() => {
     window.__sim = { yaw: 0 };
     setInterval(() => window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
@@ -146,6 +148,8 @@ const PROBE = () => {
   });
   await page.tap('#calBtn');
   await page.waitForFunction(() => document.querySelector('#calInfo')?.textContent.includes('Calibrato'), null, { timeout: 15000 });
+  for (let k = 0; k < 2; k++) { await page.waitForSelector('#probe:not([hidden])'); await page.tap('#probeSkip'); await page.waitForTimeout(500); }
+  await page.tap('.sheet [data-close]'); await page.waitForSelector('.sheet', { state: 'detached' });
   await page.tap('#startBtn'); await page.waitForSelector('.dash');
   const R = 100, w = 0.2;
   await page.evaluate(w => { window.__sim.yaw = -w * 180 / Math.PI; }, w);

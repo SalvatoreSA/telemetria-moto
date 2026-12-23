@@ -66,6 +66,17 @@ export function holdOrientation(dash) {
   };
 }
 
+// Il riquadro degli avvisi sul cruscotto è uno solo. k dice di chi è: quello dello schermo che può spegnersi si toglie da sé, gli altri
+// li toglie chi li ha letti.
+function dashNote(dash, html, { k = '', bad = false } = {}) {
+  const nb = dash.querySelector('#dnote'); if (!nb) return null;
+  nb.classList.toggle('ok', !bad); nb.dataset.k = k; nb.innerHTML = html; nb.hidden = false;
+  return nb;
+}
+// La voce di cronologia messa alla partenza (dash: 1) resta anche se la pagina si ricarica a metà giro. Finito il giro, o lasciato
+// perdere, si torna a quella sotto; si aspetta di esserci, perché salvare cambia pagina.
+const offDash = () => history.state?.dash && new Promise(r => { window.addEventListener('popstate', r, { once: true }); setTimeout(r, 800); history.back(); });
+
 // Notifica di allarme arrivata mentre si guida (per esempio da chi ti ha scelto tra le persone
 // da avvisare): si mostra sul cruscotto, che copre il resto dell'app.
 export async function dashNotice(n) {
@@ -75,9 +86,7 @@ export async function dashNotice(n) {
   const id = (n.url || '').split('/').pop();
   if (dash._grp && await dash._grp.hasAlert(id)) return true;
   const bad = /caduta/i.test(n.title || '');
-  box.classList.toggle('ok', !bad); box.dataset.k = '';
-  box.hidden = false;
-  box.innerHTML = `<b>${esc(n.title || 'Avviso')}</b><span>${esc(n.body || '')}</span><span class="row"><button class="btn sm" id="dnOk">Ho visto</button></span>`;
+  dashNote(dash, `<b>${esc(n.title || 'Avviso')}</b><span>${esc(n.body || '')}</span><span class="row"><button class="btn sm" id="dnOk">Ho visto</button></span>`, { bad });
   box.querySelector('#dnOk').onclick = () => { box.hidden = true; };
   if (bad) { try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch {} }
   return true;
@@ -102,7 +111,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   let diagLog = null;
   keepAwake({ moving: () => last?.s > 15, change: (yes, how) => diagLog?.event('schermo', [yes, how]) });
   // «Indietro» mentre si registra (basta un gesto col guanto) non porta via niente: si torna alla voce messa qui
-  history.pushState({ ...history.state, dash: 1 }, '', location.href);
+  if (!history.state?.dash) history.pushState({ ...history.state, dash: 1 }, '', location.href);
   const onPop = () => { if (!history.state || history.state.dash) return; history.forward(); toast('Il giro continua. Per fermarlo tieni premuto il pulsante in basso.', 4000); };
   window.addEventListener('popstate', onPop);
   // Interruzioni: con lo schermo spento o l'app in secondo piano il telefono ferma tutto (GPS,
@@ -120,8 +129,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     const nb = dash.querySelector('#dnote');
     // non si copre un avviso importante (allarme di un amico): basta un messaggio breve
     if (!nb || (!nb.hidden && !nb.classList.contains('ok'))) { toast(`Registrazione ferma per ${len}`, 5000); return; }
-    nb.dataset.k = ''; nb.classList.add('ok'); nb.hidden = false;
-    nb.innerHTML = `<b>Registrazione ferma per ${len}</b><span>Lo schermo si è spento o Piega era in secondo piano: in quel tratto niente dati${crash ? ' e niente rilevamento caduta' : ''}${session || followToken ? ', e la tua posizione non è arrivata a chi ti segue' : ''}. Tieni Piega aperta sul supporto.</span><span class="row"><button class="btn sm" id="gapOk">Ok</button></span>`;
+    dashNote(dash, `<b>Registrazione ferma per ${len}</b><span>Lo schermo si è spento o Piega era in secondo piano: in quel tratto niente dati${crash ? ' e niente rilevamento caduta' : ''}${session || followToken ? ', e la tua posizione non è arrivata a chi ti segue' : ''}. Tieni Piega aperta sul supporto.</span><span class="row"><button class="btn sm" id="gapOk">Ok</button></span>`);
     nb.querySelector('#gapOk').onclick = () => { nb.hidden = true; };
     try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
   }
@@ -247,8 +255,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     dim = awake() ? 0 : dim + 1;
     if (!dim) { if (mine) nb.hidden = true; return; }
     if (dim < 3 || told || !nb.hidden || document.visibilityState !== 'visible') return;
-    nb.dataset.k = 'schermo'; nb.classList.add('ok'); nb.hidden = false;
-    nb.innerHTML = `<b>Lo schermo può spegnersi</b><span>E a schermo spento la registrazione si ferma. Se «Riprova» non basta, ${addFromShare ? 'in Impostazioni, Schermo e luminosità, metti Blocco automatico su Mai' : 'allunga lo spegnimento automatico nelle impostazioni del telefono'}.</span><span class="row"><button class="btn sm primary" id="awTry">Riprova</button><button class="btn sm" id="awOk">Ho visto</button></span>`;
+    dashNote(dash, `<b>Lo schermo può spegnersi</b><span>E a schermo spento la registrazione si ferma. Se «Riprova» non basta, ${addFromShare ? 'in Impostazioni, Schermo e luminosità, metti Blocco automatico su Mai' : 'allunga lo spegnimento automatico nelle impostazioni del telefono'}.</span><span class="row"><button class="btn sm primary" id="awTry">Riprova</button><button class="btn sm" id="awOk">Ho visto</button></span>`, { k: 'schermo' });
     nb.querySelector('#awTry').onclick = () => { nb.hidden = true; dim = 0; };
     nb.querySelector('#awOk').onclick = () => { nb.hidden = told = true; };
   };
@@ -291,9 +298,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     document.removeEventListener('visibilitychange', onVis);
     if (session || followToken) api.stopPosition().catch(() => {});
     dash.remove(); toast('');
-    // via la voce di cronologia messa alla partenza; si aspetta di esserne fuori, perché salvare cambia pagina
-    window.removeEventListener('popstate', onPop);
-    if (history.state?.dash) await new Promise(r => { window.addEventListener('popstate', r, { once: true }); setTimeout(r, 800); history.back(); });
+    window.removeEventListener('popstate', onPop); await offDash();
     await saveDialog({ t0, samples, session, quality, ghost: ghosts && ghosts.summary() });
   }
 }
@@ -339,11 +344,9 @@ function groupTracker(dash, session, road, inVoice) {
     for (const { p, d, age } of list) {
       if (age < STALE_S) { quiet.delete(p.user_id); continue; }
       if (age < 60 || (p.speed || 0) < 10 || quiet.has(p.user_id)) continue;
+      if (!q('#dnote').hidden) continue;                 // riquadro occupato: lo si dirà appena si libera
       quiet.add(p.user_id);
-      const nb = q('#dnote');
-      if (!nb || !nb.hidden) continue;
-      nb.classList.add('ok'); nb.hidden = false;
-      nb.innerHTML = `<b>${esc(nameOf(p))} ${staleText(p.updated_at)}</b><span>Stava andando a ${fmtInt(p.speed)} km/h${d != null ? `, ultima posizione a ${kmTxt(d)} da te` : ''}. Può avere l'app chiusa o lo schermo spento, o essere senza rete.</span><span class="row"><button class="btn sm" id="qSee">Vedi sulla mappa</button><button class="btn sm" id="qOk">Ok</button></span>`;
+      const nb = dashNote(dash, `<b>${esc(nameOf(p))} ${staleText(p.updated_at)}</b><span>Stava andando a ${fmtInt(p.speed)} km/h${d != null ? `, ultima posizione a ${kmTxt(d)} da te` : ''}. Può avere l'app chiusa o lo schermo spento, o essere senza rete.</span><span class="row"><button class="btn sm" id="qSee">Vedi sulla mappa</button><button class="btn sm" id="qOk">Ok</button></span>`);
       nb.querySelector('#qOk').onclick = () => { nb.hidden = true; };
       nb.querySelector('#qSee').onclick = () => { nb.hidden = true; road.overview([[p.lat, p.lon]]); };
       try { navigator.vibrate && navigator.vibrate(200); } catch {}
@@ -500,13 +503,13 @@ export async function checkInterrupted() {
         startRide(document.querySelector('#app'), { route, radio: !!meta.radio, session: session && !session.ended_at ? session : null, shareLive: meta.shareLive, crash: meta.crash !== false, diag: !!meta.diag, ghost: meta.ghost, voice: meta.voice, notifyIds: meta.notifyIds || [], followToken: meta.followToken, resume: true });
       };
       el.querySelector('#sav').onclick = async () => {
-        close(); stopLive();
+        close(); stopLive(); await offDash();
         const session = meta.session_id ? await api.getSession(meta.session_id).catch(() => null) : null;
         saveDialog({ t0: meta.t0, samples: finishStored(chunks.flat()), session });
       };
       el.querySelector('#dis').onclick = async () => {
         if (!(await confirmBox('Scartare il giro interrotto?', 'Scarta', true))) return;
-        await idb.clearChunks(); await idb.delMeta('rec'); close(); stopLive();
+        await idb.clearChunks(); await idb.delMeta('rec'); close(); stopLive(); offDash();
       };
     });
   return true;

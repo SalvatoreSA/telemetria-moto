@@ -338,7 +338,7 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 1. `npm test` → `test/sim-recorder.mjs` (224 controlli: Android/iPhone, supporti storti, sterzo,
    cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente,
-   imbardata nel rollio, rollio 3D in pendenza, velocità e posizione a fine giro, quanto si sporge il pilota) + `test/track-tests.mjs` (110).
+   imbardata nel rollio, rollio 3D in pendenza, velocità e posizione a fine giro, quanto si sporge il pilota) + `test/track-tests.mjs` (114).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi
    `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`. Stampa versi imparati, piega,
    quanto si sporge il pilota, urti, curve, passi di calibrazione e consumi.

@@ -13,6 +13,7 @@ part(async browser => {
 
   // peggior caso: si è appena salvato qualcosa (gli elenchi vanno richiesti da capo) e la rete sparisce subito dopo
   await page.evaluate(async () => { (await import('./js/api.js')).changed(); }); await sleep(1200);
+  ok('le copie di prima restano solo di riserva', await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('piega_cache')), has = o => Object.keys(o).some(k => /\|myRides\|/.test(k)); return !has(s.memo) && has(s.aside); }));
   await ctx.setOffline(true);
   await page.goto('about:blank'); await page.goto(process.env.BASE || 'http://localhost:8080/'); await page.waitForSelector('.hero', { timeout: 20000 }); await sleep(800);
   ok('senza rete: l\'app si apre coi giri di prima', /Giro già visto/.test(await t.text('.home')) && !/Senza rete/.test(await t.text('.hero')), (await t.text('.hero')).slice(0, 80)); await t.shot('90-home-senza-rete');
@@ -30,6 +31,10 @@ part(async browser => {
   ok('senza rete: il giro si salva sul telefono e si guarda subito', /non ancora caricato/.test(await t.text('.page')) && (await t.text('#ttl')) === 'Fatto senza rete', (await t.text('.page p.muted')).slice(0, 120)); await t.go('#/', '.hero', 700); ok('home: dice che un giro è ancora sul telefono', /sul telefono/.test(await t.text('.notes')), await t.text('.notes'));
   await t.go('#/giri', '.page', 900); ok('senza rete: salvato quello nuovo, i giri di prima ci sono ancora', /Fatto senza rete/.test(await t.text('#ls')) && /Giro già visto/.test(await t.text('#ls')), (await t.text('#ls')).slice(0, 160)); await t.shot('94-elenco-senza-rete');
   await page.click('#ls .item.ride'); await page.waitForSelector('#ttl', { timeout: 15000 }); ok('senza rete: il giro appena salvato si riapre dall\'elenco', (await t.text('#ttl')) === 'Fatto senza rete');
+  ok('senza rete: c\'è anche il video che tiene acceso lo schermo', await page.evaluate(() => fetch('vendor/keepawake.mp4').then(r => r.ok, () => false)));
+  // un telefono dove gli elenchi non sono mai arrivati: resta almeno il giro che ha lui
+  await page.evaluate(() => localStorage.removeItem('piega_cache')); await page.reload(); await page.waitForSelector('#ttl', { timeout: 20000 }); await t.go('#/giri', '.page .top', 900);
+  ok('senza rete e senza elenco: c\'è il giro ancora sul telefono', /Fatto senza rete/.test(await t.text('#ls')) && !/Errore/.test(await t.text('.page')), (await t.text('.page')).slice(0, 160));
 
   await ctx.setOffline(false); await page.waitForFunction(async () => !(await (await import('./js/api.js')).myPending()).length, null, { timeout: 40000, polling: 1000 }).catch(() => {}); await sleep(1500);
   const up = await page.evaluate(async () => { const { sb, me } = await import('./js/api.js'); return (await sb.from('rides').select('title').eq('owner_id', me.id)).data.map(x => x.title); }); ok('tornata la rete, il giro è partito da solo', up.includes('Fatto senza rete'), up.join(', '));

@@ -38,6 +38,11 @@ part(async browser => {
   // anche Bruno è in strada, circa 1 km più a nord di dove sarà Anna
   await B.page.evaluate(async ([sid, lat]) => { const api = await import('./js/api.js'); await api.pushPosition({ lat, lon: 9.001, speed: 48, heading: 0, session_id: sid, follow_token: null, notify_ids: [] }); }, [sid, 45 + (step + 6) * 0.0002 + 0.0088]);
   await Promise.all([ride(6), A.page.waitForFunction(() => /\d (m|km)/.test(document.querySelector('#glist')?.textContent || ''), null, { timeout: 30000 })]); const far = await A.text('#glist'); ok('cruscotto di gruppo: il compagno e quanto è lontano', /1,[01] km|[89]\d0 m/.test(far), far); await A.shot('36-cruscotto-di-gruppo'); await A.shotLand('36b-cruscotto-di-gruppo-orizzontale');
+  // Bruno non si fa più sentire. Poco prima sullo stesso riquadro c'era l'avviso dello schermo, che si toglie da sé: questo no, finché non lo si legge
+  await A.page.evaluate(() => { window.__schermoNo = true; window.__schermo[0].release(); }); await ride(5); const dim = await A.text('#dnote'); await A.page.evaluate(() => { window.__schermoNo = false; }); await A.page.click('#awTry');
+  await B.page.evaluate(async ([sid, lat]) => { const api = await import('./js/api.js'); await api.pushPosition({ lat, lon: 9.001, speed: 48, heading: 0, session_id: sid, follow_token: null, notify_ids: [], updated_at: new Date(Date.now() - 100e3).toISOString() }); }, [sid, 45 + step * 0.0002 + 0.0088]);
+  await Promise.all([ride(10), A.page.waitForFunction(() => { const n = document.querySelector('#dnote'); return !n.hidden && /non invia la posizione/.test(n.textContent); }, null, { timeout: 30000 }).catch(() => {})]); await ride(3);
+  ok('cruscotto: un compagno che non si sente più, e l\'avviso resta', /Lo schermo può spegnersi/.test(dim) && await A.page.isVisible('#qOk') && /Bruno Prova non invia la posizione/.test(await A.text('#dnote')), await A.text('#dnote')); await A.page.click('#qOk').catch(() => {});
 
   // ---------------------------------------------------------------- allarme del compagno
   await B.page.evaluate(async sid => { const api = await import('./js/api.js'); await api.raiseAlert({ session_id: sid, lat: 45.0145, lon: 9.001, notify_ids: [], follow_token: null }); }, sid);

@@ -113,7 +113,8 @@ const spots = new Map((() => { try { return JSON.parse(sessionStorage.getItem(SP
 let cur = null, shownK = 0, lastK = 0;             // cur: la voce di adesso { k, d }; shownK: quella che si vede davvero
 // «dov'ero»: si segna lasciando la pagina e quando l'app va in secondo piano (potrebbe non tornare)
 function mark() { const s = cur && shownK === cur.k && spots.get(cur.k); if (s) s.y = Math.round(app.scrollTop); }
-addEventListener('pagehide', () => { mark(); try { sessionStorage.setItem(SPOTS, JSON.stringify([...spots].slice(-60))); } catch {} });
+const keepSpots = () => { mark(); try { sessionStorage.setItem(SPOTS, JSON.stringify([...spots].slice(-60))); } catch {} };
+addEventListener('pagehide', keepSpots); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepSpots(); });
 // entra nella voce mostrata dal browser: { y: dove mettersi, back: già vista, same: è quella che si sta guardando }
 function enter(redraw) {
   const st = history.state || {}, h = location.hash || '#/', was = cur;

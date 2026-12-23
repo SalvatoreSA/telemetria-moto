@@ -22,9 +22,10 @@ export const ridesTop = on => topbar('Giri', '', {
 export async function viewRides(app, { params: [tab, key] }) {
   // le viste d'insieme pesano: si caricano quando si aprono
   if (tab) { const v = await import('./diary.js'); return tab === 'mappa' ? v.viewMyMap(app) : v.viewRecap(app, key); }
-  const [got, shared, pending] = await Promise.all([api.myRides().catch(e => e), api.sharedWithMe().catch(() => []), api.myPending()]);
-  if (got instanceof Error && !pending.length) throw got;
-  const mine = api.withPending(got instanceof Error ? [] : got, pending);
+  let why = null;
+  const [got, shared, pending] = await Promise.all([api.myRides().catch(e => { why = e; return []; }), api.sharedWithMe().catch(() => []), api.myPending()]);
+  if (why && !pending.length) throw why;
+  const mine = api.withPending(got, pending);
   let whose = shared.length && sessionStorage.getItem('piega_rides_tab') === 'shared' ? 'shared' : 'mine';
   app.innerHTML = `<div class="page">${ridesTop('elenco')}
     ${pending.length ? `<div class="banner">${pending.length === 1 ? 'Un giro è' : pending.length + ' giri sono'} sul telefono, in attesa di rete.<span class="row"><button class="btn sm" id="up">Carica ora</button></span></div>` : ''}

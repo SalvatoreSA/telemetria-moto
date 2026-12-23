@@ -44,4 +44,10 @@ part(async browser => {
   await page.click('a.go[href="#/registra"]'); await page.waitForSelector('#rows'); await page.click('#startBtn'); await page.waitForSelector('.dash', { timeout: 15000 }); await ride(8);
   await hold(page, '#stop'); await page.waitForSelector('#sv', { timeout: 10000 }); await page.click('#sv button.primary'); await page.waitForSelector('#shareBtn', { timeout: 40000 });
   ok('giro salvato: si apre la sua pagina', /^#\/giro\//.test(await hash())); await page.goBack(); await page.waitForSelector('.hero', { timeout: 10000 }).catch(() => {}); ok('da lì Indietro porta alla Home, non a «Via»', await hash() === '#/', await hash());
+
+  // ---------------------------------------------------------------- la pagina si ricarica a metà giro (il telefono l'ha chiusa): si riprende, e alla fine si esce lo stesso da «Via»
+  await page.click('a.go[href="#/registra"]'); await page.waitForSelector('#rows'); await page.click('#startBtn'); await page.waitForSelector('.dash', { timeout: 15000 }); await ride(8);
+  await page.reload(); await page.waitForSelector('.sheet #res', { timeout: 25000 }); ok('giro interrotto: lo si può riprendere', /dati fino all'interruzione/.test(await t.text('.sheet'))); await sensors(page);
+  await page.click('#res'); await page.waitForSelector('.dash', { timeout: 15000 }); await ride(3); await hold(page, '#stop'); await page.waitForSelector('#sv', { timeout: 10000 });
+  await page.click('#drop'); await page.click('.sheet:last-of-type #ok'); await page.waitForSelector('.hero', { timeout: 10000 }).catch(() => {}); await sleep(400); ok('ripreso e scartato: si torna alla Home', await hash() === '#/', await hash());
 });

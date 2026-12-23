@@ -50,14 +50,14 @@ export function onFresh(fn) { freshCb = fn; }
 function saveSoon() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
-    const out = {};
-    for (const m of [aside, memo]) for (const [k, c] of m) if (c.keep) out[k] = c.d;
-    try { localStorage.setItem(STORE, JSON.stringify(out)); } catch {}
+    const pack = m => Object.fromEntries([...m].filter(([, c]) => c.keep).map(([k, c]) => [k, c.d]));
+    try { localStorage.setItem(STORE, JSON.stringify({ memo: pack(memo), aside: pack(aside) })); } catch {}
   }, 800);
 }
 try {
   const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
-  for (const k in saved) memo.set(k, { d: saved[k], s: JSON.stringify(saved[k]), at: 0, keep: true });
+  // fino alla v43 c'era un elenco solo
+  for (const [m, o] of [[memo, saved.memo || saved], [aside, saved.aside || {}]]) for (const k in o) m.set(k, { d: o[k], s: JSON.stringify(o[k]), at: 0, keep: true });
 } catch {}
 // Qualcosa è cambiato: si ricomincia dai dati del server. Le copie di prima restano da parte per quando la rete non risponde:
 // senza, chi salvava un giro dove non prende non trovava più nemmeno quelli vecchi.

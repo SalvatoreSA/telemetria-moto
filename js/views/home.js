@@ -21,6 +21,7 @@ export async function viewHome(app) {
     api.hasRecoveryCode().catch(() => true), api.garage().catch(() => null),
   ]);
   const rides = got ? api.withPending(got, pending) : [], real = rides.filter(realRide), pc = isComputer(), now = new Date();
+  const known = real.filter(r => !r.pending);          // quelli che il coach può leggere: non ha i giri ancora sul telefono
   const maxL = Math.max(0, ...rides.map(r => r.max_lean_left || 0)), maxR = Math.max(0, ...rides.map(r => r.max_lean_right || 0));
   // un grado alla volta: il massimo di ogni giro vero (ultimi 10) e il confronto dell'ultimo col meglio di prima
   const trend = real.slice(0, 10).map(lean).reverse(), last = trend.length ? trend[trend.length - 1] : 0, before = real.slice(1).map(lean), prev = before.length ? Math.max(...before) : 0;
@@ -77,13 +78,13 @@ export async function viewHome(app) {
     <div>${rides.length ? sec('Ultimi giri', '#/giri', 'Tutti') + `<div class="list one">${rides.slice(0, 3).map(r => rideItem(r)).join('')}</div>` : ''}
     ${todo.length ? `<h3>${rides.length ? 'Da fare' : 'Intanto'}</h3><div class="list one">${todo.map(([h, t, s]) => `<a class="item" href="${h}"><div class="grow"><div class="t">${t}</div><div class="s wrap">${s}</div></div>${I.next}</a>`).join('')}</div>` : ''}
     <div id="tryRoad"></div>${bikesBox}
-    ${real.length >= 3 ? '<div id="aiHome"></div>' : rides.length ? `<h3>Il tuo coach</h3><p class="note first">Legge l'andamento dei tuoi giri e dice che cosa allenare. Arriva dopo 3 giri veri, oltre 1 km: ${real.length ? `ne hai ${real.length}` : 'per ora nessuno'}.</p>` : ''}</div></div>
+    ${known.length >= 3 ? '<div id="aiHome"></div>' : rides.length ? `<h3>Il tuo coach</h3><p class="note first">Legge l'andamento dei tuoi giri e dice che cosa allenare. Arriva dopo 3 giri veri, oltre 1 km: ${known.length ? `ne hai ${known.length}` : 'per ora nessuno'}.</p>` : ''}</div></div>
   </div>${nav('home')}`;
   countUp(app);
-  if (real.length >= 3) coachCard($('#aiHome'), {
+  if (known.length >= 3) coachCard($('#aiHome'), {
     kind: 'history', title: 'Il tuo coach', compact: true,
-    intro: `Legge l'andamento dei tuoi ${real.length} giri: come cresci, cosa ti limita, cosa allenare.`,
-    stale: a => a.rides_count !== real.length || +new Date(a.last_ride_at) !== +new Date(real[0].started_at),
+    intro: `Legge l'andamento dei tuoi ${known.length} giri: come cresci, cosa ti limita, cosa allenare.`,
+    stale: a => a.rides_count !== known.length || +new Date(a.last_ride_at) !== +new Date(known[0].started_at),
     body: () => ({ tipo: 'history' }),
   });
   if ($('#later')) $('#later').onclick = () => { localStorage.setItem(LATER, Date.now()); $('#later').closest('.banner').remove(); };

@@ -68,8 +68,8 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   if (u.origin === location.origin) {
-    // i video si chiedono "a pezzi": li deve servire direttamente il sito
-    if (e.request.headers.has('range') || u.pathname.endsWith('.mp4')) return;
+    // i video si chiedono "a pezzi": li deve servire direttamente il sito. Quello dello schermo acceso lo legge intero js/awake.js
+    if (e.request.headers.has('range') || (u.pathname.endsWith('.mp4') && !SHELL_URLS.has(u.origin + u.pathname))) return;
     if (e.request.mode === 'navigate' || SHELL_URLS.has(u.origin + u.pathname)) {
       e.respondWith((async () => {
         const c = await caches.open(CACHE);

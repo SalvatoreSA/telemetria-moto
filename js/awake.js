@@ -9,13 +9,15 @@
 // sui telefoni che non si aggiornano più). Safari tiene acceso lo schermo solo per un video con l'audio attivo e che non si
 // ripete da solo: quello di prima era muto e in «loop», quindi non serviva a niente. Con la sessione audio «ambient» non ferma
 // la musica né il navigatore. Che il blocco qui non abbia effetto non si indovina dal telefono: lo si impara, vedi `asleep`.
-const LEARNT = 'piega_schermo';
+const LEARNT = 'piega_schermo';          // '1': qui il blocco non ha effetto; '0': si è visto che ce l'ha
+const PROOF_MS = 330e3;                  // più dello spegnimento automatico più lungo che si può scegliere su un iPhone, 5 minuti
 let on = false, lock = null, asking = false, why = '', video = null, clip = null, tick = null, opt = {}, last = null;
-let touched = 0, got = 0, lost = -1e9;
+let touched = 0, since = 0, lost = -1e9;       // ultimo tocco; da quando lo schermo è acceso e tenuto; quando il blocco è finito
 
 const now = () => performance.now(), hasLock = () => 'wakeLock' in navigator, seen = () => document.visibilityState === 'visible';
-const learnt = () => { try { return !!localStorage.getItem(LEARNT); } catch { return false; } };
-const byVideo = () => !hasLock() || learnt();
+const learnt = () => { try { return localStorage.getItem(LEARNT); } catch { return null; } };
+const learn = v => { try { if (v) localStorage.setItem(LEARNT, v); else localStorage.removeItem(LEARNT); } catch {} };
+const byVideo = () => !hasLock() || learnt() === '1';
 const locked = () => !!lock && !lock.released, playing = () => !!video && !video.paused;
 // lo schermo resta acceso?
 export const awake = () => (byVideo() ? playing() : locked());
@@ -26,6 +28,7 @@ export function readyAwake() {
   if (byVideo() && !clip) fetch('vendor/keepawake.mp4').then(r => r.blob()).then(b => { clip = URL.createObjectURL(b); }).catch(() => {});
 }
 function play() {
+  if (video?.error) { video.remove(); video = null; }          // chiesto alla rete quando non c'era: si ricomincia, con la copia se è arrivata
   if (!video) {
     video = document.createElement('video');
     video.className = 'keepawake'; video.playsInline = true; video.tabIndex = -1; video.setAttribute('playsinline', ''); video.setAttribute('aria-hidden', 'true');
@@ -43,11 +46,11 @@ function play() {
 // Da chiamare dentro il tocco che fa partire il giro. change(acceso, come o perché no) a ogni cambio; moving(): si è in marcia?
 export function keepAwake(o = {}) {
   Object.assign(opt, o); on = true;
-  if (byVideo() && !playing()) play();
+  if (byVideo() && !playing()) { readyAwake(); play(); }
   if (hasLock() && !locked() && !asking) {
     asking = true;
     navigator.wakeLock.request('screen').then(l => {
-      lock = l; got = now();
+      lock = l; since = now();
       l.addEventListener('release', () => { lost = now(); tell(); if (on && seen()) setTimeout(again, 1000); });
       if (!on) l.release().catch(() => {});
     }, e => { why = e.name || 'rifiutato'; }).then(() => { asking = false; tell(); });
@@ -55,7 +58,12 @@ export function keepAwake(o = {}) {
   tick ??= setInterval(again, 10000);
   tell();
 }
-const again = () => { if (on && seen() && !awake()) keepAwake(); };
+function again() {
+  if (!on || !seen()) return;
+  if (!awake()) keepAwake();
+  // tanto tempo senza toccarlo ed è ancora acceso: qui il blocco ha effetto
+  else if (!byVideo() && now() - Math.max(touched, since) > PROOF_MS) learn('0');
+}
 export function releaseAwake() {
   on = false; opt = {}; last = null; clearInterval(tick); tick = null;
   if (locked()) lock.release().catch(() => {}); lock = null;
@@ -64,8 +72,9 @@ export function releaseAwake() {
 for (const e of ['touchend', 'click', 'keydown']) document.addEventListener(e, () => { touched = now(); again(); }, { capture: true, passive: true });
 document.addEventListener('visibilitychange', () => { if (on) (seen() ? again : asleep)(); });
 // Spento da solo in marcia, senza toccare niente da un pezzo e col blocco che diceva di sì: qui il blocco non ha effetto, e da
-// adesso si usa il video. Solo dove la sessione audio si può scegliere: altrove un video col suono fermerebbe la musica.
+// adesso si usa il video. Dove si era visto che ce l'ha può essere stata una telefonata: ce ne vogliono due di fila. Solo dove la
+// sessione audio si può scegliere: altrove un video col suono fermerebbe la musica.
 function asleep() {
-  const t = now();
-  if (navigator.audioSession && (locked() || t - lost < 1500) && t - Math.max(touched, got) > 25000 && opt.moving?.()) try { localStorage.setItem(LEARNT, '1'); } catch {}
+  const t = now(); if (!navigator.audioSession || !(locked() || t - lost < 1500) || t - Math.max(touched, since) < 25000 || !opt.moving?.()) return;
+  learn(learnt() === '0' ? '' : '1');
 }

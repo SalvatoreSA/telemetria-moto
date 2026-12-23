@@ -170,7 +170,9 @@ export async function viewExplore(app, { params: [tab0] }) {
     </div>
   </div>${nav('explore')}`;
 
-  const setAt = (p, redraw = true) => { at = p; S.at = p; save(S); $('#place').value = p.name; $('#hereMap').hidden = true; if (redraw) run(); };
+  // ricerca cambiata: l'elenco si riapre dal principio, e dei giri ad anello si guarda il primo
+  const anew = () => { save(S); remember('n', shownN = 12); remember('loop', 0); };
+  const setAt = p => { at = S.at = p; anew(); $('#place').value = p.name; $('#hereMap').hidden = true; run(); };
   placeField($('#from'), { roads: list, near: () => at, onPlace: p => setAt({ lat: p.lat, lon: p.lon, name: p.name }), onRoad: r => go('#/strada/' + r.id) });
   $('#here').onclick = async () => {
     const b = $('#here'); b.disabled = true;
@@ -214,7 +216,7 @@ export async function viewExplore(app, { params: [tab0] }) {
       leg.set(`<span class="thick"><i></i><i></i><i></i> più spessa, più bella</span>${some ? `<b class="sep">Già fatte: piega tipica</b><i class="grad" style="background:${GRADIENT}"></i><span class="ends"><span>0°</span><span>${LEAN_MAX}°</span></span>` : ''}`);
     }
     $('#ctl').innerHTML = `${at ? chips('Quanto lontano', [30, 60, 100, 150], S.km, v => v + ' km') : ''}`;
-    $$('#ctl .chip').forEach(b => b.onclick = () => { S.km = +b.dataset.v; save(S); remember('n', shownN = 12); strade(); });
+    $$('#ctl .chip').forEach(b => b.onclick = () => { S.km = +b.dataset.v; anew(); strade(); });
     if (at) { markAt(S.km); map.fitBounds(L.latLng(at.lat, at.lon).toBounds(S.km * 1700), { animate: false }); }
     listRoads();
   }
@@ -224,7 +226,7 @@ export async function viewExplore(app, { params: [tab0] }) {
       ${all.length ? `<div class="list">${some.map(x => roadItem(x.r, { d: x.d, my: my[x.r.id] })).join('')}</div>` : emptyBox(`Nessuna strada con abbastanza curve entro ${S.km} km. Allarga la distanza.`)}
       ${all.length > shownN ? '<button class="btn block" id="more">Mostrane altre</button>' : ''}
       <p class="note small">Tratti scelti da un calcolo sulla forma delle strade: tante curve buone, fuori dagli abitati, asfaltate. Com'è il fondo lo dicono i piloti. Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</p>`;
-    if ($('#sort')) { $('#sort').value = S.sort; $('#sort').onchange = e => { S.sort = e.target.value; save(S); remember('n', shownN = 12); listRoads(); }; }
+    if ($('#sort')) { $('#sort').value = S.sort; $('#sort').onchange = e => { S.sort = e.target.value; anew(); listRoads(); }; }
     if ($('#more')) $('#more').onclick = () => { remember('n', shownN += 24); listRoads(); };
     fillShapes($('#res'), some.map(x => x.r), my); fillInfo($('#res'), some.map(x => x.r.id));
   }
@@ -237,7 +239,7 @@ export async function viewExplore(app, { params: [tab0] }) {
     if (!over) over = L.layerGroup().addTo(map);
     over.clearLayers(); markAt(0);
     $('#ctl').innerHTML = chips('Quanto lungo', [80, 120, 160, 220, 300], S.loop, v => v + ' km');
-    $$('#ctl .chip').forEach(b => b.onclick = () => { S.loop = +b.dataset.v; save(S); anello(); });
+    $$('#ctl .chip').forEach(b => b.onclick = () => { S.loop = +b.dataset.v; anew(); anello(); });
     if (!at) { $('#res').innerHTML = emptyBox('Scrivi da dove parti, o usa la tua posizione: ti preparo tre giri che partono e tornano lì, passando dalle strade più belle.'); return; }
     $('#res').innerHTML = waitBox('Cerco le strade…');
     const home = [at.lat, at.lon], P = await loops(list, at.lat, at.lon, S.loop, { max: 4 });

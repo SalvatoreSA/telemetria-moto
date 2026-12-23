@@ -169,7 +169,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
     riapre (prima c'era solo la scritta «è sul telefono»), gli elenchi restano anche se la rete sparisce subito dopo un salvataggio, e il riepilogo del mese si apre anche senza rete.
   - **Aspetto**: una testata sola per tutte le pagine, vuoti e attese uguali dappertutto, pannelli coi campi affiancati quando lo schermo è basso, comandi e scritte più grandi
     dove si toccava male, nomi dei compagni che non si coprono sulla mappa. In sella avvisi e messaggi stanno sulla mappa: col telefono girato coprivano piega e velocità. Provato a 320, 360, 390 e 430 px, girato, tablet e computer.
-  - **Prove nuove**: parte `flusso` dell'e2e, 8 controlli nel simulatore e 10 nelle tracce sul corpo del pilota.
+  - **Prove nuove**: parte `flusso` dell'e2e, 8 controlli nel simulatore, 10 nelle tracce sul corpo del pilota e 4 sullo schermo acceso con un telefono finto.
+    `test/perf.cjs` si fermava a metà da alcune versioni (cercava comandi spostati): rifatto sulle pagine di adesso.
   - **Video di presentazione** rifatto dove c'era il 3D (inizio, replay, fine): scene girate dal replay di adesso, con in più «E quanto ti sporgi». Musica e resto sono
     quelli di prima.
 
