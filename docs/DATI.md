@@ -25,7 +25,7 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `push_subscriptions` | iscrizioni web push | solo il proprio |
 | `recovery_codes` | hash del codice di recupero, tentativi, blocco | nessuno (solo funzioni) |
 | `diag_uploads`, `diag_parts` | diagnostica inviata (base64 di gzip a pezzi da ~1 MB), ultime 5 per persona | solo il proprio |
-| `ride_tracks_backup` | copie prima di ricalcolare un giro | nessuno (solo SQL di amministrazione) |
+| `ride_tracks_backup` | copie prima di ricalcolare un giro; se il giro si cancella vanno via anche loro | nessuno (solo SQL di amministrazione) |
 | `ai_analyses` | analisi AI: `kind` ride (una per giro) o history (una per persona), `status` pending/done/error, `input` inviato, `text`, `model`, `error`, `attempts` | solo il proprietario (scrive solo la funzione `coach`) |
 | `admins` | chi è amministratore | nessuno (solo `is_admin()` e funzioni admin) |
 
@@ -55,6 +55,9 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   il solo link si apre una foto di cui si conosce il nome, ma non si può chiedere l'elenco. L'app rifà l'immagine prima di caricarla
   (`js/photos.js`): dentro non restano posizione, data né modello del telefono.
 - Account: `username_taken`, `has_recovery_code`, `recovery_check`, `claim_push_subscription`.
+- **Cancellarsi**: `delete_my_account()` toglie l'utente e, a cascata, tutto il suo. I gruppi che ha creato passano a chi c'è da più tempo (che riceve
+  un avviso), quelli dove è solo spariscono; i giri degli altri restano. Si ferma con `photos_left` se ci sono ancora sue foto (i file si tolgono
+  con l'API dell'archivio, lo fa prima `api.deleteAccount`, che chiede anche la password) e con `last_admin` se è l'ultimo amministratore.
 - Diagnostica: trigger `diag_keep_last`.
 - **Admin** (tutte `security definer`, controllano `is_admin()` e altrimenti errore `not_admin`):
   `is_admin()`, `admin_overview()` (conteggi, 30 giorni, spazio per tabella), `admin_users(q, lim)`,

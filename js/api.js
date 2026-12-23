@@ -18,6 +18,8 @@ const ERR = {
   invalid_code: 'Codice non valido.',
   invite_not_found: 'Invito non più valido.',
   not_group_member: 'Non fai parte di questo gruppo.',
+  photos_left: 'Qualche foto non si è cancellata: riprova tra poco.',
+  last_admin: 'Sei l\'unico che entra nel backoffice: prima fai entrare qualcun altro.',
 };
 // la richiesta non è proprio partita: manca la rete («Load failed» è come lo dice Safari)
 export const noNet = e => /Failed to fetch|NetworkError|network|Load failed/i.test((e && e.message) || String(e));
@@ -136,6 +138,37 @@ export async function updateProfile(display_name) {
   saveProfile(); changed();
 }
 export async function changePassword(password) { chk(await sb.auth.updateUser({ password })); }
+
+// ------------------------------------------------------------ i propri dati: portarseli via, cancellarsi
+// un elenco che il server dà a pezzi, tutto intero
+const whole = async (n, get) => { const out = []; for (;;) { const l = chk(await get(out.length)); out.push(...l); if (l.length < n) return out; } };
+// Tutto ciò che è proprio in un file: giri con la traccia (il formato è in js/track.js), moto con le scadenze, giudizi.
+export async function exportMine(onProgress) {
+  const [rides, bikes, reviews] = await Promise.all([
+    whole(1000, i => sb.from('rides').select('*').eq('owner_id', me.id).order('started_at').order('id').range(i, i + 999)),
+    sb.from('bikes').select('*, bike_services(*)').eq('owner_id', me.id).then(chk), sb.from('road_reviews').select('*').eq('user_id', me.id).then(chk)]), out = [];
+  for (const { sketch, ...r } of rides) {
+    out.push({ ...r, traccia: chk(await sb.from('ride_tracks').select('data').eq('ride_id', r.id).maybeSingle())?.data || null });
+    onProgress?.(out.length / rides.length);
+  }
+  return new Blob([JSON.stringify({ app: 'Piega', creato: new Date().toISOString(), profilo: me.profile, moto: bikes, strade: reviews, giri: out })], { type: 'application/json' });
+}
+// Si richiede la password (un telefono lasciato in mano a un altro non deve bastare), poi si tolgono i file delle foto,
+// che il database non può cancellare da sé, poi tutto il resto in un colpo solo, e infine ciò che è sul telefono.
+export async function deleteAccount(password) {
+  const { data: { session } } = await sb.auth.getSession(), box = sb.storage.from('foto'), id = me.id;
+  chk(await sb.auth.signInWithPassword({ email: session.user.email, password }));
+  const all = async dir => (await whole(100, i => box.list(dir, { limit: 100, offset: i }))).map(f => `${dir}/${f.name}`);
+  for (const dir of await all(id)) { const files = await all(dir); if (files.length) chk(await box.remove(files)); }
+  chk(await sb.rpc('delete_my_account'));
+  for (const p of await idb.allPending().catch(() => [])) if (!p.owner || p.owner === id) await idb.delPending(p.id).catch(() => {});
+  for (const d of await idb.allDiagMeta().catch(() => [])) await idb.delDiag(d.id).catch(() => {});
+  await idb.clearChunks().catch(() => {}); await idb.delMeta('rec').catch(() => {});
+  await signOut();
+  // preferenze e riquadri di mappa: dicono dove si è stati
+  for (const s of [localStorage, sessionStorage]) for (const k of Object.keys(s)) if (k.startsWith('piega')) s.removeItem(k);
+  for (const k of await window.caches?.keys().catch(() => []) || []) if (k.startsWith('piega-tiles')) await caches.delete(k);
+}
 
 // ------------------------------------------------------------ recupero password (senza email)
 async function fnError(error) {
@@ -322,9 +355,10 @@ export async function findPlace(q) {
     return { name, sub: [a.county || a.province, a.state].filter(v => v && v !== name).join(', '), lat: +j.lat, lon: +j.lon };
   }).filter(p => { const k = p.name + '|' + p.sub; return !seen.has(k) && seen.add(k); });
 }
+// il paese di partenza: per saperlo basta un punto arrotondato a un centinaio di metri, non il cancello di casa
 async function placeName(lat, lon) {
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&lat=${lat}&lon=${lon}&accept-language=it`, { signal: AbortSignal.timeout(5000) });
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&lat=${(+lat).toFixed(3)}&lon=${(+lon).toFixed(3)}&accept-language=it`, { signal: AbortSignal.timeout(5000) });
     const j = await r.json(), a = j.address || {};
     return [a.village || a.town || a.city || a.municipality || a.county, a.state].filter(Boolean).join(', ') || null;
   } catch { return null; }

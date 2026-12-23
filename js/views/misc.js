@@ -1,7 +1,7 @@
 // Accesso, avvisi, allarme, segui un amico.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, sheet, fmtDate, ago, staleText, I, LOGO } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, pwField, fmtDate, ago, staleText, I, LOGO } from '../ui.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { Radio, radioSupported, radioButton, voiceItem } from '../radio.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
@@ -15,26 +15,37 @@ const PITCH = [
   ['Dove andare a curvare', 'Quasi 3.000 strade scelte dalla loro forma in tutta Italia, e giri ad anello già pronti da casa tua.'],
   ['In gruppo', 'Vi vedete sulla mappa, vi parlate nel casco, e se uno cade gli altri lo sanno.'],
 ];
+const say = L => `<dl class="say">${L.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('')}</dl>`;
+// Che cosa si salva e chi lo vede: lo legge chi sta per iscriversi e chi è già dentro (Impostazioni, «I tuoi dati»).
+// Se cambia una regola di accesso o un servizio esterno, cambia anche qui.
+export const dataNotes = () => say([
+  ['I giri sono privati', 'Gli altri piloti non li vedono finché non ne rendi pubblico uno, lo condividi o ne mandi il link. Quelli fatti in un\'uscita li vede il gruppo.'],
+  ['La posizione dal vivo', 'La vedono il gruppo mentre l\'uscita è in corso, chi ha il tuo link «Segui» e chi hai scelto di avvisare se cadi. A fine giro si spegne.'],
+  ['Chi gestisce Piega', 'Nel suo pannello vede nomi utente e ultimo accesso, numeri e titoli dei giri, gli allarmi di caduta col punto, e le registrazioni dei sensori che mandi tu. Ha le chiavi del database: potrebbe leggere anche il resto.'],
+  ['Servizi esterni', 'Mappe, paesi, rilievo e meteo arrivano da OpenStreetMap, OpenFreeMap, Mapterhorn, Amazon e Open-Meteo: ricevono la zona, mai il tuo nome. Il coach AI, quando lo chiedi, manda i numeri del giro a OpenRouter, senza nome né posizione. La voce non si registra; per collegare i telefoni usa anche server di Cloudflare e Google.'],
+  ['Dove stanno', 'In un database in Irlanda, su Supabase. Niente pubblicità, niente statistiche su chi visita.'],
+]);
 export async function viewAuth(app) {
   if (me.id) return go('#/');
   let mode = 'login';
   app.innerHTML = `<div class="auth"><div class="aform"><div class="logo">${LOGO}</div><h1>Piega</h1>
       <p class="muted">Quanto pieghi, misurato dal telefono sul manubrio. Gratis.</p><div id="abox"></div></div>
     <section class="pitch" aria-label="Che cosa fa Piega"><video src="media/piega.mp4" poster="media/piega.jpg" preload="none" controls playsinline aria-label="Piega in un minuto"></video>
-      <dl>${PITCH.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('')}</dl></section></div>`;
+      ${say(PITCH)}</section></div>`;
   const draw = () => {
     $('#abox').innerHTML = `<div class="seg" style="margin:20px 0 14px"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Accedi</button><button data-m="signup" class="${mode === 'signup' ? 'on' : ''}">Crea account</button></div>
       <form id="af" class="stack">
-        <label class="f">Nome utente<input type="text" id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
-        ${mode === 'signup' ? '<label class="f">Nome visibile agli altri<input type="text" id="dn" maxlength="40" placeholder="Come ti chiamano in gruppo"></label>' : ''}
-        <label class="f">Password<input type="password" id="p" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" minlength="6" required></label>
-        ${mode === 'signup' ? '<p class="small muted" style="margin:0">Niente email: appena creato l\'account ricevi un codice di recupero da conservare, che ti serve se dimentichi la password.</p>' : ''}
+        <label class="f">Nome utente<input type="text" id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required></label>
+        ${mode === 'signup' ? '<label class="f">Nome visibile agli altri<input type="text" id="dn" autocomplete="nickname" enterkeyhint="next" maxlength="40" placeholder="Come ti chiamano in gruppo"></label>' : ''}
+        ${pwField('p', 'Password', mode === 'login' ? 'current-password' : 'new-password')}
+        ${mode === 'signup' ? '<p class="small muted" style="margin:0">Niente email: appena creato l\'account ricevi un codice di recupero da conservare, che ti serve se dimentichi la password. <button type="button" class="lnk" id="what">Che cosa salva Piega e chi lo vede</button></p>' : ''}
         <p class="err small" id="ae" role="alert"></p>
         <button class="btn primary go">${mode === 'login' ? 'Accedi' : 'Crea account'}</button>
       </form>
       ${mode === 'login' ? '<button type="button" class="btn ghost block" id="forgot" style="margin-top:10px">Password dimenticata?</button>' : ''}`;
     $$('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
     const fg = $('#forgot'); if (fg) fg.onclick = () => forgotPassword($('#u').value.trim());
+    if ($('#what')) $('#what').onclick = () => sheet(`<h2>I tuoi dati</h2>${dataNotes()}<button class="btn primary block" data-close style="margin-top:16px">Ho capito</button>`);
     $('#af').onsubmit = async e => {
       e.preventDefault();
       const u = $('#u').value.trim(), p = $('#p').value, btn = e.target.querySelector('button.primary');
@@ -73,7 +84,7 @@ function forgotPassword(username = '') {
     <p class="small muted" style="margin:0">Ti serve il codice di recupero avuto quando hai creato l'account (o l'ultimo generato nelle impostazioni).</p>
     <label class="f">Nome utente<input type="text" id="ru" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc(username)}"></label>
     <label class="f">Codice di recupero<input type="text" id="rc" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required></label>
-    <label class="f">Nuova password<input type="password" id="rp" autocomplete="new-password" minlength="6" required></label>
+    ${pwField('rp', 'Nuova password', 'new-password')}
     <p class="err small" id="re" role="alert"></p>
     <div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">Imposta</button></div>
     <p class="small muted" style="margin:0">Non hai il codice? Se nella pagina di un tuo gruppo hai permesso a chi l'ha creato di reimpostare la tua password, chiedilo a quella persona.</p></form>`,

@@ -1,7 +1,7 @@
 // Piega: avvio, navigazione e schermate comuni.
 import * as api from './api.js';
 import { sb, me } from './api.js';
-import { $, esc, go, toast, I, LOGO, ago, setQuiet, isStandalone } from './ui.js';
+import { $, esc, go, toast, toastBox, I, LOGO, ago, setQuiet, isStandalone } from './ui.js';
 import { idb } from './idb.js';
 import { viewStart } from './views/start.js';
 import { checkInterrupted, dashNotice } from './views/record.js';
@@ -23,6 +23,7 @@ document.documentElement.classList.toggle('standalone', isStandalone());
 const loadbar = document.createElement('div');
 loadbar.className = 'loadbar'; loadbar.setAttribute('aria-hidden', 'true');
 document.body.appendChild(loadbar);
+toastBox();
 let loadT = null;
 const loading = on => { clearTimeout(loadT); if (on) loadT = setTimeout(() => loadbar.classList.add('on'), 150); else loadbar.classList.remove('on'); };
 let cleanup = null;
@@ -109,6 +110,14 @@ function settle() {
     try { if (a.effect?.getComputedTiming().iterations !== Infinity) a.finish(); } catch {}
   }
 }
+// Pagina nuova: il suo titolo va anche nella scheda del browser e nella cronologia. Se il comando toccato non c'è più
+// (era nella pagina di prima) chi usa la tastiera o un lettore di schermo riparte dal titolo, non dal nulla.
+const NAME = document.title;
+function entitle(moved) {
+  const h = app.querySelector('h1'), t = h?.textContent.trim();
+  document.title = t && t !== 'Piega' ? `${t} · Piega` : NAME;
+  if (moved && h && (!document.activeElement || document.activeElement === document.body)) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+}
 // Ridisegna la pagina attuale passando dal router, così timer, canali e mappe della versione
 // precedente vengono chiusi.
 export function refresh() { return route(); }
@@ -141,7 +150,7 @@ async function route(opts) {
         if (drawnSeq === routeSeq) route();
         return;
       }
-      drawnSeq = seq;
+      entitle(!soft && drawnSeq > 0); drawnSeq = seq;
       shownReads = reads; loadingReads = null;
       if (navWant == null) showNav(null);
       if (soft) { settle(); app.scrollTop = keepY; }
@@ -154,7 +163,8 @@ async function route(opts) {
       if (soft) return;
       drawnSeq = seq;
       console.error(e);
-      app.innerHTML = `<div class="page">${topbar('Ops', '#/')}<p class="err">${esc(api.errText(e))}</p><button class="btn" onclick="location.reload()">Riprova</button></div>${me.id ? nav(tab) : ''}`;
+      app.innerHTML = `<div class="page">${topbar('Ops', '#/')}<p class="err">${esc(api.errText(e))}</p><button class="btn" id="again">Riprova</button></div>${me.id ? nav(tab) : ''}`;
+      $('#again').onclick = () => location.reload(); entitle(false);
     }
     return;
   }

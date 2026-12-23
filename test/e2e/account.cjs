@@ -1,13 +1,18 @@
-// Accesso, codice di recupero, pagine di chi comincia, impostazioni, garage.
-const { part, ok, open, signup, sleep, PASS } = require('./lib.cjs');
+// Accesso, codice di recupero, pagine di chi comincia, impostazioni, garage, propri dati e cancellazione dell'account.
+const { part, ok, open, signup, saveRide, sleep, PASS } = require('./lib.cjs'), fs = require('fs');
 part(async browser => {
-  // il 400 del codice sbagliato è voluto
-  const t = await open(browser, { allow: /functions\/v1\/account-recovery|auth\/v1\/token/ }), { page } = t;
+  // il 400 del codice sbagliato è voluto; e uscendo da un account appena cancellato il server risponde che non c'è
+  const t = await open(browser, { allow: /functions\/v1\/account-recovery|auth\/v1\/(token|logout)/ }), { page } = t, eye = () => page.getAttribute('#p', 'type');
 
   // ---------------------------------------------------------------- pagina di accesso
   await t.go('', '#af'); await t.shot('01-accesso', true);
   ok('accesso: dice che cosa fa Piega', (await t.texts('.pitch dt')).length === 5 && !!(await page.$('.pitch video[poster]')));
-  await page.click('[data-m=signup]'); await page.fill('#u', 'ab'); await page.fill('#p', PASS); await page.click('#af button.primary');
+  await page.click('[data-m=signup]'); await page.click('#what'); ok('prima di iscriversi si legge che cosa si salva', (await t.texts('.sheet .say dt')).length === 5);
+  ok('pannello: ha un nome e il fuoco è dentro', await page.evaluate(() => { const d = document.querySelector('[role=dialog]'); return d.getAttribute('aria-label') === 'I tuoi dati' && d.contains(document.activeElement); }));
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab'); ok('col tasto Tab non si esce dal pannello', await page.evaluate(() => !!document.activeElement.closest('[role=dialog]')));
+  await page.keyboard.press('Escape'); await page.waitForSelector('.sheet', { state: 'detached', timeout: 5000 }); ok('Esc lo chiude e si torna sul comando toccato', await page.evaluate(() => document.activeElement.id === 'what'));
+  await page.fill('#u', 'ab'); await page.fill('#p', PASS); await page.click('[data-eye=p]'); const seen = await eye(); await page.click('[data-eye=p]'); ok('la password si può rileggere e nascondere', seen === 'text' && await eye() === 'password');
+  await page.click('#af button.primary');
   await page.waitForFunction(() => document.querySelector('#ae')?.textContent, null, { timeout: 15000 });
   ok('nome utente troppo corto: lo dice', /3|caratteri/.test(await t.text('#ae')), await t.text('#ae'));
   const user = 'zz_e2a_' + Date.now().toString(36); require('./lib.cjs').users.push(user);
@@ -46,8 +51,8 @@ part(async browser => {
   await page.click('[data-k=code]'); await page.click('#gen'); await page.waitForSelector('.sheet .code', { timeout: 15000 });
   ok('nuovo codice dalle impostazioni', (await t.text('.sheet .code')) !== code2); await page.click('#done'); await sleep(600);
   await page.click('[data-k=pw]'); await page.fill('#pv', 'corta'); await page.click('#pf button.primary'); await sleep(300);
-  ok('password corta rifiutata', /6 caratteri/.test(await t.text('body')));
-  await page.click('[data-k=pw]'); await page.fill('#pv', PASS); await page.click('#pf button.primary'); await page.waitForFunction(() => /Password cambiata/.test(document.body.textContent), null, { timeout: 15000 });
+  ok('password corta rifiutata, senza perdere il pannello', await page.$eval('#pv', i => !i.validity.valid));
+  await page.fill('#pv', PASS); await page.click('#pf button.primary'); await page.waitForFunction(() => /Password cambiata/.test(document.body.textContent), null, { timeout: 15000 });
   await page.click('[data-k=alarm]'); await page.waitForSelector('.alarm'); await sleep(900); ok('allarme di prova', true); await t.shot('05-allarme'); await t.shotLand('05b-allarme-orizzontale'); await page.click('.alarm #ok'); await sleep(300);
   await page.click('[data-k=diag]'); ok('registrazioni diagnostiche: nessuna, e dice dove si accendono', /riga Sensori/.test(await t.text('.sheet'))); await t.close();
   await page.click('#out'); await page.click('.sheet #ok'); await page.waitForSelector('#af', { timeout: 15000 });
@@ -68,4 +73,17 @@ part(async browser => {
   ok('garage: contachilometri corretto a mano', true); await sleep(400); await t.shot('07-garage', true);
   await t.go('#/', '.hero', 900); ok('home: la moto e la scadenza passata', /CBR prova/.test(await t.text('.home')) && /Gomme: scaduta da 200 km/.test(await t.text('.home a[href="#/garage"].item')), await t.text('.home a[href="#/garage"].item'));
   await t.go('#/questa-pagina-non-esiste', '.page', 600); ok('indirizzo sbagliato: si finisce in una pagina che c\'è', !!(await page.$('.nav')), page.url());
+
+  // ---------------------------------------------------------------- i propri dati: portarseli via, cancellarsi
+  const { id } = await saveRide(page, { v: 18, n: 300, title: 'Giro da portare via', bike: true });
+  await page.evaluate(async id => { const api = await import('./js/api.js'), c = new OffscreenCanvas(40, 30); c.getContext('2d').fillRect(0, 0, 40, 30); await api.addPhoto(id, { blob: await c.convertToBlob({ type: 'image/jpeg' }), w: 40, h: 30 }, { t: 1000, la: 45, lo: 9 }); }, id);
+  await t.go('#/impostazioni', '#out', 400); ok('il titolo della pagina è anche quello della scheda', await page.title() === 'Impostazioni · Piega');
+  await page.click('[data-k=data]'); const f = await t.download(() => page.click('#exp')), all = JSON.parse(fs.readFileSync(f.path, 'utf8'));
+  ok('i propri dati in un file: giro con la traccia, moto con le scadenze', /^piega-zz_.*\.json$/.test(f.name) && all.giri.length === 1 && all.giri[0].traccia.t.length === 300 && all.moto[0].bike_services.length === 2, f.name);
+  await page.click('#del'); await page.waitForSelector('#xf'); ok('elimina l\'account: dice che cosa si perde', /tutti i tuoi giri/.test(await t.text('#xf')) && /Non si recupera/.test(await t.text('#xf'))); await t.shot('08-elimina');
+  await page.fill('#xp', 'sbagliata1'); await page.click('#xok'); await page.waitForFunction(() => document.querySelector('#xe')?.textContent, null, { timeout: 15000 }); ok('password sbagliata: non si cancella niente', /Password sbagliata/.test(await t.text('#xe')));
+  await page.fill('#xp', PASS); await page.click('#xok'); await page.waitForSelector('#af', { timeout: 30000 }); await page.waitForSelector('.sheet', { state: 'detached' });
+  const left = await page.evaluate(async () => { const { idb } = await import('./js/idb.js'); return [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(k => k.startsWith('piega')).length + (await idb.allPending()).length; });
+  ok('account eliminato: sul telefono non resta niente', left === 0, left);
+  await page.fill('#u', user); await page.fill('#p', PASS); await page.click('#af button.primary'); await page.waitForFunction(() => document.querySelector('#ae')?.textContent, null, { timeout: 15000 }); ok('e non si entra più', /sbagliati/.test(await t.text('#ae')));
 });

@@ -13,7 +13,7 @@ export function rideItem(r, { showOwner, extra = '' } = {}) {
   return `<a class="item ride" href="#/giro/${r.id}"><div class="grow"><div class="rt"><span class="t">${esc(r.title)}${r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</span></div><div class="s">${sub}</div><div class="s">${info}</div>${L || R ? `<div class="rl" role="img" aria-label="Piega massima ${fmtInt(L)}° a sinistra, ${fmtInt(R)}° a destra"><b class="l">${fmtInt(L)}°</b>${leanStrip(L, R)}<b class="r">${fmtInt(R)}°</b></div>` : ''}</div></a>`;
 }
 
-export const rideTabs = on => `<div class="seg" role="tablist">${[['elenco', 'Elenco', ''], ['mappa', 'Mappa', '/mappa'], ['riepilogo', 'Riepilogo', '/riepilogo']].map(([k, t, h]) => `<a role="tab" aria-selected="${k === on}" class="${k === on ? 'on' : ''}" href="#/giri${h}">${t}</a>`).join('')}</div>`;
+export const rideTabs = on => `<nav class="seg" aria-label="Giri">${[['elenco', 'Elenco', ''], ['mappa', 'Mappa', '/mappa'], ['riepilogo', 'Riepilogo', '/riepilogo']].map(([k, t, h]) => `<a ${k === on ? 'class="on" aria-current="page"' : ''} href="#/giri${h}">${t}</a>`).join('')}</nav>`;
 
 export async function viewRides(app, { params: [tab, key] }) {
   // le viste d'insieme pesano: si caricano quando si aprono

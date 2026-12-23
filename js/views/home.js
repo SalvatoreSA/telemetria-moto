@@ -53,7 +53,7 @@ export async function viewHome(app) {
       <div class="stat"><b>${fmtInt(m.m / 1000)}<small>km</small></b><span>In ${m.n === 1 ? 'un giro' : m.n + ' giri'}</span></div>
       <div class="stat"><b>${m.typ != null ? n(m.typ) : '–'}</b><span>Piega tipica</span></div><div class="stat"><b>${m.score != null ? fmt1(m.score) : '–'}</b><span>Voto di guida</span></div></div>
       ${was ? `<p class="small muted" style="margin:8px 0 0">${cap(MONTHS[+months[1].slice(5) - 1])}: ${was}.</p>` : ''}
-      ${y && y.n >= 3 ? `<a class="item" href="#/giri/riepilogo/${wrap}"><div class="grow"><div class="t">Il tuo ${wrap} in moto</div><div class="s">${fmtInt(y.m / 1000)} km in ${y.n} giri, con l'immagine da mandare agli amici</div></div>${I.next}</a>` : ''}`;
+      ${y && y.n >= 3 ? `<a class="item" href="#/giri/riepilogo/${wrap}"><div class="grow"><div class="t">Il tuo ${wrap} in moto</div><div class="s wrap">${fmtInt(y.m / 1000)} km in ${y.n} giri, con l'immagine da mandare agli amici</div></div>${I.next}</a>` : ''}`;
   };
   const due = dueServices(garage || []), svc = b => { const x = due.find(d => d.bike.id === b.id); return x ? `<span class="${x.st.level === 'late' ? 'late' : ''}">${esc(x.s.name)}: ${x.st.txt.join(', ')}</span>` : b.services.length ? 'Nessuna scadenza vicina' : ''; };
   const bikesBox = garage?.length ? sec('Garage', '#/garage', 'Apri') + `<div class="list one">${garage.map(b => `<a class="item" href="#/garage"><span class="bk">${bikeIcon(b, { w: 72 })}</span><div class="grow"><div class="t">${esc(b.name)}</div><div class="s">${svc(b)}</div></div><div class="k"><b>${fmtInt(b.km)}</b><span>km</span></div></a>`).join('')}</div>` : '';
@@ -65,7 +65,7 @@ export async function viewHome(app) {
   ].filter(Boolean);
 
   app.innerHTML = `<div class="page home">
-    <div class="top"><div class="brand">${LOGO}<b>Piega</b></div>${rides.length ? `<span class="small muted">${rides.length} ${rides.length === 1 ? 'giro' : 'giri'} · ${fmtKm(rides.reduce((s, r) => s + r.distance_m, 0))} km</span>` : ''}<a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
+    <div class="top"><div class="brand">${LOGO}<h1>Piega</h1></div>${rides.length ? `<span class="small muted">${rides.length} ${rides.length === 1 ? 'giro' : 'giri'} · ${fmtKm(rides.reduce((s, r) => s + r.distance_m, 0))} km</span>` : ''}<a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
     ${top ? `<div class="notes">${top}</div>` : ''}
     <div class="hgrid"><div>${hero}${start}${trendBox}${monthBox()}</div>
     <div>${rides.length ? sec('Ultimi giri', '#/giri', rides.length > 3 ? `Tutti, ${rides.length}` : 'Tutti') + `<div class="list one">${rides.slice(0, 3).map(r => rideItem(r)).join('')}</div>` : ''}

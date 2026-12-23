@@ -162,7 +162,7 @@ export async function viewExplore(app, { params: [tab0] }) {
   let at = homeBase(rides, S);
   let dead = false, map = null, layer = null, over = null, atMk = null, seq = 0;
   app.innerHTML = `<div class="page xp">${topbar('Esplora')}
-    <div class="seg" role="tablist">${TABS.map(([k, t, h]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-tab="${h}">${t}</button>`).join('')}</div>
+    <nav class="seg" aria-label="Esplora">${TABS.map(([k, t, h]) => `<a ${k === tab ? 'class="on" aria-current="page"' : ''} href="#/esplora${h}" data-tab="${h}">${t}</a>`).join('')}</nav>
     <div class="xgrid">
       <form id="from" class="from" role="search"><label for="place">Da dove</label><input type="search" id="place" autocomplete="off" enterkeyhint="search" placeholder="Paese, città o passo" value="${esc(at?.name || '')}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugg"><button type="button" class="btn icon" id="here" aria-label="Usa la mia posizione">${I.target}</button><div class="sugg" id="sugg" role="listbox" hidden></div></form>
       <div class="xmap"><div class="map" id="map"></div><button class="btn sm primary" id="hereMap" hidden>Cerca in questa zona</button><div id="pick" class="mcard" hidden></div></div>
@@ -170,7 +170,6 @@ export async function viewExplore(app, { params: [tab0] }) {
       <div class="xlist" id="res" aria-live="polite"></div>
     </div>
   </div>${nav('explore')}`;
-  $$('[data-tab]').forEach(b => b.onclick = () => go('#/esplora' + b.dataset.tab));
 
   const setAt = (p, redraw = true) => { at = p; S.at = p; save(S); $('#place').value = p.name; $('#hereMap').hidden = true; if (redraw) run(); };
   placeField($('#from'), { roads: list, near: () => at, onPlace: p => setAt({ lat: p.lat, lon: p.lon, name: p.name }), onRoad: r => go('#/strada/' + r.id) });
@@ -222,7 +221,7 @@ export async function viewExplore(app, { params: [tab0] }) {
   }
   function listRoads() {
     const all = at ? near(list, at.lat, at.lon, S.km, S.sort) : list.slice(0, 60).map(r => ({ r, d: null })), some = all.slice(0, shownN);
-    $('#res').innerHTML = `<div class="xh"><p class="small muted">${!at ? 'Le più belle d\'Italia. Scrivi da dove parti, o tocca una strada sulla mappa.' : all.length ? `<b>${all.length === 1 ? 'Una strada' : all.length + ' strade'}</b> entro ${S.km} km da ${esc(where())}, in linea d'aria` : ''}</p>${at && all.length > 1 ? '<select id="sort" aria-label="Ordine"><option value="best">Più belle</option><option value="curves">Più curve al km</option><option value="near">Più vicine</option></select>' : ''}</div>
+    $('#res').innerHTML = `<div class="xh"><p class="small muted">${!at ? 'Le più belle d\'Italia. Scrivi da dove parti, o tocca una strada sulla mappa.' : all.length ? `<b>${all.length === 1 ? 'Una strada' : all.length + ' strade'}</b> entro ${S.km} km ${esc(from())}, in linea d'aria` : ''}</p>${at && all.length > 1 ? '<select id="sort" aria-label="Ordine"><option value="best">Più belle</option><option value="curves">Più curve al km</option><option value="near">Più vicine</option></select>' : ''}</div>
       ${all.length ? `<div class="list">${some.map(x => roadItem(x.r, { d: x.d, my: my[x.r.id] })).join('')}</div>` : `<p class="empty">Nessuna strada con abbastanza curve entro ${S.km} km. Allarga la distanza.</p>`}
       ${all.length > shownN ? '<button class="btn block" id="more" style="margin-top:10px">Mostrane altre</button>' : ''}
       <p class="small muted" style="margin-top:16px">Tratti scelti da un calcolo sulla forma delle strade: tante curve buone, fuori dagli abitati, asfaltate. Com'è il fondo lo dicono i piloti. Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</p>`;
@@ -231,6 +230,7 @@ export async function viewExplore(app, { params: [tab0] }) {
     fillShapes($('#res'), some.map(x => x.r), my); fillInfo($('#res'), some.map(x => x.r.id));
   }
   const where = () => (at.name === 'Dove sono adesso' ? 'dove sei' : at.name === 'Zona sulla mappa' ? 'questo punto' : at.name);
+  const from = () => where().replace(/^(l')?/i, (_, l) => (l ? 'dall\'' : 'da '));     // «da Milano», «dall'ultimo giro»
 
   // ---------------------------------------------------------------- giro ad anello
   async function anello() {
@@ -249,7 +249,7 @@ export async function viewExplore(app, { params: [tab0] }) {
     const hrs = h => { const m = Math.round(h * 60 / 10) * 10; return `${Math.floor(m / 60)}\u00a0h${m % 60 ? '\u00a0' + m % 60 : ''}`; };
     const draw = () => {
       if (dead || n !== seq) return;
-      $('#res').innerHTML = `<p class="small muted">Partono e tornano da ${esc(where())}.${P.every(l => l.legs) ? '' : ' Sto calcolando le strade di collegamento…'}</p>` + P.map((l, i) => `<section class="loop${i === sel ? ' on' : ''}">
+      $('#res').innerHTML = `<p class="small muted">Partono e tornano ${esc(from())}.${P.every(l => l.legs) ? '' : ' Sto calcolando le strade di collegamento…'}</p>` + P.map((l, i) => `<section class="loop${i === sel ? ' on' : ''}">
         <button class="lhead" data-l="${i}" aria-expanded="${i === sel}">${shape(loopLine(l), { color: INK })}<span class="grow"><b class="t">${esc(title(l))}</b><span class="s">${l.good} km di strade belle, ${l.curves} curve${l.hours ? ` · circa ${hrs(l.hours)} di guida` : ''}</span></span><span class="k"><b>${l.km}</b><span>km</span></span></button>
         ${i !== sel ? '' : `<ol class="stops">${l.stops.map(s => `<li><a href="#/strada/${s.r.id}"><b>${esc(roadName(s.r))}</b><span class="small muted">${fmt1(s.r.km).replace(/,0$/, '')} km · ${s.r.curves} curve</span></a></li>`).join('')}</ol>
         <button class="btn primary block" data-go>${I.pin} Portami col navigatore</button>
@@ -305,7 +305,7 @@ export async function viewExplore(app, { params: [tab0] }) {
     const got = await api.searchPublic({ q: S.q || null, sort: S.rsort === 'near' && !at ? 'recent' : S.rsort, min_km: 0.5, lim: 30, off, near_lat: at?.lat ?? null, near_lon: at?.lon ?? null, since: S.period === 'all' ? null : new Date(Date.now() - (+S.period) * 864e5).toISOString() });
     if (dead || n !== seq) return;
     rows = rows.concat(got); off += got.length;
-    $('#res').innerHTML = rows.length ? `<p class="small muted">I giri che i piloti hanno reso pubblici.${at ? ` Distanze da ${esc(where())}.` : ''}</p><div class="list">${rows.map(r => rideItem(r, { showOwner: true, extra: r.km_away != null ? `a ${fmtInt(r.km_away)} km` : '' })).join('')}</div>${got.length === 30 ? '<button class="btn block" id="more" style="margin-top:10px">Altri giri</button>' : ''}`
+    $('#res').innerHTML = rows.length ? `<p class="small muted">I giri che i piloti hanno reso pubblici.${at ? ` Distanze ${esc(from())}.` : ''}</p><div class="list">${rows.map(r => rideItem(r, { showOwner: true, extra: r.km_away != null ? `a ${fmtInt(r.km_away)} km` : '' })).join('')}</div>${got.length === 30 ? '<button class="btn block" id="more" style="margin-top:10px">Altri giri</button>' : ''}`
       : `<p class="empty">${S.q || S.period !== 'all' ? 'Nessun giro con questi filtri.' : 'Ancora nessun giro pubblico.'}</p>`;
     if ($('#more')) $('#more').onclick = () => giri(true);
     rides2map(!more);

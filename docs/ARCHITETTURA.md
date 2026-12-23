@@ -22,10 +22,10 @@ GitHub Pages serve i file così come sono (nessuna build).
 |---|---|
 | `js/app.js` | Avvio, tabella `ROUTES` (hash `#/...`), barra di navigazione unica (`nav(tab)`), `topbar()`, ridisegno "soft" quando arrivano dati nuovi, ascolto realtime delle notifiche, ricarica quando il service worker ha una versione nuova (mai durante un giro). |
 | `js/api.js` | Tutto l'accesso a Supabase. `cached(name, fn)` = letture con cache in memoria + `localStorage` (`piega_cache`), la pagina si disegna subito coi dati vecchi e si ridisegna se cambiano (`onFresh`). **Ogni scrittura chiama `changed()`**. Anche upload dei giri in sospeso, diagnostica, funzioni admin. |
-| `js/ui.js` | `$`, `esc` (sempre per l'HTML!), toast, `sheet`/`confirmBox`/`promptBox`, formati numerici italiani, icone `I`, `isComputer()`, il segno `LOGO` e la striscia della piega `leanStrip` (firma dell'identità). |
+| `js/ui.js` | `$`, `esc` (sempre per l'HTML!), toast, pannelli (`sheet`/`confirmBox`/`promptBox`: nome, fuoco, Tab ed Esc sono già a posto), campo password con «Mostra» (`pwField`), formati numerici italiani, icone `I`, `isComputer()`, il segno `LOGO` e la striscia della piega `leanStrip` (firma dell'identità). |
 | `js/views/home.js` | Home: cosa fare adesso, massimi e andamento degli ultimi 10 giri, inviti, scadenze della moto. |
 | `js/views/misc.js` | Accesso/registrazione/recupero (con il video di presentazione, `media/`), notifiche, allarme, «segui» (`viewFollow`). |
-| `js/views/settings.js` | Impostazioni, una riga per argomento con la sua pagina. |
+| `js/views/settings.js` | Impostazioni, una riga per argomento con il suo pannello; in «I tuoi dati» (`dataSheet`) chi vede che cosa, i giri in un file, la cancellazione dell'account. |
 | `js/cockpit.js` | Il cruscotto, uno solo: markup (`cockpitHTML`), scrittura dei valori (`cockpitUI`) e mappa con la strada davanti in alto (`roadMap`). Lo usano il pilota (`record.js`) e chi segue il link (`viewFollow` in `misc.js`). |
 | `js/views/start.js` | Preparazione del giro: calibrazione e passi facoltativi, moto, fantasma, percorso, voce, chi ti segue. Su computer mostra solo la spiegazione. |
 | `js/views/record.js` | Il giro: sensori → cruscotto, posizione live, diretta per chi segue, compagni dell'uscita sulla mappa, voce fra piloti, allarme caduta, salvataggio. |
@@ -52,7 +52,8 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/diag.js` | Registrazione diagnostica (dati grezzi su IndexedDB, compressi, invio a pezzi) e misure di consumo. |
 | `js/charts.js`, `js/map.js` | Grafici su canvas con cursore sovrapposto; piega del cruscotto ad arco di segmenti (`leanGaugeSVG`, `setLeanGauge`, `setLeanMax`) e molla smorzata `follower` per i segmenti e il pallino G; mappa Leaflet (OSM scurita, o CARTO con chiave). |
 | `js/idb.js` | IndexedDB `chunks`/`meta` (giro in corso, sopravvive a chiusure), `pending` (giri da caricare), `diag`/`diagmeta`. |
-| `sw.js` | Cache dell'app (`CACHE`, **da cambiare a ogni pubblicazione**, e `SHELL` deve elencare ogni file js), tile e font, notifiche push. |
+| `sw.js` | Cache dell'app (`CACHE`, **da cambiare a ogni pubblicazione**, e `SHELL` deve elencare ogni file js), riquadri di mappa, notifiche push. |
+| `index.html` | La pagina, una sola: protezione (Content-Security-Policy), carattere e moduli dell'avvio chiesti subito (`modulepreload`, elenco rifatto da `scripts/controlla.mjs --moduli`). |
 
 ## Flussi principali
 
@@ -87,6 +88,16 @@ GitHub Pages serve i file così come sono (nessuna build).
 - **Fine giro**: `trimStill` (`js/track.js`) toglie i minuti fermi in testa e in coda e sposta `t0`; la diagnostica resta legata
   all'istante originale (`linkDiag(recT0…)`), e `scripts/ricalcola.mjs` rifà lo stesso taglio.
 - **Piega sbagliata**: `api.skipLean` scrive `skip` (intervalli in ms) nella traccia; `decode` azzera la piega lì, i dati restano.
+
+## Prima apertura e protezione della pagina
+
+- **Niente servizi di altri per disegnare la pagina**: il carattere (`vendor/fonts/`, Archivo, licenza OFL) sta in casa. La parte `archivo-ext` (lettere
+  rare) si scarica solo se serve.
+- I 43 moduli dell'avvio si chiedono tutti insieme (`modulepreload`): senza, il browser li scopre uno dentro l'altro, a scala.
+- **Content-Security-Policy** (in un `<meta>`: GitHub Pages non fa mettere intestazioni): codice solo dai file del sito, collegamenti solo ai servizi
+  elencati. Anche se un testo scritto da qualcuno sfuggisse a `esc()`, non diventerebbe codice. Un servizio nuovo va aggiunto lì.
+- **Tastiera e lettori di schermo**: a ogni pagina il titolo della scheda e il fuoco vanno sull'`h1` (`entitle` in `js/app.js`); nei pannelli
+  il fuoco entra, Tab resta dentro, Esc chiude e si torna sul comando toccato. I pannelli che non si possono saltare passano `modal`.
 
 ## Layout
 

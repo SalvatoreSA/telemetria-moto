@@ -32,7 +32,7 @@ function qualityHtml(q) {
   const n = (x, d = 0) => x == null ? '–' : Number(x).toLocaleString('it-IT', { maximumFractionDigits: d });
   const lag = q.gps?.lag;
   return `<details class="small muted"><summary>Qualità dei dati</summary><p style="margin:6px 0 0">
-    Sensori di movimento: ${n(q.imu?.hz, 1)} letture al secondo, ${n(q.imu?.gaps)} buchi oltre 50 ms (${n(q.imu?.lost_s, 1)} s).<br>
+    Sensori di movimento: ${n(q.imu?.hz, 1)} letture al secondo, ${q.imu?.gaps === 1 ? 'un buco' : n(q.imu?.gaps) + ' buchi'} oltre 50 ms (${n(q.imu?.lost_s, 1)} s).<br>
     GPS: ${n(q.gps?.hz, 2)} posizioni al secondo, precisione ${n(q.gps?.acc50, 1)} m (metà dei punti) / ${n(q.gps?.acc95, 1)} m (95%),
     ${n(q.gps?.no_speed)} senza velocità, ${n(q.gps?.coast)} estrapolate (galleria), ${n(q.gps?.rejected)} velocità scartate${lag ? `, ritardo ${n(lag.lag, 2)} s` : ''}.<br>
     ${q.blind ? `Senza GPS (posizione stimata): ${n(q.blind / 10, 1)} s.<br>` : ''}

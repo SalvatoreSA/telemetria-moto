@@ -165,6 +165,8 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
   rigenerabile nelle impostazioni; 5 codici sbagliati bloccano il recupero dell'account per un'ora.
   In più, chi lo permette dalla pagina di un gruppo può farsi reimpostare la password da chi l'ha creato
   (e riceve una notifica quando succede).
+- **I tuoi dati** (Impostazioni): che cosa si salva e chi lo vede, in parole semplici (si legge anche prima di iscriversi); tutti i tuoi giri e
+  le moto in un file; l'account si elimina da soli, con tutto quello che c'è dentro, e i gruppi creati passano ai compagni.
 - **Senza rete**: i giri restano sul telefono e si caricano appena c'è connessione; gli ultimi 12 giri aperti e le strade già
   viste si riguardano lo stesso.
 - **Reattività**: l'app si apre dalla copia salvata sul telefono, senza aspettare la rete (una
@@ -186,12 +188,13 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
 ## Documentazione per chi ci lavora
 
 `CLAUDE.md` (punto di partenza, regole fisse) e `docs/`: `ARCHITETTURA.md`, `DATI.md`, `SENSORI.md`, `STRADE.md`,
-`DECISIONI.md`, `OPERAZIONI.md`, `STATO.md`.
+`DECISIONI.md`, `OPERAZIONI.md`, `STATO.md`. In `.claude/skills/` le guide passo per passo (pubblicare, provare l'app, database,
+diagnosi di un giro, interfaccia, tecniche web, Postgres): Claude Code le carica da solo.
 
 ## Struttura
 
 - `index.html`, `css/`, `js/`: l'app (JavaScript senza build). `js/recorder.js` contiene la fusione dei sensori.
-- `vendor/`: Leaflet, supabase-js e Three.js.
+- `vendor/`: Leaflet, supabase-js, Three.js e il carattere Archivo.
 - `data/strade/`: catalogo delle strade belle e dei luoghi (`scripts/strade.mjs`), da OpenStreetMap (licenza ODbL).
 - `media/`: video di presentazione.
 - `sw.js`, `manifest.webmanifest`, `icons/`: installazione e notifiche push.
@@ -200,7 +203,9 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
   `--no-verify-jwt` perché la usa anche chi non ha fatto l'accesso) e `reset-password` (il creatore di un
   gruppo reimposta la password di un membro che glielo ha permesso).
 - `scripts/sql.sh`: esegue SQL sul progetto tramite l'API di gestione di Supabase.
-- `scripts/diag.sh`: elenca le registrazioni diagnostiche inviate e ne scarica una (`./scripts/diag.sh <id>`).
+- `scripts/diag.sh`: elenca le registrazioni diagnostiche inviate e ne scarica una (`./scripts/diag.sh <id>`); `scripts/diagnosi.sh` la analizza anche.
+- `scripts/controlla.mjs` (dimenticanze prima di pubblicare), `scripts/online.sh` (aspetta la versione nuova sul sito),
+  `scripts/consigli-db.mjs` (consigli di Supabase), `scripts/pulizia.mjs` (via gli utenti di prova).
 - `test/`: `sim-recorder.mjs` simula la fisica di una moto (curve, frenate, cadute, buche) con le
   convenzioni di Android e iPhone e controlla la fusione dei sensori, anche ripassata da un file
   diagnostico; `track-tests.mjs` controlla curve, interruzioni, GPX e confronto dei tratti (`npm test`

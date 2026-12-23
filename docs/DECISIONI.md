@@ -25,6 +25,8 @@ Le più recenti in fondo.
 | Segno distintivo: **scala graduata + tacca rossa del massimo** | Come l'angolo continuo per Apple: ripetuto ovunque (icona, cruscotto, card dei giri, home, attese a tacche). Le tacche sono vere (un grado è un grado); bianco = dove sei, rosso = massimo raggiunto. |
 | Il rosso `--max` (#ff2a3d) **solo** per il massimo raggiunto | Così quando lo vedi sai che è un record. Errori e allarme hanno il loro rosso (`--bad`, più tenue): la sicurezza viene prima. |
 | **Al box un foglio di misura, in sella uno strumento** (direzione A, dic. 2026) | Il primo passo (solo colori e segni) lasciava l'app uguale a prima. Analisi, giri e home sono un foglio chiaro (carta, inchiostro nero, righe e righelli, niente riquadri, un numero enorme per schermata, carta millimetrata solo dove si misura, mappa in bianco e nero); cruscotto e allarme restano neri (di notte non abbagliano). Confronto con l'alternativa "tutto nero": https://claude.ai/artifact/LBfWQiqPZV5ZwJJwwfvLjW |
+| Sul foglio chiaro sinistra `#1c66d0`, destra `#a85200`, verde `#107a54`; sullo strumento nero quelli accesi di prima (23/12/2026) | Come testo piccolo i colori di prima si leggevano male (contrasto sotto 4,5 a 1). La tinta è la stessa, solo più scura. |
+| Etichette del cruscotto da 11 px in su | Si leggono da mezzo metro, in movimento. Più piccole solo sui telefoni stretti, dove non ci starebbero. |
 | Colori: carta `#f7f7f4`, inchiostro `#111214`, sinistra blu / destra ambra solo per i dati | L'arancio di prima era molto vicino a quello di una marca di moto. I pulsanti principali sono neri sul foglio, bianchi sullo strumento. Sotto la barra di stato una fascia nera (iOS scrive l'ora in bianco). |
 | Carattere: **Archivo** (larghezza variabile) | Stretto e pesante per i numeri (cifre larghe uguali), normale per le parole. Niente maiuscolo spaziato. |
 | Voce: telemetrista | Prima il numero, niente punti esclamativi né complimenti, margine d'errore dichiarato, misurato distinto da calcolato. |
@@ -47,6 +49,8 @@ Le più recenti in fondo.
 | Preparazione: **Via** subito, sotto una riga per ogni scelta col suo valore di adesso | Prima di partire si ha il casco in mano: chi non cambia niente fa un tocco solo. |
 | Un pulsante nero solo per pagina | È la cosa da fare adesso; il resto è testo o contorno. |
 | Voce fra piloti da telefono a telefono, senza registrare niente | Il server vede solo gli accordi per collegarsi; se il collegamento diretto non riesce passano i pacchetti di voce, mai salvati. Nessun server di appoggio a pagamento. |
+| Chi si cancella non lascia niente; i suoi gruppi passano a chi c'è da più tempo (23/12/2026) | Un'app che tiene posizioni deve lasciare andare via chi vuole. Gli altri non perdono l'uscita né i loro giri per colpa di chi se ne va. |
+| «I tuoi dati» dice in parole semplici chi vede che cosa, anche prima di iscriversi | Non è un'informativa legale: se Piega si apre a molte persone ne servirà una scritta da chi se ne intende. |
 | Voce spenta di serie, parla solo a curva finita | Non deve distrarre in piega; il fischio è un limite scelto dal pilota. |
 | Senza calibrazione si parte lo stesso; l'avvio resta un tocco | Si calibra da sola. Il permesso dei sensori su iPhone chiede un tocco: niente avvio automatico, ma i minuti fermi si tagliano. |
 | Frase guida: "Un grado alla volta" | Criterio per decidere cosa mostrare: ogni schermata dice di quanto sei migliorato, o dove. Non uno slogan da stampare ovunque. |
@@ -68,6 +72,9 @@ Le più recenti in fondo.
 | Diagnostica facoltativa con dati grezzi, ultime 5 per persona sul server | Analizzare giri veri senza appesantire il database. |
 | Strade, percorsi e forma vera da **OpenStreetMap**, calcolati prima o sul telefono (23/12/2026) | Nessuna chiave, nessun servizio di percorsi, nessun costo, funziona anche senza rete dove si è già passati. Dettagli in `docs/STRADE.md`. |
 | Foto rifatte sul telefono prima di caricarle | Tolgono posizione, data e modello del telefono nascosti nel file. |
+| Carattere nel sito (`vendor/fonts/`), non da Google (23/12/2026) | Nessuno viene a sapere chi apre Piega, funziona anche alla prima apertura con rete lenta, e la pagina può rifiutare tutto ciò che viene da fuori. |
+| Protezione della pagina (Content-Security-Policy) | L'app mostra testi scritti da altri: se uno sfuggisse a `esc()`, non diventerebbe codice. |
+| Skill del progetto in `.claude/skills/`, nel repository | Valgono in ogni conversazione nuova, su qualunque computer, senza installare niente. |
 | Three.js in `vendor/`, fuori da `SHELL` (22/12/2026) | 173 kB compressi che servono solo a chi apre il replay 3D: si scarica alla prima apertura e poi resta in cache. |
 | Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
 | Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |

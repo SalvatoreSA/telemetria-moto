@@ -2,6 +2,10 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<!-- Da dove può arrivare il codice (solo da qui) e a chi può parlare la pagina: se qualcuno riuscisse a infilare uno script
+     in un nome o in un titolo, il browser non lo esegue e non lascia uscire l'accesso di chi guarda. Un servizio nuovo va
+     aggiunto qui, altrimenti è bloccato. GitHub Pages non permette intestazioni proprie, perciò sta nella pagina. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; worker-src 'self'; media-src 'self' blob:; img-src 'self' data: blob: https://cipomofjapihjneruiqg.supabase.co https://tile.openstreetmap.org https://*.basemaps.cartocdn.com; connect-src 'self' https://cipomofjapihjneruiqg.supabase.co wss://cipomofjapihjneruiqg.supabase.co https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://tiles.openfreemap.org https://tiles.mapterhorn.com https://elevation-tiles-prod.s3.amazonaws.com https://api.open-meteo.com https://archive-api.open-meteo.com; form-action 'self'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Piega · telemetria moto</title>
 <meta name="description" content="Telemetria per moto dal telefono: velocità, piega, forze G, giri da soli e in gruppo.">
@@ -25,14 +29,59 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<link rel="preload" href="vendor/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="css/app.css">
+<!-- prima visita più veloce: i moduli si chiedono tutti insieme, invece di scoprirli uno dentro l'altro
+     (l'elenco è quello che importa js/app.js: lo controlla scripts/controlla.mjs, che sa anche riscriverlo) -->
+<!-- moduli -->
+<link rel="modulepreload" href="js/api.js">
+<link rel="modulepreload" href="js/ui.js">
+<link rel="modulepreload" href="js/idb.js">
+<link rel="modulepreload" href="js/views/start.js">
+<link rel="modulepreload" href="js/views/record.js">
+<link rel="modulepreload" href="js/views/rides.js">
+<link rel="modulepreload" href="js/views/ride.js">
+<link rel="modulepreload" href="js/views/explore.js">
+<link rel="modulepreload" href="js/views/road.js">
+<link rel="modulepreload" href="js/views/groups.js">
+<link rel="modulepreload" href="js/views/home.js">
+<link rel="modulepreload" href="js/views/settings.js">
+<link rel="modulepreload" href="js/views/misc.js">
+<link rel="modulepreload" href="js/views/admin.js">
+<link rel="modulepreload" href="js/views/garage.js">
+<link rel="modulepreload" href="js/config.js">
+<link rel="modulepreload" href="js/track.js">
+<link rel="modulepreload" href="js/sketch.js">
+<link rel="modulepreload" href="js/recorder.js">
+<link rel="modulepreload" href="js/coach.js">
+<link rel="modulepreload" href="js/voice.js">
+<link rel="modulepreload" href="js/radio.js">
+<link rel="modulepreload" href="js/route.js">
+<link rel="modulepreload" href="js/bikes.js">
+<link rel="modulepreload" href="js/cockpit.js">
+<link rel="modulepreload" href="js/ghost.js">
+<link rel="modulepreload" href="js/map.js">
+<link rel="modulepreload" href="js/diag.js">
+<link rel="modulepreload" href="js/recap.js">
+<link rel="modulepreload" href="js/score.js">
+<link rel="modulepreload" href="js/charts.js">
+<link rel="modulepreload" href="js/roads.js">
+<link rel="modulepreload" href="js/weather.js">
+<link rel="modulepreload" href="js/tyre.js">
+<link rel="modulepreload" href="js/photos.js">
+<link rel="modulepreload" href="js/views/ride-sheets.js">
+<link rel="modulepreload" href="js/mvt.js">
+<link rel="modulepreload" href="js/places.js">
+<link rel="modulepreload" href="js/terrain.js">
+<link rel="modulepreload" href="js/garage.js">
+<link rel="modulepreload" href="js/polyline.js">
+<link rel="modulepreload" href="js/voice-gate.js">
+<link rel="modulepreload" href="js/roadnet.js">
+<!-- /moduli -->
 </head>
 <body>
-<div id="app"></div>
+<main id="app"></main>
 <noscript><p style="padding:20px">Piega ha bisogno di JavaScript.</p></noscript>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>

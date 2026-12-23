@@ -1,15 +1,15 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v39';
-// tile delle mappe e font: cache separate. 'piega-tiles' (vecchia) conteneva le tile CARTO con la
-// filigrana "API KEY REQUIRED" e viene buttata all'aggiornamento.
-const TILES = 'piega-tiles-2', FONTS = 'piega-fonts';
+const CACHE = 'piega-v40';
+// tile delle mappe: cache a parte, che resta fra una versione e l'altra. 'piega-tiles' (vecchia) conteneva le tile CARTO
+// con la filigrana "API KEY REQUIRED" e viene buttata all'aggiornamento.
+const TILES = 'piega-tiles-2';
 // Catalogo delle strade belle (data/strade/, 3 MB in 204 file): si tiene quello che si apre, e resta anche dopo un
 // aggiornamento dell'app. Se si rifà il catalogo (scripts/strade.mjs) cambia questo nome.
 const ROADS = 'piega-strade-1';
 // Three.js (vendor/three.module.min.js, 700 kB) non è qui: si scarica al primo replay 3D e poi resta
 // in cache come gli altri file del sito.
 const SHELL = [
-  './', 'index.html', 'manifest.webmanifest', 'css/app.css',
+  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'vendor/fonts/archivo.woff2',
   'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js',
   'js/api.js', 'js/app.js', 'js/bike3d.js', 'js/bikes.js', 'js/charts.js', 'js/coach.js', 'js/cockpit.js',
   'js/config.js', 'js/diag.js', 'js/garage.js', 'js/ghost.js', 'js/idb.js', 'js/map.js', 'js/mvt.js', 'js/path3d.js',
@@ -30,7 +30,7 @@ self.addEventListener('install', e => {
 const SHELL_URLS = new Set(SHELL.map(u => new URL(u, self.registration.scope).href));
 self.addEventListener('activate', e => {
   // le mappe e le strade già scaricate restano anche dopo un aggiornamento dell'app
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => ![CACHE, TILES, FONTS, ROADS].includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => ![CACHE, TILES, ROADS].includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // File dell'app: dalla copia salvata, subito (l'app si apre senza aspettare la rete). La versione
@@ -40,7 +40,6 @@ self.addEventListener('activate', e => {
 // Tile delle mappe: la copia salvata se ha meno di 7 giorni (come chiede OpenStreetMap), altrimenti
 // la rete; senza rete va bene anche una copia più vecchia. Se ne tengono al massimo MAX_TILES. Vale per la mappa
 // disegnata (OpenStreetMap), per quella a linee del replay 3D (OpenFreeMap) e per il rilievo (Mapterhorn, AWS).
-// Font: prima la copia salvata (non cambiano).
 const MAX_TILES = 1500, TILE_AGE = 7 * 864e5;
 let puts = 0;
 async function trimTiles(c) {
@@ -116,15 +115,6 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (/(^|\.)tile\.openstreetmap\.org$|basemaps\.cartocdn\.com$|^tiles\.(openfreemap\.org|mapterhorn\.com)$|^elevation-tiles-prod\.s3\.amazonaws\.com$/.test(u.host)) { e.respondWith(tile(e.request)); return; }
-  if (/fonts\.(googleapis|gstatic)\.com$/.test(u.host)) {
-    e.respondWith(caches.open(FONTS).then(async c => {
-      const hit = await c.match(e.request);
-      if (hit) return hit;
-      const r = await fetch(e.request);
-      if (r.ok || r.type === 'opaque') await c.put(e.request, r.clone());
-      return r;
-    }).catch(() => fetch(e.request)));
-  }
 });
 
 self.addEventListener('push', e => {

@@ -45,24 +45,52 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 | Voce fra piloti | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/radio.js`, `js/voice-gate.js`, `api.voiceChannel` |
 | Strade belle, giro ad anello, percorsi, luoghi | `docs/STRADE.md` | `js/roads.js`, `js/roadnet.js`, `js/places.js`, `js/route.js`, `js/views/explore.js`, `js/views/road.js`, `scripts/strade.mjs` |
 | Fantasma in sella, replay 3D, video della curva | `docs/ARCHITETTURA.md` (Flussi), `docs/STRADE.md` | `js/ghost.js`, `js/path3d.js`, `js/replay3d.js`, `js/roadfit.js`, `js/world3d.js`, `js/bike3d.js` |
+| Accesso, password, «I tuoi dati», cancellazione dell'account | `docs/DATI.md` | `js/views/misc.js`, `js/views/settings.js`, `api.exportMine`, `api.deleteAccount` |
 | Cosa è fatto, cosa manca, limiti noti | `docs/STATO.md` | — |
 | Funzioni dal punto di vista di chi usa l'app | `README.md` | — |
+
+## Le skill (si caricano da sole, si usano senza chiedere)
+
+Una skill è una guida che dice **come** si fa una cosa. Quelle del progetto stanno in `.claude/skills/` e valgono in ogni conversazione su
+questo repository; le altre arrivano dall'account del proprietario e possono mancare: in quel caso si prosegue coi documenti.
+
+| Quando | Skill |
+|---|---|
+| «Pubblica», «mettilo online», lavoro finito, «vedo la versione vecchia» | `pubblica` |
+| Vedere una modifica nell'app vera, riprodurre un difetto | `prova-app` |
+| Database, regole di accesso, funzioni edge | `database`, poi `supabase-postgres-best-practices` per scrivere SQL |
+| «Ho fatto un giro», «la piega è sbagliata», sensori | `diagnosi-giro` |
+| Pagine, colori, testi, cruscotto | `interfaccia` |
+| Qualcosa che il browser forse sa già fare, lentezza, sicurezza della pagina | `web-moderno` |
+| Rivedere una schermata con occhi nuovi | `design:design-critique`, `design:accessibility-review`, `design:ux-copy` |
+| Rivedere il codice prima di pubblicare | `code-review`, `simplify`, `security-review` (se tocca accessi o dati) |
+| Grafici nuovi | `dataviz` |
+| «Cosa fanno gli altri?», priorità | `product-management:competitive-brief`, `product-management:product-brainstorming` |
+| «Mi stai solo dando ragione?» | `controllo-acquiescenza:controllo-acquiescenza` |
+
+Se nelle skill generiche c'è un consiglio che va contro le regole o le decisioni di questo progetto, valgono le nostre.
 
 ## Prima di chiudere un lavoro (checklist)
 
 - `npm test` (simulatore sensori + tracce): tutti i controlli devono passare.
-- Se tocchi l'interfaccia: e2e locale (`SAFE=1 node test/e2e.cjs`, con server su :8080; o solo le parti toccate, es.
-  `node test/e2e.cjs giro pc`) e guarda le schermate (`SHOTS=cartella`), sia telefono sia PC.
-- Se tocchi il database: migrazione nuova + registrata + `node test/backend.mjs` + riassunto al proprietario.
+- `node scripts/controlla.mjs`: le dimenticanze che romperebbero l'app o le regole del proprietario (moduli, `SHELL`, `CACHE`, protezione
+  della pagina, segreti, migrazioni, documenti). Con `--rete` guarda anche database e sito.
+- Se tocchi l'interfaccia: `node test/guarda.cjs <pagine>` (schermate e misure: scritte, tocchi, contrasti; per il cruscotto anche
+  `node test/cruscotto.cjs`, 65 casi in dieci secondi), poi l'e2e locale
+  (`SAFE=1 node test/e2e.cjs`, con server su :8080; o solo le parti toccate, es. `node test/e2e.cjs giro pc`) e **guarda** le schermate, telefono e PC.
+- Se tocchi il database: migrazione nuova + registrata + `node test/backend.mjs` + `node scripts/consigli-db.mjs` + riassunto al proprietario.
 - **Cambia `CACHE` in `sw.js`** a ogni pubblicazione (altrimenti i telefoni tengono la versione vecchia); i file js nuovi vanno in `SHELL`.
 - Aggiorna i documenti toccati (questo file, `docs/*`, `README.md`) e `docs/STATO.md`.
-- Commit in italiano, push su `main`, verifica che Pages serva il nuovo `sw.js`, e2e sul sito vero,
-  poi cancella gli utenti di prova `zz_…`. Dettagli in `docs/OPERAZIONI.md`.
+- Commit in italiano, push su `main`, `scripts/online.sh` (aspetta che Pages serva la versione nuova), e2e sul sito vero,
+  poi `node scripts/pulizia.mjs` toglie gli utenti di prova `zz_…`. Dettagli in `docs/OPERAZIONI.md`.
 
 ## Trappole note (lette tutte almeno una volta)
 
 - Le viste importano `nav`/`topbar` da `js/app.js` (import circolari voluti: funzionano perché usati solo a runtime).
 - `api.cached(...)` tiene i dati anche in `localStorage` (`piega_cache`): ogni scrittura deve chiamare `changed()`.
+- La pagina ha una protezione (Content-Security-Policy in `index.html`): un servizio esterno nuovo, uno script scritto nell'HTML o un
+  `onclick="…"` vengono bloccati **in silenzio**. Il servizio nuovo va aggiunto lì; `scripts/controlla.mjs` se ne accorge.
+- `js/ui.js` e `js/map.js` li legge anche Node (`npm test`): niente `document` o `L` fuori dalle funzioni.
 - `#app` è l'unico elemento che scorre (fix per iOS a schermo intero): non far scorrere `body`.
 - Il cruscotto (`.dash`) gira al contrario dello schermo per tenere fermo l'orientamento: le misure
   si prendono dal cruscotto, non dalla finestra.

@@ -219,7 +219,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     if (br.mid) parts.push(br.mid.g >= BRAKE_G ? `poi freni di nuovo a metà curva (${fmt2(br.mid.g)} G)` : `poi rallenti di nuovo a metà curva (${fmt2(br.mid.g)} G, gas chiuso o freno)`);
     parts.push(gas == null ? 'non riapri il gas in uscita' : gas <= 0.3 ? 'riapri il gas già alla corda' : `riapri il gas ${fmtS(gas)} s dopo la corda`);
     parts.push(`esci a ${fmtInt(c.vOut)} km/h`);
-    const side = c.dir < 0 ? '#1f6fe0' : '#b86e00', on = i => setCursor(i0 + i), xl = `${fmtS(x[x.length - 1] / 1000)} s`;
+    const side = c.dir < 0 ? '#1c66d0' : '#a85200', on = i => setCursor(i0 + i), xl = `${fmtS(x[x.length - 1] / 1000)} s`;
     // gli altri giri sulla stessa curva: si leggono nello stesso punto della strada, non allo stesso istante
     const oth = cmps.map(o => ({ o, r: onCurve(o, c) })).filter(q => q.r);
     const row = (name, col, lean, v, out, dt) => `<div role="row"><span role="cell"><i style="background:${col}"></i>${esc(name)}</span><b role="cell">${fmtInt(lean)}°</b><b role="cell">${fmtInt(v)}</b><b role="cell">${fmtInt(out)}</b><b role="cell"${dt == null ? '' : ` style="color:${dt > 0.05 ? 'var(--ok)' : dt < -0.05 ? 'var(--bad)' : 'inherit'}"`}>${dt == null ? '' : signed(dt)}</b></div>`;

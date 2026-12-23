@@ -229,6 +229,27 @@ await A2.from('rides').delete().eq('id', rb); await B.from('rides').delete().eq(
   await A2.from('groups').delete().eq('id', g2);
 }
 
+// ---------------------------------------------------------------- cancellarsi: via tutto il proprio, ai compagni resta il gruppo
+{
+  const c = await user('c'), C = c.c, g3 = crypto.randomUUID(), s3 = crypto.randomUUID(), solo = crypto.randomUUID(), rc = crypto.randomUUID(), rb = crypto.randomUUID();
+  await C.from('groups').insert([{ id: g3, name: 'Comune' }, { id: solo, name: 'Solo mio' }]); await C.from('group_sessions').insert({ id: s3, group_id: g3, name: 'Uscita' });
+  const cd = (await C.from('groups').select('invite_code').eq('id', g3).single()).data?.invite_code; await B.rpc('join_group', { code: cd }); await A2.rpc('join_group', { code: cd });
+  await B.from('rides').insert({ id: rb, title: 'di B', group_id: g3, session_id: s3, started_at: now, ended_at: now });
+  await C.from('rides').insert({ id: rc, title: 'di C', visibility: 'public', started_at: now, ended_at: now });
+  const file = `${c.id}/${rc}/a.jpg`; await C.storage.from('foto').upload(file, new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' }), { contentType: 'image/jpeg' });
+  ok('senza account non si cancella niente', !!(await anon.rpc('delete_my_account')).error);
+  ok('con una foto ancora lì ci si ferma', /photos_left/.test((await C.rpc('delete_my_account')).error?.message || ''));
+  await C.storage.from('foto').remove([file]);
+  const del = await C.rpc('delete_my_account'); ok('C si cancella', !del.error, del.error?.message);
+  ok('non rientra', !!(await client().auth.signInWithPassword({ email: `${c.username}@${LOGIN_DOMAIN}`, password: 'provaprova1' })).error);
+  ok('profilo e giro pubblico spariti', rows(await B.from('profiles').select('id').eq('id', c.id)) === 0 && rows(await B.from('rides').select('id').eq('id', rc)) === 0);
+  const g = (await B.from('groups').select('owner_id, group_members(user_id, role)').eq('id', g3).maybeSingle()).data;
+  ok('il gruppo passa a chi c\'è da più tempo', g?.owner_id === b.id && g.group_members.length === 2 && g.group_members.find(m => m.user_id === b.id)?.role === 'owner', JSON.stringify(g));
+  ok('con l\'uscita e i giri degli altri', (await B.from('rides').select('session_id').eq('id', rb).single()).data?.session_id === s3);
+  ok('e chi lo riceve lo sa', rows(await B.from('notifications').select('id').eq('url', `#/gruppo/${g3}`).like('title', '%adesso è tuo')) === 1);
+  await B.from('groups').delete().eq('id', g3); await B.from('rides').delete().eq('id', rb);
+}
+
 // ---------------------------------------------------------------- backoffice: solo amministratori
 ok('un utente normale non è admin', (await B.rpc('is_admin')).data === false);
 for (const [f, args] of [['admin_overview', {}], ['admin_users', { q: '' }], ['admin_rides', {}], ['admin_diag', {}], ['admin_alerts', {}], ['admin_diag_part', { upload: gid, part: 0 }]]) {

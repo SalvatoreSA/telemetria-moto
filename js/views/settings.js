@@ -1,12 +1,12 @@
 // Impostazioni: una riga per cosa, col suo valore di adesso; il resto si apre in un pannello.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, shareFile, fmtDur, fmtDate, I, isStandalone, addFromShare, setRow, isComputer } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, pwField, shareFile, fmtDur, fmtDate, I, isStandalone, addFromShare, setRow, isComputer } from '../ui.js';
 import { listDiag, deleteDiag, diagBlob, diagName, blobToBase64Parts } from '../diag.js';
 import { idb } from '../idb.js';
 import { nav, topbar, refresh } from '../app.js';
 import { crashAlarm } from './record.js';
-import { showRecoveryCode } from './misc.js';
+import { showRecoveryCode, dataNotes } from './misc.js';
 import { loadCalibration, saveCalibration, signsUsable, resetGyroOrder } from '../recorder.js';
 import { BASEMAP } from '../map.js';
 
@@ -30,6 +30,7 @@ export async function viewSettings(app, { params: [open] }) {
       ${pc && !diags.length ? '' : setRow('diag', 'Registrazioni diagnostiche', diags.length ? `${diags.length}, ${mb(diags.reduce((s, d) => s + (d.bytes || 0), 0))}` : 'Nessuna')}</div>
     <h3>Le tue cose</h3><div class="setl">
       <a class="setr" href="#/garage"><span class="n">Garage</span><span class="v">${bikes.length ? esc(bikes.map(b => b.name).join(', ')) : 'Aggiungi la moto'}</span></a>
+      ${setRow('data', 'I tuoi dati', 'Chi li vede, scarica, elimina')}
       ${admin ? '<a class="setr" href="#/admin"><span class="n">Backoffice</span><span class="v">Utenti, giri, diagnostica</span></a>' : ''}</div>
     <button class="btn danger block" id="out" style="margin-top:26px">Esci dall'account</button>
     <p class="small muted" style="margin-top:20px">Piega. Mappe © ${BASEMAP.credit.replace(', ', ', © ')}. Strade: OpenFreeMap © OpenMapTiles. Meteo: Open-Meteo.</p>
@@ -59,7 +60,7 @@ export async function viewSettings(app, { params: [open] }) {
       });
     },
     alarm: () => crashAlarm({ test: true }),
-    diag: diagSheet,
+    diag: diagSheet, data: dataSheet,
   };
   $$('[data-k]').forEach(b => b.onclick = async () => { try { await PANEL[b.dataset.k](); } catch (e) { toast(api.errText(e)); } });
   const sw = $('[data-sw=push]');
@@ -70,6 +71,31 @@ export async function viewSettings(app, { params: [open] }) {
   };
   $('#out').onclick = async () => { if (await confirmBox('Uscire dall\'account su questo dispositivo?', 'Esci')) { await api.signOut(); go('#/accedi'); } };
   if (open === 'codice' && !hasCode) { history.replaceState(null, '', '#/impostazioni'); PANEL.code(); }
+}
+
+// Che cosa c'è di mio, chi lo vede, portarselo via, cancellarsi.
+function dataSheet() {
+  sheet(`<h2>I tuoi dati</h2>${dataNotes()}<div class="stack" style="margin-top:16px"><button class="btn" id="exp">Scarica giri e moto</button><button class="btn danger" id="del">Elimina l'account</button><button class="btn primary" data-close>Chiudi</button></div>`, (el, close) => {
+    const ex = el.querySelector('#exp');
+    ex.onclick = async () => {
+      ex.disabled = true;
+      try { await shareFile(await api.exportMine(k => { ex.textContent = `Preparo… ${Math.round(k * 100)}%`; }), `piega-${me.profile.username}.json`); } catch (e) { toast(api.errText(e)); }
+      ex.disabled = false; ex.textContent = 'Scarica giri e moto';
+    };
+    el.querySelector('#del').onclick = () => { close(); deleteSheet(); };
+  });
+}
+function deleteSheet() {
+  sheet(`<form id="xf" class="stack"><h2>Elimina l'account</h2>
+    <p style="margin:0">Se ne vanno tutti i tuoi giri, le foto, le moto e le scadenze. <b>Non si recupera</b>, nemmeno chiedendolo. I gruppi che hai creato passano a chi c'è da più tempo.</p>
+    ${pwField('xp', 'La tua password')}<p class="err small" id="xe" role="alert" style="margin:0"></p>
+    <div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn danger grow" id="xok">Elimina tutto</button></div></form>`, (el, close) => {
+    el.querySelector('#xf').onsubmit = async e => {
+      e.preventDefault(); const b = el.querySelector('#xok'), err = el.querySelector('#xe'); b.disabled = true; b.textContent = 'Elimino…'; err.textContent = '';
+      try { await api.deleteAccount(el.querySelector('#xp').value); close(); go('#/accedi'); toast('Account eliminato.', 4000); }
+      catch (x) { err.textContent = /Invalid login/.test(x?.message) ? 'Password sbagliata.' : api.errText(x); b.disabled = false; b.textContent = 'Elimina tutto'; }
+    };
+  }, { modal: true });
 }
 
 // Dati grezzi dei sensori salvati sul telefono: si mandano per rifare i conti di un giro, o si tolgono.

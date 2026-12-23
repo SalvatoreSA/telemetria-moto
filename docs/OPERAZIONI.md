@@ -7,8 +7,7 @@ Serve una sessione di Claude Code (meglio nel cloud) con:
 - rete verso: `salvatoresa.github.io`, `cipomofjapihjneruiqg.supabase.co`, `api.supabase.com`,
   `tile.openstreetmap.org` e `*.basemaps.cartocdn.com` (mappe nelle prove), `tiles.openfreemap.org`,
   `tiles.mapterhorn.com` e `elevation-tiles-prod.s3.amazonaws.com` (strade, forma vera e rilievo), `api.open-meteo.com` (meteo),
-  `fonts.googleapis.com` e `fonts.gstatic.com` (carattere), `api.openstreetmap.org` (verifica della piega con le strade vere,
-  `test/valida-osm.mjs`), più npm;
+  `api.openstreetmap.org` (verifica della piega con le strade vere, `test/valida-osm.mjs`), più npm;
 - un **segreto di rete per `api.supabase.com`** (token personale di Supabase) salvato nell'ambiente:
   il proxy lo aggiunge da solo. Per questo gli script usano `Authorization: Bearer proxy-injected`
   e la CLI un token finto in `SUPABASE_ACCESS_TOKEN` (`sbp_` seguito da 40 zeri: il proxy lo sostituisce).
@@ -22,7 +21,11 @@ Prima cosa da fare: leggere `CLAUDE.md`, poi `docs/STATO.md`, poi il documento d
 | Comando | Cosa prova | Quando |
 |---|---|---|
 | `npm test` | simulatore sensori (216) + tracce, fantasma, strade, voce, forma della strada (97) | sempre |
-| `NODE_USE_ENV_PROXY=1 node test/backend.mjs` | regole di accesso e funzioni sul backend vero, 112 controlli (crea utenti `zz_…`) | se cambi database o `api.js` |
+| `NODE_USE_ENV_PROXY=1 node test/backend.mjs` | regole di accesso e funzioni sul backend vero, 120 controlli (crea utenti `zz_…`) | se cambi database o `api.js` |
+| `node scripts/controlla.mjs` | le dimenticanze: moduli e `SHELL`, `CACHE`, protezione della pagina, variabili del css, segreti, regole del proprietario, migrazioni, documenti (`--rete`: anche database e sito) | sempre, prima di pubblicare |
+| `node test/guarda.cjs home giro …` | apre le pagine con un utente di prova, le fotografa e misura scritte piccole, tocchi piccoli, contrasti, cose che escono di lato (`--tel --piccolo --land --pc`; `pagina@[selettore]` tocca prima un comando) | mentre lavori all'interfaccia |
+| `node test/cruscotto.cjs [cartella]` | lo strumento su 13 schermi (piccoli, dentro il browser, girati) e in 5 modi (solo, fantasma, link, gruppo, diretta): velocità, piega, massimi e pulsante per fermare interi e mai coperti. Dieci secondi, senza database | se tocchi il cruscotto o il suo css |
+| `node scripts/consigli-db.mjs` | i consigli di Supabase su sicurezza e velocità, senza quelli già guardati | se cambi il database |
 | `SAFE=1 node test/e2e.cjs` | l'app intera nel browser, a parti (sotto), con le tacche di iPhone simulate | se cambi l'interfaccia |
 | `node test/perf.cjs` | reattività su telefono lento simulato | se cambi caricamenti, grafici, mappa |
 | `node test/replay.mjs file.json.gz` | ripassa un giro vero nel registratore | se cambi i sensori |
@@ -37,21 +40,18 @@ Per una parte sola: `node test/e2e.cjs giro`. `PAR=1` ne lancia una alla volta (
 backoffice: per qualche secondo dà il ruolo di amministratore a un utente di prova nel database vero, quindi si usa **solo con il
 permesso del proprietario** (dalle sessioni automatiche viene bloccata).
 
-**Pulizia dopo backend/e2e** (sempre):
-```
-./scripts/sql.sh -c "delete from auth.users where email like 'zz\_%@users.piega.app'"
-./scripts/sql.sh -c "select username, created_at from public.profiles order by 2"   # restano solo le persone vere, nessun zz_
-```
+**Pulizia dopo backend/e2e** (sempre): `node scripts/pulizia.mjs --prova` dice che cosa toglierebbe, senza `--prova` lo toglie (prima le foto,
+con l'API dell'archivio, poi gli utenti `zz_…`) e scrive chi resta: solo le persone vere.
 
 ## Pubblicazione
 
-1. Cambia `CACHE` in `sw.js` (`piega-vN` → `piega-vN+1`); se hai aggiunto un file js, mettilo in `SHELL`.
+1. Cambia `CACHE` in `sw.js` (`piega-vN` → `piega-vN+1`); se hai aggiunto un file js, mettilo in `SHELL`; se serve già all'avvio,
+   `node scripts/controlla.mjs --moduli` rifà l'elenco in `index.html`. Poi `node scripts/controlla.mjs --rete`.
    Se hai rifatto il catalogo delle strade (`scripts/strade.mjs`) cambia anche `ROADS`: è una copia a parte, che altrimenti resta quella vecchia.
 2. Commit in italiano (autore `Claude <noreply@anthropic.com>` se lo fa l'assistente), push su `main`:
    `git -c push.negotiate=true push -u origin main` (riprova se la rete cade).
-3. Attendi GitHub Pages: `curl -s "https://salvatoresa.github.io/telemetria-moto/sw.js?x=$RANDOM" | head -3`
-   finché compare il nuovo `CACHE`.
-4. E2E sul sito vero, poi pulizia utenti `zz_…`.
+3. `./scripts/online.sh` aspetta che GitHub Pages serva il `CACHE` di questa cartella (di solito meno di un minuto).
+4. E2E sul sito vero, poi `node scripts/pulizia.mjs`.
 5. I telefoni prendono la versione nuova da soli alla prossima apertura (mai durante un giro).
 
 ## Database
@@ -72,8 +72,8 @@ permesso del proprietario** (dalle sessioni automatiche viene bloccata).
 
 1. La registrazione diagnostica è attiva di serie; dopo il giro il pilota la invia
    (Impostazioni → Registrazioni diagnostiche).
-2. Scaricala dal backoffice (`#/admin` → Diagnostica) o con `./scripts/diag.sh` (elenco) e
-   `./scripts/diag.sh <id> cartella`.
+2. `./scripts/diagnosi.sh` mostra le ultime inviate; `./scripts/diagnosi.sh <id>` la scarica, la ripassa nel registratore e la confronta col giro
+   salvato. A mano: backoffice (`#/admin` → Diagnostica) o `./scripts/diag.sh <id> cartella`. Come leggere i numeri: skill `diagnosi-giro`.
 3. `node test/replay.mjs file.json.gz` (opzioni `--csv`, `--da-zero` per imparare tutto da capo).
 4. Ricalcolo di un giro salvato quando migliora la fusione: `node scripts/ricalcola.mjs file.json.gz --sql giro.sql`
    (stampa cosa cambia; l'SQL copia prima traccia e riga in `ride_tracks_backup`), poi si applica con il comando

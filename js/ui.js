@@ -4,29 +4,48 @@ export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const go = h => { if (location.hash !== h) location.hash = h; else window.dispatchEvent(new HashChangeEvent('hashchange')); };
 
+// Il riquadro degli avvisi c'è dall'inizio, vuoto: un lettore di schermo legge ciò che cambia lì dentro, non ciò che nasce.
 let toastT;
-export function toast(msg, ms = 2800) {
+export function toastBox() {
   let el = $('.toast');
   if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
-  el.textContent = msg; el.hidden = false;
+  return el;
+}
+export function toast(msg, ms = 2800) {
+  const el = toastBox();
+  el.textContent = msg;
   el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');  // riparte l'animazione
-  clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, ms);
+  clearTimeout(toastT); toastT = setTimeout(() => { el.textContent = ''; }, ms);
 }
 
-// modal: un tocco fuori dal pannello non lo chiude (si chiude solo con i suoi pulsanti).
+// Pannello sopra la pagina. Lo chiudono i comandi con data-close, un tocco fuori ed Esc; con modal solo i suoi pulsanti.
+// Con la tastiera o un lettore di schermo ci si entra, ci si resta dentro e alla fine si torna dove si era.
 export function sheet(html, onMount, { modal = false, onClose } = {}) {
-  const w = document.createElement('div');
+  const w = document.createElement('div'), from = document.activeElement;
   w.className = 'sheet';
-  w.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`;
+  w.innerHTML = `<div role="dialog" aria-modal="true" tabindex="-1">${html}</div>`;
+  const box = w.firstElementChild;
+  const name = () => { const h = box.querySelector('h1, h2, h3, label, p'); if (h) box.setAttribute('aria-label', h.textContent.trim().slice(0, 120)); };
+  const keys = e => {
+    if ($$('.sheet:not(.closing)').pop() !== w) return;                            // ce n'è un altro sopra
+    if (e.key === 'Escape') { if (!modal) { e.preventDefault(); w.click(); } return; }
+    if (e.key !== 'Tab') return;
+    const F = $$('a[href], button, input, select, textarea, video[controls]', box).filter(x => !x.disabled && x.getClientRects().length), at = document.activeElement;
+    if (!F.length) e.preventDefault();
+    else if (!box.contains(at) || at === (e.shiftKey ? F[0] : F[F.length - 1]) || (e.shiftKey && at === box)) { e.preventDefault(); F[e.shiftKey ? F.length - 1 : 0].focus(); }
+  };
   // chiusura animata (il pannello scende); senza animazioni si toglie subito
   const close = () => {
     if (w.classList.contains('closing')) return;
-    w.classList.add('closing'); onClose?.();
+    w.classList.add('closing'); document.removeEventListener('keydown', keys); onClose?.();
+    // (sul telefono non si torna in un campo da scrivere: si riaprirebbe la tastiera)
+    if (from?.isConnected && w.contains(document.activeElement) && (isComputer() || !from.matches('input, textarea'))) from.focus({ preventScroll: true });
     setTimeout(() => w.remove(), reducedMotion() ? 0 : 200);
   };
   w.addEventListener('click', e => { if ((e.target === w && !modal) || e.target.closest('[data-close]')) close(); });
-  document.body.appendChild(w);
-  onMount && onMount(w.firstElementChild, close);
+  document.body.appendChild(w); document.addEventListener('keydown', keys);
+  const ready = onMount && onMount(box, close); name(); Promise.resolve(ready).then(name, () => {});
+  if (!w.contains(document.activeElement)) box.focus({ preventScroll: true });
   return close;
 }
 export function confirmBox(text, okLabel = 'Conferma', danger = false) {
@@ -38,9 +57,16 @@ export function confirmBox(text, okLabel = 'Conferma', danger = false) {
       });
   });
 }
+// Campo della password, col comando per rileggere quello che si è scritto (in guanti si sbaglia spesso)
+export const pwField = (id, label, ac = 'current-password') => `<div class="f grp"><label for="${id}">${label}</label><div class="pwd"><input type="password" id="${id}" autocomplete="${ac}" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" minlength="6" required><button type="button" data-eye="${id}" aria-label="Mostra la password">Mostra</button></div></div>`;
+const eye = (b, see) => { $('#' + b.dataset.eye).type = see ? 'text' : 'password'; b.textContent = see ? 'Nascondi' : 'Mostra'; b.setAttribute('aria-label', b.textContent + ' la password'); };
+const page = globalThis.document;               // manca quando i moduli si provano con Node
+page?.addEventListener('click', e => { const b = e.target.closest?.('[data-eye]'); if (b) eye(b, b.textContent === 'Mostra'); });
+// il portachiavi del browser propone di salvarla solo se il campo è tornato nascosto
+page?.addEventListener('submit', e => $$('[data-eye]', e.target).forEach(b => eye(b, false)), true);
 export function promptBox(label, { value = '', type = 'text', ok = 'Salva', placeholder = '' } = {}) {
   return new Promise(res => {
-    sheet(`<form id="pf" class="stack"><label class="f">${esc(label)}<input type="${type}" id="pv" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off"></label><div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">${esc(ok)}</button></div></form>`,
+    sheet(`<form id="pf" class="stack">${type === 'password' ? pwField('pv', esc(label), 'new-password') : `<label class="f">${esc(label)}<input type="${type}" id="pv" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off"></label>`}<div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">${esc(ok)}</button></div></form>`,
       (el, close) => {
         const i = el.querySelector('#pv'); setTimeout(() => i.focus(), 50);
         el.closest('.sheet').addEventListener('click', e => { if (e.target.closest('[data-close]') || e.target === el.parentElement) res(null); });

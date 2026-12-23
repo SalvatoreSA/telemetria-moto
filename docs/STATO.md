@@ -121,6 +121,18 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   **Mai provati su un telefono vero o in moto**: fantasma, replay 3D (fluidità), voce fra piloti (consumo, interfono, rete mobile), video della curva su
   iPhone, calibrazione automatica, foto dalla galleria. La prova del backoffice nel browser non è stata rifatta (vedi `docs/OPERAZIONI.md`).
 
+- **Passata di controllo con le skill (23/12/2026, v40)**, chiesta dal proprietario:
+  - **I tuoi dati** (Impostazioni): chi vede che cosa, tutti i giri e le moto in un file, cancellazione dell'account (i gruppi passano ai compagni).
+    La stessa spiegazione si legge prima di iscriversi.
+  - **Si legge e si tocca meglio**: colori di sinistra, destra e verde più scuri sul foglio chiaro, etichette del cruscotto più grandi, comandi
+    piccoli con un'area di tocco più larga, password con «Mostra», pannelli usabili da tastiera (Esc, Tab), titolo di ogni pagina.
+  - **Cruscotto intero su ogni schermo**: su un telefono basso dentro il browser il pulsante per fermare usciva sotto e, girato col fantasma,
+    la velocità veniva tagliata. Ora si stringono mappa, arco e numeri secondari, mai velocità e pulsante (`test/cruscotto.cjs`, 65 casi).
+  - **Meno dipendenze**: il carattere sta nel sito invece che da Google; la pagina carica codice solo da sé stessa (Content-Security-Policy);
+    i moduli dell'avvio si chiedono tutti insieme.
+  - **Attrezzi**: sette skill in `.claude/skills/`, `scripts/controlla.mjs`, `consigli-db.mjs`, `pulizia.mjs`, `online.sh`, `diagnosi.sh`, `test/guarda.cjs`,
+    `test/cruscotto.cjs`.
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).
@@ -168,6 +180,7 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   Realtime: circa mezzo secondo di ritardo e un tetto di traffico al mese (piano gratuito di Supabase: 2 milioni di messaggi).
 - Strade belle: il punteggio viene dalla forma, non sa niente di asfalto e traffico (li dicono i giudizi). Le strade nuove o chiuse
   arrivano solo rifacendo il catalogo.
+- L'elenco dei giri mostra gli ultimi 200, mappa e riepilogo gli ultimi 1.000 (oltre servirà un «mostra altri»); il file di «I tuoi dati» li ha tutti.
 - Giri salvati prima del 23/12: il numero di curve nell'elenco può essere diverso di una da quello della pagina del giro.
 - Fantasma: serve un giro già salvato sulla stessa strada e nello stesso verso; il distacco ha l'errore del GPS (qualche decimo).
 

@@ -50,7 +50,7 @@ export function uniqueKm(lines) {
 }
 
 // ------------------------------------------------------------------ immagine (1080 × 1350, foglio di misura)
-const INK = '#111214', PAPER = '#f7f7f4', MUTED = '#6b6e76', LEFT = '#1f6fe0', RIGHT = '#b86e00', MAX = '#ff2a3d';
+const INK = '#111214', PAPER = '#f7f7f4', MUTED = '#6b6e76', LEFT = '#1c66d0', RIGHT = '#a85200', MAX = '#ff2a3d';
 export async function recapImage({ title, who, rides, s, roads, leanMax = 45 }) {
   const W = 1080, H = 1350, M = 60, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   await Promise.all(['800 100px Archivo', '600 30px Archivo'].map(f => document.fonts.load(f, 'Piega 0123').catch(() => {})));
