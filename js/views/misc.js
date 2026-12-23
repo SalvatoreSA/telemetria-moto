@@ -12,7 +12,7 @@ import { inviteBox, answerInvites } from './groups.js';
 const PITCH = [
   ['La piega si misura', 'Dal giroscopio del telefono, curva per curva, col margine dichiarato. Non è calcolata dalla velocità.'],
   ['Il tuo fantasma sulla strada', 'Il giro migliore corre davanti a te sul cruscotto; nel casco senti gradi e distacco.'],
-  ['Rivederla in 3D', 'La tua moto, la strada vera, le colline. Anche con tre giri insieme, e da scaricare come video.'],
+  ['Rivederla in 3D', 'La tua moto sulla strada vera, e il pilota che si sporge quanto ti sei sporto tu. Anche con tre giri insieme, e da scaricare come video.'],
   ['Dove andare a curvare', 'Quasi 3.000 strade scelte dalla loro forma in tutta Italia, e giri ad anello già pronti da casa tua.'],
   ['In gruppo', 'Vi vedete sulla mappa, vi parlate nel casco, e se uno cade gli altri lo sanno.'],
 ];

@@ -808,7 +808,7 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .auth h1 { font-size: 56px; }
 .auth .seg { margin: 22px 0 16px; } .auth .btn.go { margin-top: 8px; }
 .pitch { margin-top: 44px; border-top: 1.5px solid var(--rule); }
-.pitch video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #0b0c0e; margin-top: 16px; }
+.pitch video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--bg); border: 1px solid var(--line); margin-top: 16px; }
 dl.say { margin: 6px 0 0; } dl.say > div { padding: 12px 0; border-bottom: 1px solid var(--line); }
 dl.say dt { font-weight: 650; } dl.say dd { margin: 2px 0 0; color: var(--muted); font-size: 15px; line-height: 1.45; text-wrap: pretty; }
 
