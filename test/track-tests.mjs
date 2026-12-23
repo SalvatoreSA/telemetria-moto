@@ -311,6 +311,10 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   r = go(F, 1500, rt.len); check('percorso: rientrato va avanti e finisce', r.on && r.end, `${Math.round(r.left)} m alla fine`);
   const R = new RouteFollower(line, { kind: 'road' }); r = go(R, 2500, 2380, { back: true }); const tot = R.total;
   check('percorso: una strada si può fare al contrario', R.done < tot / 2 && Math.abs(r.left - 2390) < 40, `${Math.round(r.left)} m alla fine`);
+  // una strada aperta di 2 km: chi parte dall'altro capo, ancora fermo, non l'ha «finita»; appena si muove si gira
+  const Z = new RouteFollower(line.slice(0, 81), { kind: 'road' }), z0 = rt.at(1996); let zEnd = false; for (let k = 0; k < 8; k++) zEnd ||= Z.update(z0.la, z0.lo, null).end;
+  r = go(Z, 1996, 1600, { back: true }); check('percorso: partendo dall\'altro capo non risulta già finito', !zEnd && !r.end && r.on && Math.abs(r.left - 1600) < 40, `${Math.round(r.left)} m alla fine`);
+  r = go(Z, 1600, 0, { back: true }); check('percorso: e in fondo, al contrario, finisce', r.end, `${Math.round(r.left)} m alla fine`);
   const U = new RouteFollower(line); go(U, 5, 1000); r = go(U, 1000, 850, { back: true }); const mid = r; r = go(U, 850, 1200);
   check('percorso: una breve inversione non gira l\'anello', mid.on && Math.abs(r.left - (rt.len - 1190)) < 40, `${Math.round(r.left)} m`);
   const N = new RouteFollower(line, { kind: 'road' }), far = rt.at(0), n0 = N.update(far.la - 0.02, far.lo, null);

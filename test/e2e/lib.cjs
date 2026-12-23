@@ -1,0 +1,136 @@
+// Attrezzi comuni delle prove nel browser (ogni parte è un file di questa cartella, si lancia da test/e2e.cjs).
+const { chromium } = require('playwright');
+const fs = require('fs'), path = require('path');
+const BASE = process.env.BASE || 'http://localhost:8080/';
+const SS = process.env.SHOTS || null; if (SS) fs.mkdirSync(SS, { recursive: true });
+// zone riservate di iPhone a tutto schermo: tacca in alto e barra in basso, tacca di lato in orizzontale
+const SAFE = process.env.SAFE ? `:root{--env-t:47px!important;--env-b:34px!important}
+@media (orientation: landscape){:root{--env-t:0px!important;--env-b:21px!important;--env-l:47px!important;--env-r:47px!important}}` : null;
+const RAD = Math.PI / 180, PASS = 'provaprova1', sleep = ms => new Promise(r => setTimeout(r, ms));
+const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const MIC = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'];
+
+let fails = 0, count = 0;
+const errs = [], users = [], pages = new Map();
+const ok = (label, v, extra = '') => { count++; if (!v) fails++; console.log(`${v ? 'OK  ' : 'FAIL'} ${label}${extra !== '' ? '  ·  ' + String(extra).replace(/\s+/g, ' ').slice(0, 220) : ''}`); return !!v; };
+const flat = s => (s || '').replace(/\s+/g, ' ').trim();
+
+// Contano gli errori del codice e le richieste fallite del sito e di Supabase (non quelle che cadono perché la
+// prova toglie la rete o cambia pagina). Mappe, meteo e nomi dei posti no: in alcuni ambienti di prova sono
+// bloccati, e l'app deve funzionare lo stesso.
+const OURS = u => u.startsWith(BASE) || /\.supabase\.co\//.test(u);
+function watch(page, who, allow) {
+  pages.set(who, page);
+  page.on('pageerror', e => errs.push(`${who}: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource|WebSocket connection/.test(m.text()) && !(allow && allow.test(m.text()))) errs.push(`${who}: ${m.text().slice(0, 200)}`); });
+  page.on('requestfailed', r => { if (OURS(r.url()) && !/ERR_ABORTED|ERR_INTERNET_DISCONNECTED/.test(r.failure()?.errorText || '') && !(allow && allow.test(r.url()))) errs.push(`${who}: non riuscita ${r.url()} ${r.failure()?.errorText}`); });
+  page.on('response', r => { if (r.status() >= 400 && OURS(r.url()) && !(allow && allow.test(r.url()))) errs.push(`${who}: HTTP ${r.status()} ${r.url()}`); });
+}
+
+// Un telefono (o un computer, con pc) con la sua pagina. allow: indirizzi o messaggi che in questa prova possono fallire.
+async function open(browser, { who = 'telefono', pc = false, state, geo = { latitude: 45, longitude: 9 }, allow, extra = {} } = {}) {
+  const ctx = await browser.newContext({
+    viewport: pc ? { width: 1440, height: 900 } : { width: 390, height: 844 }, hasTouch: !pc, isMobile: !pc,
+    permissions: ['geolocation', ...(pc ? [] : ['accelerometer', 'gyroscope'])], geolocation: { accuracy: 5, ...geo }, storageState: state, ...extra,
+  });
+  if (!pc) await ctx.addInitScript(() => Object.defineProperty(window, 'orientation', { configurable: true, get: () => window.__ang || 0 }));  // verso dello schermo: 0 dritto, 90/270 girato
+  if (SAFE && !pc) await ctx.addInitScript(css => addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }), SAFE);
+  const page = await ctx.newPage(); watch(page, who, allow);
+  // cambio pagina: quella di prima si segna, così sel si cerca solo in quella nuova
+  const go = async (hash, sel, ms = 0) => {
+    const same = page.url() === BASE + hash; await page.evaluate(() => { for (const e of document.querySelector('#app')?.children || []) e.dataset.old = 1; }).catch(() => {});
+    if (same) await page.reload(); else await page.goto(BASE + hash);
+    if (sel) await page.waitForFunction(q => [...document.querySelectorAll(q)].some(e => !e.closest('[data-old]')), sel, { timeout: 25000 });
+    if (ms) await sleep(ms);
+  };
+  const shot = async (name, full) => {
+    if (!SS) return;
+    // la pagina scorre dentro #app: per la foto intera lo si stende per un attimo
+    if (full) await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}#app{position:static!important;overflow:visible!important}.nav{position:absolute!important}@media(min-width:960px){body:has(.nav:not([hidden])) #app{margin-left:var(--side)!important}}' }).then(h => h.evaluate(e => { e.id = 'shotfull'; }));
+    await page.screenshot({ path: path.join(SS, name + '.png'), fullPage: !!full });
+    if (full) await page.evaluate(() => document.getElementById('shotfull')?.remove());
+  };
+  // telefono girato in orizzontale, poi di nuovo dritto
+  const shotLand = async name => {
+    if (!SS) return;
+    await page.setViewportSize({ width: 844, height: 390 }); await sleep(700); await page.screenshot({ path: path.join(SS, name + '.png') });
+    await page.setViewportSize({ width: 390, height: 844 }); await sleep(400);
+  };
+  const text = async sel => flat(await page.textContent(sel).catch(() => ''));
+  const texts = async sel => (await page.$$eval(sel, e => e.map(x => x.textContent))).map(flat);
+  const close = async () => { await page.click('.sheet [data-close]'); await page.waitForSelector('.sheet', { state: 'detached', timeout: 5000 }); };
+  const download = async click => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), click()]); return { name: d.suggestedFilename(), path: await d.path() }; };
+  return { ctx, page, go, shot, shotLand, text, texts, close, download, who };
+}
+
+// Utente di prova nuovo, dalla pagina di accesso. Restituisce nome utente e codice di recupero.
+let nth = 0;
+async function signup(t, display) {
+  const user = `zz_e2${process.env.PART?.[0] || 'x'}${++nth}_${Date.now().toString(36)}`, { page } = t; users.push(user);
+  await t.go('', '#af'); await page.click('[data-m=signup]');
+  await page.fill('#u', user); if (display) await page.fill('#dn', display); await page.fill('#p', PASS); await page.click('#af button.primary');
+  await page.waitForSelector('.sheet .code', { timeout: 25000 }); const code = await t.text('.sheet .code');
+  await page.click('#done'); await page.waitForSelector('.hero', { timeout: 25000 });
+  return { user, code };
+}
+
+// Sensori finti: telefono verticale sul manubrio, imbardata impostabile (attorno all'asse y del telefono; il
+// giroscopio dà alpha, beta, gamma attorno a x, y, z come i telefoni veri). A pagina nascosta niente eventi.
+const sensors = page => page.evaluate(() => {
+  window.__sim = { yaw: 0 };
+  setInterval(() => document.visibilityState !== 'hidden' && window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+    accelerationIncludingGravity: { x: 0, y: 9.81, z: 0 }, acceleration: { x: 0, y: 0, z: 0 },
+    rotationRate: { alpha: 0, beta: window.__sim.yaw, gamma: 0 }, interval: 20 })), 20);
+});
+// cerchio verso destra di raggio R (m) a v (m/s), da 45° N 9° E: dove si è dopo t secondi
+const circle = (R, v, la0 = 45, lo0 = 9) => t => { const th = v / R * t, dn = R * Math.cos(th) - R, de = R * Math.sin(th); return { latitude: la0 + dn / 111320, longitude: lo0 + de / (111320 * Math.cos(la0 * RAD)), accuracy: 5 }; };
+// «Stop» si tiene premuto
+async function hold(page, sel) {
+  const b = await (await page.$(sel)).boundingBox();
+  await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.down(); await sleep(1800); await page.mouse.up();
+}
+
+// Giro già fatto, salvato con le funzioni dell'app e caricato. o: { title, ago (s), visibility } e una fra
+// { v, n } (cerchio di 100 m a v m/s, n campioni) e { road, v, rev } (lungo una strada del catalogo: id, oppure
+// { lat, lon } per la più bella lì attorno). Restituisce { id, road, name }.
+const saveRide = (page, o) => page.evaluate(async o => {
+  const api = await import('./js/api.js'), RAD = Math.PI / 180, S = []; let road = null, name = null;
+  if (o.road) {
+    const X = await import('./js/roads.js'), { list, byId } = await X.loadRoads(), r = typeof o.road === 'string' ? byId.get(o.road) : X.near(list, o.road.lat, o.road.lon, 40, 'best').map(q => q.r).find(q => q.km > 4 && q.km < 11);
+    await X.roadLine(r); road = r.id; name = X.roadName(r);
+    const L0 = o.rev ? r.line.slice().reverse() : r.line, kx = 111320 * Math.cos(L0[0][0] * RAD), ky = 110540, P = [];
+    // un punto ogni 2 m, linea ammorbidita su una ventina di metri, piega da velocità e raggio
+    for (let i = 1; i < L0.length; i++) { const a = [L0[i - 1][1] * kx, L0[i - 1][0] * ky], b = [L0[i][1] * kx, L0[i][0] * ky], d = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(1, Math.round(d / 2)); for (let j = 0; j < k; j++) P.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]); }
+    const soft = (A, w) => A.map((_, i) => { let x = 0, y = 0, n = 0; for (let j = Math.max(0, i - w); j <= Math.min(A.length - 1, i + w); j++) { x += A[j][0]; y += A[j][1]; n++; } return [x / n, y / n]; });
+    const Q = soft(soft(P, 5), 5), h = i => { const a = Q[Math.max(0, i - 3)], b = Q[Math.min(Q.length - 1, i + 3)]; return Math.atan2(b[0] - a[0], b[1] - a[1]); };
+    let d = 0, t = 0;
+    while (d < (Q.length - 2) * 2) {
+      const i = Math.floor(d / 2); let u = h(Math.min(Q.length - 1, i + 4)) - h(Math.max(0, i - 4)); if (u > Math.PI) u -= 2 * Math.PI; if (u < -Math.PI) u += 2 * Math.PI;
+      const K = u / 16, v = Math.min(o.v || 15, Math.sqrt(0.5 * 9.81 / Math.max(1e-4, Math.abs(K)))), g = v * v * K / 9.81;
+      S.push({ t, la: Q[i][1] / ky, lo: Q[i][0] / kx, s: v * 3.6, l: Math.atan(g) / RAD, k: Math.atan(g) / RAD, gx: g, gy: 0, al: 300 }); d += v / 10; t += 100;
+    }
+  } else {
+    const R = 100, w = o.v / R, g = o.v * w / 9.81;
+    for (let i = 0; i < o.n; i++) { const th = w * i / 10; S.push({ t: i * 100, la: 45 + (R * Math.cos(th) - R) / 111320, lo: 9 + R * Math.sin(th) / (111320 * Math.cos(45 * RAD)), s: o.v * 3.6, l: Math.atan(g) / RAD, k: Math.atan(g) / RAD, gx: g, gy: 0, al: 100 }); }
+  }
+  const id = crypto.randomUUID(), bike_id = o.bike ? (await api.garage())[0]?.id : null;
+  await api.saveRide({ id, t0: Date.now() - (o.ago || 3600) * 1000, samples: S, title: o.title, visibility: o.visibility || 'private', bike_id });
+  // il caricamento va da solo in sottofondo: si aspetta che sia finito
+  for (let i = 0; i < 60 && (await api.myPending()).some(p => p.id === id); i++) await new Promise(r => setTimeout(r, 500));
+  return { id, road, name };
+}, o);
+
+// Una parte delle prove: apre il browser, prova, chiude; se si rompe a metà fotografa le pagine aperte.
+async function part(fn, { args = [] } = {}) {
+  const t0 = Date.now(), name = process.env.PART || path.basename(process.argv[1], '.cjs');
+  const browser = await chromium.launch({ args, proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost' } : undefined });
+  try { await fn(browser); } catch (e) {
+    ok('la prova arriva in fondo', false, e.message.split('\n')[0] + ' ' + ((e.stack || '').match(/e2e\/\w+\.cjs:\d+/g) || []).filter(x => !/lib/.test(x)).slice(0, 2).join(' '));
+    for (const [who, p] of pages) if (SS && !p.isClosed()) await p.screenshot({ path: path.join(SS, `rotta-${name}-${who}.png`) }).catch(() => {});
+    for (const [who, p] of pages) if (!p.isClosed()) console.log(`     ${who}: ${p.url()} · ${flat(await p.textContent('body').catch(() => '')).slice(0, 160)}`);
+  }
+  ok('nessun errore nelle pagine', !errs.length, errs.slice(0, 6).join(' | '));
+  console.log(`— ${name}: ${count - fails}/${count} in ${Math.round((Date.now() - t0) / 1000)} s · utenti ${users.join(', ') || 'nessuno'}`);
+  await browser.close(); process.exit(fails ? 1 : 0);
+}
+module.exports = { BASE, SS, PASS, GL, MIC, ok, flat, sleep, open, signup, sensors, circle, hold, saveRide, part, errs, users, watch };

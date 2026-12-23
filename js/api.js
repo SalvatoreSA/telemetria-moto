@@ -19,10 +19,12 @@ const ERR = {
   invite_not_found: 'Invito non più valido.',
   not_group_member: 'Non fai parte di questo gruppo.',
 };
+// la richiesta non è proprio partita: manca la rete («Load failed» è come lo dice Safari)
+export const noNet = e => /Failed to fetch|NetworkError|network|Load failed/i.test((e && e.message) || String(e));
 export function errText(e) {
   const m = (e && (e.message || e.error_description || e.error)) || String(e);
   for (const k in ERR) if (m.includes(k)) return ERR[k];
-  if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Connessione assente: riprova quando hai rete.';
+  if (noNet(e)) return 'Connessione assente: riprova quando hai rete.';
   if (/Password should be/i.test(m)) return 'La password deve avere almeno 6 caratteri.';
   return m;
 }
@@ -58,6 +60,7 @@ export function changed() { gen++; memo.clear(); saveSoon(); }
 export function forget() {
   gen++; memo.clear(); clearTimeout(saveT);
   try { localStorage.removeItem(STORE); localStorage.removeItem(ME); } catch {}
+  dropRides();
 }
 function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify } = {}) {
   return (...args) => {
@@ -180,16 +183,39 @@ export const groupRides = cached('groupRides', async gid =>
   chk(await sb.from('rides').select(RIDE_LIST).eq('group_id', gid).order('started_at', { ascending: false }).limit(200)), { keep: false, max: 6 });
 export const sessionRides = cached('sessionRides', async sid =>
   chk(await sb.from('rides').select(RIDE_LIST).eq('session_id', sid).order('started_at')), { keep: false, max: 3 });
-// la traccia resta in memoria (le ultime 3), non sul telefono: per ridisegnare conta solo la riga del giro
+// Gli ultimi KEPT giri aperti restano interi nell'archivio del telefono: in montagna la rete spesso manca. Si usano
+// solo se la rete non c'è o non risponde entro SLOW_MS; via all'uscita dall'account e quando il giro non è più visibile.
+const KEPT = 12, SLOW_MS = 5000;
+let keptQ = Promise.resolve();
+const keptJob = fn => (keptQ = keptQ.then(fn).catch(() => {}));
+const keptRide = async id => { const k = await idb.getMeta('ride:' + id).catch(() => null); return k && k.owner === me.id ? { ride: k.ride, track: k.track } : null; };
+const keepRide = d => { const owner = me.id, id = d.ride.id; return keptJob(async () => {
+  if (me.id !== owner) return;
+  await idb.setMeta('ride:' + id, { owner, ride: d.ride, track: d.track });
+  const ids = [id, ...((await idb.getMeta('rides')) || []).filter(x => x !== id)];
+  for (const x of ids.splice(KEPT)) await idb.delMeta('ride:' + x);
+  await idb.setMeta('rides', ids);
+}); };
+const dropRide = id => keptJob(async () => { await idb.delMeta('ride:' + id); await idb.setMeta('rides', ((await idb.getMeta('rides')) || []).filter(x => x !== id)); });
+const dropRides = () => keptJob(async () => { for (const x of (await idb.getMeta('rides')) || []) await idb.delMeta('ride:' + x); await idb.delMeta('rides'); await idb.delMeta('ghosts'); });
+// la traccia resta in memoria (le ultime 3): per ridisegnare conta solo la riga del giro
 export const getRide = cached('getRide', async id => {
-  // giro e traccia insieme (una attesa di rete invece di due)
-  const [r, t] = await Promise.all([
-    sb.from('rides').select('*, bike_look, profiles!rides_owner_id_fkey(display_name), groups(name)').eq('id', id).maybeSingle(),
-    sb.from('ride_tracks').select('data').eq('ride_id', id).maybeSingle(),
-  ]);
-  const ride = chk(r);
-  if (!ride) return null;
-  return { ride, track: chk(t)?.data || null };
+  const ask = async () => {
+    // giro e traccia insieme (una attesa di rete invece di due)
+    const [r, t] = await Promise.all([
+      sb.from('rides').select('*, bike_look, profiles!rides_owner_id_fkey(display_name), groups(name)').eq('id', id).maybeSingle(),
+      sb.from('ride_tracks').select('data').eq('ride_id', id).maybeSingle(),
+    ]);
+    const ride = chk(r);
+    if (!ride) { dropRide(id); return null; }
+    const got = { ride, track: chk(t)?.data || null };
+    if (me.id && got.track) keepRide(got);
+    return got;
+  };
+  const kept = me.id ? await keptRide(id) : null, net = ask();
+  if (!kept) return net;
+  net.catch(() => {});
+  return Promise.race([net, new Promise(w => setTimeout(w, SLOW_MS, kept))]).catch(e => { if (noNet(e)) return kept; throw e; });
 }, { keep: false, max: 3, sig: d => JSON.stringify(d && d.ride) });
 // Giri per il fantasma, tenuti anche sul telefono (in moto la rete può mancare): quelli chiesti si
 // scaricano se non ci sono o se il giro è cambiato (ricalcolo), poi restano gli ultimi GHOST_KEEP.
@@ -247,7 +273,7 @@ export const mySketches = cached('mySketches', async () =>
 export async function deleteRide(id) {
   const ph = chk(await sb.from('ride_photos').select('path').eq('ride_id', id).eq('owner_id', me.id));
   if (ph.length) { const { error } = await sb.storage.from('foto').remove(ph.map(p => p.path)); if (error) throw error; }
-  chk(await sb.from('rides').delete().eq('id', id)); changed();
+  chk(await sb.from('rides').delete().eq('id', id)); dropRide(id); changed();
 }
 export async function rideShares(id) {
   return chk(await sb.from('ride_shares').select('user_id, profiles(username, display_name)').eq('ride_id', id));
@@ -453,8 +479,8 @@ export async function inviteUser(gid, username) {
   await sb.functions.invoke('notify', { body: { kind: 'invite', id } });
   return p;
 }
-export const myInvites = cached('myInvites', async () =>
-  chk(await sb.from('group_invites').select('id, status, created_at, groups(name), profiles!group_invites_inviter_id_fkey(display_name)').eq('invitee_id', me.id).eq('status', 'pending')));
+// dal server col nome del gruppo: chi è solo invitato non ne può ancora leggere la riga
+export const myInvites = cached('myInvites', async () => chk(await sb.rpc('my_invites')) || []);
 export async function answerInvite(id, accept) { const g = chk(await sb.rpc('answer_invite', { invite: id, accept })); changed(); return g; }
 export async function resetMemberPassword(user_id, password) {
   const { data, error } = await sb.functions.invoke('reset-password', { body: { user_id, password } });

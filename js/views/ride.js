@@ -39,16 +39,18 @@ export async function viewRide(app, { params: [id] }) {
     }, 3000);
     return () => { clearInterval(t); clean && clean(); };
   }
-  const got = await api.getRide(id).catch(() => null);
+  let offline = false;
+  const got = await api.getRide(id).catch(e => { offline = api.noNet(e); return null; });
   if (!got) {
-    app.innerHTML = `<div class="page">${topbar('Giro', '#/giri')}<p class="empty">Giro non trovato o non condiviso con te.</p></div>${nav('rides')}`;
+    app.innerHTML = `<div class="page">${topbar('Giro', '#/giri')}<p class="empty">${offline ? 'Manca la rete, e questo giro non è fra gli ultimi che hai aperto: riprova quando torna il segnale.' : 'Giro non trovato o non condiviso con te.'}</p></div>${nav('rides')}`;
     return;
   }
   return renderRide(app, got);
 }
 export async function viewShared(app, { params: [token] }) {
-  const got = await api.getSharedRide(token).catch(() => null);
-  if (!got) { app.innerHTML = `<div class="page">${topbar('Giro')}<p class="empty">Link non valido o non più condiviso.</p><a class="btn" href="#/">Apri Piega</a></div>`; return; }
+  let offline = false;
+  const got = await api.getSharedRide(token).catch(e => { offline = api.noNet(e); return null; });
+  if (!got) { app.innerHTML = `<div class="page">${topbar('Giro')}<p class="empty">${offline ? 'Manca la rete: riapri il link quando torna il segnale.' : 'Link non valido o non più condiviso.'}</p><a class="btn" href="#/">Apri Piega</a></div>`; return; }
   // il proprietario va alla pagina completa (con le opzioni di condivisione)
   if (me.id && got.ride.owner_id === me.id) { location.replace('#/giro/' + got.ride.id); return; }
   return renderRide(app, { ...got, shared: true });
@@ -445,7 +447,7 @@ function renderRide(app, { ride, track, pending, shared }) {
       <div id="cmpBox">${cmps.map((c, n) => !c.m.stretches.length ? `<p class="banner" style="margin-top:10px">${esc(c.name)}: nessun tratto in comune. I due giri non passano dalle stesse strade nello stesso verso.</p>`
         : `<h3>${c.m.stretches.length === 1 ? 'Tratto in comune' : 'Tratti in comune'} con ${esc(c.name)}</h3><div class="list">${c.m.stretches.map((st, k) => `<button class="item" data-st="${n}:${k}"><div class="grow"><div class="t">${c.m.stretches.length > 1 ? `Tratto ${k + 1} · ` : ''}${fmtKm(st.len)} km</div>
           <div class="s" style="white-space:normal">tu ${fmtDur(st.tA)}, ${fmtInt(st.vA)} km/h di media, piega ${fmtInt(st.leanA)}° · lì ${fmtDur(st.tB)}, ${fmtInt(st.vB)} km/h, ${fmtInt(st.leanB)}°</div></div>
-          <div class="k"><b style="color:${st.gain > 0.5 ? 'var(--ok)' : st.gain < -0.5 ? 'var(--bad)' : 'inherit'}">${signed(st.gain)}</b><span>${st.gain >= 0 ? 'vantaggio' : 'ritardo'}</span></div></button>`).join('')}</div>`).join('')}</div>`;
+          <div class="k"><b style="color:${st.gain > 0.5 ? 'var(--ok)' : st.gain < -0.5 ? 'var(--bad)' : 'inherit'}">${signed(st.gain)}</b> <span>${st.gain >= 0 ? 'vantaggio' : 'ritardo'}</span></div></button>`).join('')}</div>`).join('')}</div>`;
     if ($('#cmpBtn')) $('#cmpBtn').onclick = choose;
     if ($('#cmp3d')) $('#cmp3d').onclick = e => replay(e.currentTarget);
     box.querySelectorAll('[data-off]').forEach(b => b.onclick = () => { cmps.splice(+b.dataset.off, 1); remember(); changedCompare(); });

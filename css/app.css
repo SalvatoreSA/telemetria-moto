@@ -430,8 +430,8 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 @keyframes tick { 0% { transform: scale(1); } 12% { transform: scale(1.08); } 30% { transform: scale(1); } }
 .probe { padding: 12px; border-radius: var(--r); background: var(--raised); border-left: 3px solid var(--accent); animation: itemIn .2s ease; }
 .probe .progress { background: var(--bg); }
-.calsteps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.calsteps li { padding: 8px 10px; border-radius: 10px; background: var(--raised); }
+.calsteps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.calsteps li { padding: 9px 0; border-bottom: 1px solid var(--line); }
 .calsteps .cs-head { display: flex; align-items: center; gap: 8px; }
 .calsteps p { margin: 4px 0 0 28px; }
 .cs-i { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 12px; font-weight: 700; background: var(--bg); color: var(--muted); flex: none; }

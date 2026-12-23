@@ -1,0 +1,31 @@
+// Senza rete (in montagna capita): l'app si apre dalla copia salvata, si rivede quello che c'è sul telefono, si
+// registra un giro e si salva; quando torna la rete il giro parte da solo.
+const { part, ok, open, signup, sleep, saveRide, sensors, circle, hold } = require('./lib.cjs');
+part(async browser => {
+  const t = await open(browser, { allow: /Failed to fetch/ }), { page, ctx } = t; await signup(t, 'Senza Rete');
+  const r = await saveRide(page, { road: { lat: 43.95, lon: 11.45 }, v: 14, title: 'Giro già visto', ago: 7200 });
+  await t.go('#/esplora', '#res .item.rd', 1200); await t.go('#/strada/' + r.road, '.stats', 1500); await t.go('#/giro/' + r.id, '#curves .item.curve', 1500);
+  await t.go('#/registra', '#rows', 3500);                     // qui i giri per il fantasma si preparano sul telefono
+  // il service worker ha messo via tutta l'app
+  const c = await page.evaluate(async () => { await navigator.serviceWorker.ready; for (let i = 0; i < 40; i++) { const k = (await caches.keys()).find(x => /^piega-v/.test(x)), n = k ? (await (await caches.open(k)).keys()).length : 0; if (n > 40 && navigator.serviceWorker.controller) return { k, n, all: await caches.keys() }; await new Promise(f => setTimeout(f, 500)); } return null; });
+  ok('l\'app è tutta sul telefono, con le strade in una scorta a parte', !!c && c.all.includes('piega-strade-1'), JSON.stringify(c));
+
+  await ctx.setOffline(true);
+  await page.goto('about:blank'); await page.goto(process.env.BASE || 'http://localhost:8080/'); await page.waitForSelector('.hero', { timeout: 20000 }); await sleep(800);
+  ok('senza rete: l\'app si apre coi giri di prima', /Giro già visto/.test(await t.text('.home')) && !/Senza rete/.test(await t.text('.hero')), (await t.text('.hero')).slice(0, 80)); await t.shot('90-home-senza-rete');
+  await t.go('#/giri', '.page .item', 500); ok('senza rete: l\'elenco dei giri', /Giro già visto/.test(await t.text('.page')));
+  await t.go('#/giro/' + r.id, '.page', 2500); ok('senza rete: l\'ultimo giro si apre con le sue curve', (await page.$$('#curves .item.curve')).length > 3, (await t.text('.page')).slice(0, 140)); await t.shot('91-giro-senza-rete', true);
+  await t.go('#/giro/00000000-0000-4000-8000-000000000000', '.page .empty', 300); ok('senza rete: di un giro che non c\'è sul telefono dice che manca la rete', /rete/.test(await t.text('.empty')), await t.text('.empty'));
+  await t.go('#/esplora', '#res .item.rd', 800); ok('senza rete: le strade belle ci sono', (await page.$$('#res .item.rd')).length === 12);
+  await t.go('#/strada/' + r.road, '.stats', 900); ok('senza rete: la pagina di una strada già vista', /Portami lì/.test(await t.text('.page'))); await t.shot('92-strada-senza-rete', true);
+  for (const h of ['#/gruppi', '#/garage', '#/impostazioni', '#/notifiche', '#/giri/mappa', '#/giri/riepilogo']) { await t.go(h, '.page', 900); const x = await t.text('.page'); ok(`senza rete: ${h} si apre o lo spiega`, x.length > 40 && !/undefined|TypeError|Failed to fetch/i.test(x), x.slice(0, 110)); }
+
+  // un giro intero senza rete
+  await t.go('#/registra', '#rows', 600); await sensors(page); await page.click('#startBtn'); await page.waitForSelector('.dash'); await page.evaluate(() => { window.__sim.yaw = -0.2 * 180 / Math.PI; });
+  const at = circle(100, 20); for (let k = 0; k < 16; k++) { await ctx.setGeolocation(at(k)); await sleep(1000); } await t.shot('93-cruscotto-senza-rete');
+  await hold(page, '#stop'); await page.waitForSelector('#sv', { timeout: 12000 }); await page.fill('#tt', 'Fatto senza rete'); await page.click('#sv button.primary'); await page.waitForSelector('#map', { timeout: 20000 }); await sleep(1200);
+  ok('senza rete: il giro si salva sul telefono e si guarda subito', /non ancora caricato/.test(await t.text('.page')) && (await t.text('#ttl')) === 'Fatto senza rete', (await t.text('.page p.muted')).slice(0, 120)); await t.go('#/', '.hero', 700); ok('home: dice che un giro è ancora sul telefono', /sul telefono/.test(await t.text('.notes')), await t.text('.notes'));
+
+  await ctx.setOffline(false); await page.waitForFunction(async () => !(await (await import('./js/api.js')).myPending()).length, null, { timeout: 40000, polling: 1000 }).catch(() => {}); await sleep(1500);
+  const up = await page.evaluate(async () => { const { sb, me } = await import('./js/api.js'); return (await sb.from('rides').select('title').eq('owner_id', me.id)).data.map(x => x.title); }); ok('tornata la rete, il giro è partito da solo', up.includes('Fatto senza rete'), up.join(', '));
+});

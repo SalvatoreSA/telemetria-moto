@@ -34,12 +34,13 @@ function length(line) { const f = frame(line); let m = 0; for (let i = 1; i < li
 //   fatti e da fare, to: verso da prendere per tornarci (gradi dal nord), near: [lat, lon] di quel punto,
 //   i: vertice raggiunto, end: percorso finito, fresh: linea girata (si va nell'altro verso) }
 const IN = 40, OUT = 65;               // si entra sotto i 40 m, si esce oltre i 65: niente andirivieni al limite
+const DONE = 120;                      // metri da fare prima di poter dire «finito»: chi parte dall'altro capo è già all'ultimo punto
 export class RouteFollower {
   constructor(line, { kind = 'loop' } = {}) { this.kind = kind; this.on = false; this.flips = 0; this.set(line); }
   set(line) {
     const f = this.f = frame(line), n = line.length; this.line = line; this.X = new Float64Array(n); this.Y = new Float64Array(n); this.cum = new Float64Array(n);
     for (let i = 0; i < n; i++) { this.X[i] = f.x(line[i][1]); this.Y[i] = f.y(line[i][0]); if (i) this.cum[i] = this.cum[i - 1] + Math.hypot(this.X[i] - this.X[i - 1], this.Y[i] - this.Y[i - 1]); }
-    this.total = this.cum[n - 1]; this.done = 0; this.begun = false;
+    this.total = this.cum[n - 1]; this.done = 0; this.begun = false; this.from = Infinity;
   }
   // punto più vicino sul pezzo i, con la direzione nota i pezzi percorsi al contrario valgono 60 m in più
   at(x, y, i, hd) {
@@ -67,12 +68,12 @@ export class RouteFollower {
     // si va nell'altro verso: una strada sola si gira subito, un percorso lungo solo se si insiste
     if (b.d < IN && b.c > b.d && heading != null) { if (++this.flips >= (this.kind === 'road' ? 4 : 20)) { this.flips = 0; this.set(this.line.slice().reverse()); return { ...this.update(la, lo, heading), fresh: true }; } } else this.flips = 0;
     this.on = b.d < (this.on ? OUT : IN);
-    if (this.on) { this.begun = true; this.done = b.at; }
+    if (this.on) { this.begun = true; this.done = b.at; this.from = Math.min(this.from, b.at); }
     // non ancora cominciato: si punta all'inizio (di una strada, al capo più vicino)
     let { px, py, d } = b;
     if (!this.begun && this.kind !== 'loop') for (const [k, i] of (this.kind === 'ride' ? [0] : [0, n]).entries()) { const e = Math.hypot(this.X[i] - x, this.Y[i] - y); if (!k || e < d) { px = this.X[i]; py = this.Y[i]; d = e; } }
     const left = Math.max(0, this.total - this.done);
-    return { on: this.on, begun: this.begun, off: d, done: this.done, left, to: (Math.atan2(px - x, py - y) / RAD + 360) % 360, near: [this.f.la(py), this.f.lo(px)], i: b.i, end: this.on && left < 60 && this.total > 500, fresh };
+    return { on: this.on, begun: this.begun, off: d, done: this.done, left, to: (Math.atan2(px - x, py - y) / RAD + 360) % 360, near: [this.f.la(py), this.f.lo(px)], i: b.i, end: this.on && left < 60 && this.done - this.from > DONE && this.total > 500, fresh };
   }
 }
 

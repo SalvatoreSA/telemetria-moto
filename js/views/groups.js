@@ -36,8 +36,9 @@ export async function viewGroups(app) {
 }
 
 export async function viewJoin(app, { params: [code] }) {
-  const g = await api.groupPreview(code).catch(() => null);
-  if (!g) { app.innerHTML = `<div class="page">${topbar('Entra in un gruppo', '#/gruppi')}<p class="empty">Codice non valido o scaduto.</p></div>${nav('groups')}`; return; }
+  let offline = false;
+  const g = await api.groupPreview(code).catch(e => { offline = api.noNet(e); return null; });
+  if (!g) { app.innerHTML = `<div class="page">${topbar('Entra in un gruppo', '#/gruppi')}<p class="empty">${offline ? 'Manca la rete: riprova quando torna il segnale.' : 'Codice non valido o scaduto.'}</p></div>${nav('groups')}`; return; }
   const mine = (await api.myGroups()).find(x => x.id === g.id);
   if (mine) return go('#/gruppo/' + g.id);
   app.innerHTML = `<div class="page">${topbar('Invito', '#/gruppi')}

@@ -25,6 +25,15 @@ const gid = crypto.randomUUID();
 ok('A crea un gruppo', !(await A.from('groups').insert({ id: gid, name: 'Prova' })).error);
 const code = (await A.from('groups').select('invite_code').eq('id', gid).single()).data?.invite_code;
 ok('B non vede il gruppo prima di entrare', rows(await B.from('groups').select().eq('id', gid)) === 0);
+{
+  // un invito in attesa: chi lo riceve legge il nome del gruppo e di chi invita, non il codice; gli altri niente
+  await A.from('group_invites').insert({ group_id: gid, invitee_id: b.id });
+  const inv = (await B.rpc('my_invites')).data || [];
+  ok('B invitato legge il nome del gruppo, non il codice', inv.length === 1 && inv[0].groups.name === 'Prova' && !!inv[0].profiles.display_name && !JSON.stringify(inv).includes(code), JSON.stringify(inv[0]?.groups));
+  ok('A non vede fra i suoi inviti quello mandato a B', ((await A.rpc('my_invites')).data || []).length === 0);
+  ok('senza account niente inviti', !!(await anon.rpc('my_invites')).error);
+  await A.from('group_invites').delete().eq('group_id', gid).eq('invitee_id', b.id);
+}
 ok('B entra col codice', !(await B.rpc('join_group', { code })).error);
 ok('B vede i membri', rows(await B.from('group_members').select().eq('group_id', gid)) === 2);
 ok('A non può cambiare il creatore del gruppo', !!(await A.from('groups').update({ owner_id: b.id }).eq('id', gid)).error);

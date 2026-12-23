@@ -11,7 +11,7 @@ import { loadCalibration, saveCalibration, signsUsable, resetGyroOrder } from '.
 import { BASEMAP } from '../map.js';
 
 const when = t => new Date(t).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
-const mb = b => ((b || 0) / 1048576 * 0.4).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' MB';
+const mb = b => { const v = (b || 0) / 1048576 * 0.4; return (v < 0.05 ? 'meno di 0,1' : v.toLocaleString('it-IT', { maximumFractionDigits: 1 })) + ' MB'; };
 // registrazione in corso (per non inviare a metà quella del giro che si sta registrando)
 const recording = () => idb.getMeta('rec').catch(() => null);
 
