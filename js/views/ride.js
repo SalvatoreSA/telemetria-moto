@@ -328,7 +328,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     const info = me.id ? await api.roadsInfo(roads.map(f => f.r.id)).catch(() => []) : []; if (dead) return;
     box.innerHTML = roads.map((f, k) => `<div class="rdone">${roadItem(f.r)}<p class="small" style="margin:6px 0 0">In questo giro <b>${f.curves} curve</b>, piega tipica <b>${fmtInt(f.lean)}°</b>, massima ${fmtInt(f.lean_max)}°${f.score != null ? `, voto ${fmt1(f.score)}` : ''}. <button class="lnk" data-see="${k}">Vedila sulla mappa</button></p>${own ? `<div data-rev="${k}"></div>` : ''}</div>`).join('');
     fillShapes(box, roads.map(f => f.r));
-    box.querySelectorAll('[data-see]').forEach(b => b.onclick = () => { const f = roads[+b.dataset.see]; setCursor(f.i0); fly(f.i0, f.i1, 30); toMap(); });
+    box.querySelectorAll('[data-see]').forEach(b => b.onclick = () => { const f = roads[+b.dataset.see]; setCursor(f.i0); map.fitBounds(L.latLngBounds(f.r.line), { padding: [30, 30], maxZoom: 16, animate: false }); toMap(); });
     box.querySelectorAll('[data-rev]').forEach(el => { const f = roads[+el.dataset.rev]; reviewBox(el, f.r, info.find(i => i.road_id === f.r.id) || {}, { quiet: true }); });
   }
   // giro nuovo con una strada bella: una domanda sola, qui in alto, e poi basta

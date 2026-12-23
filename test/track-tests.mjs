@@ -11,6 +11,10 @@ import { VoiceGate, Down, pack, unpack, PCM } from '../js/voice-gate.js';
 import { Ghost, ghostRef } from '../js/ghost.js';
 import { buildPath, centreline, pairer, locate, poseAt } from '../js/path3d.js';
 import { fitPath, netFor, prepare, spline } from '../js/roadfit.js';
+import { sums, columns, keyOf, uniqueKm } from '../js/recap.js';
+import { edgeLeft } from '../js/tyre.js';
+import { shotInfo, placeShot } from '../js/photos.js';
+import { skyText } from '../js/weather.js';
 
 const G = 9.81, RAD = Math.PI / 180;
 const results = [];
@@ -350,6 +354,42 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('strada: il punto lungo la strada lo mette a posto la piega', pc(along, 0.5) < 2.5 && pc(along, 0.95) < 8, `mediana ${pc(along, 0.5).toFixed(1)} m, 95% ${pc(along, 0.95).toFixed(1)} m`);
   check('strada: con il GPS perso 400 m si resta sulla strada e senza salti', Math.max(...road) < 3 && jump < 1.5, `al massimo ${Math.max(...road).toFixed(1)} m dalla strada, gradino ${jump.toFixed(1)} m`);
   check('strada: corsia di destra e larghezza', A.w[500] > 4 && A.lane[500] > 0.9 && A.lane[500] < A.w[500] / 2, `${A.w[500].toFixed(1)} m, ${A.lane[500].toFixed(1)} m a destra dell'asse`);
+}
+
+// ------------------------------------------------------------ riepilogo, strade diverse, strade belle fatte
+{
+  const ride = (at, km, curves, typ, score, l, r) => ({ started_at: at, distance_m: km * 1000, moving_s: km * 60, curves, lean_typ: typ, score, max_lean_left: l, max_lean_right: r });
+  const R = [ride('2026-06-14T10:00:00', 100, 200, 30, 8, 40, 38), ride('2026-06-20T10:00:00', 10, 5, 12, 4, 15, 20), ride('2026-06-20T18:00:00', 50, 0, null, null, 0, 0), ride('2025-06-20T18:00:00', 7, 3, 10, null, 9, 9)], y = R.filter(r => keyOf(r.started_at) === '2026'), t = sums(y);
+  check('riepilogo: somme, e medie pesate per numero di curve', t.n === 3 && t.m === 160000 && t.days === 2 && t.curves === 205 && Math.abs(t.typ - 29.56) < 0.01 && Math.abs(t.score - 7.9) < 0.01 && t.left === 40 && t.longest === R[0] && t.best === R[0], `piega tipica ${t.typ.toFixed(2)}, voto ${t.score.toFixed(2)}`);
+  const c = columns(y, '2026'), g = columns(y, '2026-06'); check('riepilogo: dodici mesi e i giorni del mese', c.length === 12 && c[5].n === 3 && c[4].n === 0 && g.length === 30 && g[19].n === 2 && c[5].key === '2026-06');
+  check('riepilogo: vuoto senza errori', sums([]).n === 0 && sums([]).typ === null && sums([]).longest === null);
+  // una strada con dei tornanti, rifatta con il GPS spostato di qualche metro e poi al contrario
+  const rt = route([[800, 0], [60, 20], [500, 0], [60, -20], [500, 0], [900, 300], [700, 0]]), line = off => Array.from({ length: Math.floor(rt.len / 15) }, (_, i) => { const p = rt.at(i * 15); return [p.la + off / 111320 * Math.sin(i / 7), p.lo + off / 78000]; });
+  const one = uniqueKm([line(0)]), twice = uniqueKm([line(0), line(9), line(-7).reverse()]), other = uniqueKm([line(0), line(0).map(([a, b]) => [a + 0.05, b])]);
+  check('strade diverse: rifare una strada non aggiunge chilometri', Math.abs(one - rt.len / 1000) < 0.15 && twice - one < 0.12 && Math.abs(other - 2 * one) < 0.05, `${one.toFixed(2)} km, tre passaggi ${twice.toFixed(2)}, due strade ${other.toFixed(2)}`);
+}
+{
+  // il catalogo si legge dal disco: una strada vera fatta all'andata, al ritorno, e a metà
+  const was = globalThis.fetch; globalThis.fetch = async u => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(new URL('../' + u, import.meta.url))) });
+  const { loadRoads, roadLine, roadsOf } = await import('../js/roads.js'), { list } = await loadRoads(), r = list.find(x => x.pass === 'Passo del Muraglione') || list[0], L = await roadLine(r);
+  const go = pts => { const S = []; let t = 0; for (let i = 1; i < pts.length; i++) { const [a, b] = pts[i - 1], [c, d] = pts[i], m = Math.hypot((c - a) * 111320, (d - b) * 111320 * Math.cos(a * RAD)), n = Math.max(1, Math.round(m / 8)); for (let k = 0; k < n; k++) { S.push({ t, la: a + (c - a) * k / n + 4e-5 * Math.sin(t / 9e3), lo: b + (d - b) * k / n, s: 50, l: 25 * Math.sin(t / 2500), k: 0, gx: 0, gy: 0, al: 300 }); t += 580; } } return S; };
+  const up = (await roadsOf(go(L), list)).find(f => f.r.id === r.id), down = (await roadsOf(go([...L].reverse()), list)).find(f => f.r.id === r.id), both = (await roadsOf(go([...L, ...[...L].reverse()]), list)).find(f => f.r.id === r.id), half = (await roadsOf(go(L.slice(0, L.length >> 1)), list)).find(f => f.r.id === r.id);
+  check('strade belle fatte: andata, ritorno, andata e ritorno; metà non conta', up?.dir === 1 && down?.dir === -1 && !!both && both.curves > up.curves * 1.7 && !half && up.cover > 0.95, `${r.pass || r.id}: ${up?.curves} curve a salire, ${both?.curves} avanti e indietro`);
+  globalThis.fetch = was;
+}
+
+// ------------------------------------------------------------ gomma, foto, meteo
+{
+  check('gomma: il bordo si stringe con la piega e finisce a 50°', edgeLeft(180, 20) > edgeLeft(180, 40) && edgeLeft(180, 52) === 0 && Math.abs(edgeLeft(180, 40) - 18.2) < 0.5, `180 a 40°: ${edgeLeft(180, 40).toFixed(0)} mm`);
+  // JPEG minimo con ora dello scatto (fuso scritto) e posizione, nei due ordini di byte
+  const make = le => { const b = new Uint8Array(400), v = new DataView(b.buffer); v.setUint16(0, 0xffd8); v.setUint16(2, 0xffe1); v.setUint16(4, 380); v.setUint32(6, 0x45786966); const T = 12, u16 = (o, x) => v.setUint16(T + o, x, le), u32 = (o, x) => v.setUint32(T + o, x, le), str = (o, x) => { for (let i = 0; i < x.length; i++) b[T + o + i] = x.charCodeAt(i); };
+    u16(0, le ? 0x4949 : 0x4d4d); u16(2, 42); u32(4, 8); u16(8, 2); const dir = (o, tag, type, n, val) => { u16(o, tag); u16(o + 2, type); u32(o + 4, n); u32(o + 8, val); }; dir(10, 0x8769, 4, 1, 40); dir(22, 0x8825, 4, 1, 120);
+    u16(40, 2); dir(42, 0x9003, 2, 20, 80); dir(54, 0x9011, 2, 7, 100); str(80, '2026:06:14 11:30:00'); str(100, '+02:00');
+    u16(120, 4); dir(122, 1, 2, 2, 0); str(130, 'N'); dir(134, 2, 5, 3, 180); dir(146, 3, 2, 2, 0); str(154, 'E'); dir(158, 4, 5, 3, 210); [[180, 43, 1], [188, 30, 1], [196, 3600, 100], [210, 11, 1], [218, 15, 1], [226, 0, 1]].forEach(([o, n, d]) => { u32(o, n); u32(o + 4, d); }); return new Blob([b]); };
+  const a = await shotInfo(make(true)), b = await shotInfo(make(false)), none = await shotInfo(new Blob([new Uint8Array(50)])), S = Array.from({ length: 600 }, (_, i) => ({ t: i * 1000, la: 43.5 + i * 1e-4, lo: 11.25 }));
+  check('foto: ora e posizione dello scatto', [a, b].every(x => x.at === Date.parse('2026-06-14T09:30:00Z') && Math.abs(x.la - 43.51) < 1e-6 && Math.abs(x.lo - 11.25) < 1e-6) && none.at === null, `${new Date(a.at || 0).toISOString()}, ${a.la?.toFixed(3)} ${a.lo?.toFixed(3)}`);
+  check('foto: messa nel punto giusto del giro', placeShot(a, S, a.at - 300500) === 301 && placeShot({ at: null, la: 43.52, lo: 11.2501 }, S, 0) === 200 && placeShot({ at: 1, la: null, lo: null }, S, 1e12) === null);
+  check('meteo: le parole del cielo', skyText(0) === 'sereno' && skyText(3) === 'coperto' && skyText(61) === 'pioggia' && skyText(95) === 'temporale');
 }
 
 const fails = results.filter(r => !r.ok).length;

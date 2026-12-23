@@ -239,8 +239,8 @@ export async function fillSummary(id, samples) {
 }
 // Tutti i propri giri con la traccia leggera (non in localStorage: pesano)
 export const mySketches = cached('mySketches', async () =>
-  chk(await sb.from('rides').select('id, title, place, started_at, distance_m, moving_s, max_lean_left, max_lean_right, curves, score, lean_typ, bike_id, sketch').eq('owner_id', me.id).order('started_at', { ascending: false }).limit(1000)),
-  { keep: false, max: 1, sig: d => String(d.length) + (d[0]?.id || '') + d.filter(r => r.sketch).length });
+  chk(await sb.from('rides').select('id, title, place, started_at, distance_m, duration_s, moving_s, max_lean_left, max_lean_right, curves, score, lean_typ, bike_id, roads_v, sketch').eq('owner_id', me.id).order('started_at', { ascending: false }).limit(1000)),
+  { keep: false, max: 1, sig: d => String(d.length) + (d[0]?.id || '') + d.filter(r => r.sketch).length + '|' + d.filter(r => r.roads_v).length });
 // prima i file delle foto (dopo, senza la riga del giro, nessuno saprebbe più di chi sono)
 export async function deleteRide(id) {
   const ph = chk(await sb.from('ride_photos').select('path').eq('ride_id', id).eq('owner_id', me.id));
@@ -363,17 +363,22 @@ export async function movePhoto(p, at) { chk(await sb.from('ride_photos').delete
 // Numeri delle strade: chi ci è passato (giri pubblici), giudizi, i propri passaggi. Al massimo 100 per volta.
 export const roadsInfo = cached('roadsInfo', async ids => (ids.length ? chk(await sb.rpc('roads_info', { ids: ids.slice(0, 100) })) : []), { keep: false, max: 12 });
 export async function roadInfo(id) { return (me.id ? await roadsInfo([id]) : chk(await sb.rpc('roads_info', { ids: [id] })))[0] || null; }
-// Le strade fatte da me: { id: { n, lean, lean_max, score, last } }
-export const myRoads = cached('myRoads', async () => {
-  const rows = chk(await sb.from('road_rides').select('road_id, curves, lean, lean_max, score, rides!inner(owner_id, started_at)').eq('rides.owner_id', me.id).limit(5000)), out = {};
+// Ogni passaggio su una strada bella: { road_id, ride_id, curves, lean, lean_max, score, at }
+export const myRoadRides = cached('myRoadRides', async () =>
+  chk(await sb.from('road_rides').select('road_id, ride_id, curves, lean, lean_max, score, rides!inner(owner_id, started_at)').eq('rides.owner_id', me.id).limit(5000))
+    .map(({ rides, ...r }) => ({ ...r, at: rides.started_at })));
+// Le strade fatte da me, tutti i passaggi insieme: { id: { n, lean, lean_max, score, last } }
+export function sumRoads(rows) {
+  const out = {};
   for (const r of rows) {
-    const o = out[r.road_id] ||= { n: 0, lean: 0, lean_max: 0, score: null, last: '' };
+    const o = out[r.road_id] ||= { n: 0, lean: 0, lean_max: 0, score: null, last: '', first: r.at };
     o.n++; o.lean = Math.max(o.lean, +r.lean); o.lean_max = Math.max(o.lean_max, +r.lean_max);
     if (r.score != null) o.score = Math.max(o.score ?? 0, +r.score);
-    if (r.rides.started_at > o.last) o.last = r.rides.started_at;
+    if (r.at > o.last) o.last = r.at; if (r.at < o.first) o.first = r.at;
   }
   return out;
-});
+}
+export const myRoads = async () => sumRoads(await myRoadRides());
 // Strade riconosciute in un giro (roadsOf in js/roads.js): v = versione del catalogo con cui si è cercato
 export async function saveRoadRides(ride_id, found, v) {
   chk(await sb.from('road_rides').delete().eq('ride_id', ride_id));

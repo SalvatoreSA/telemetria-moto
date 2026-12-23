@@ -124,8 +124,9 @@ export const NAVS = {
 };
 
 // ------------------------------------------------------------------ strade percorse da un giro
-// Una strada del catalogo è «fatta» se la traccia ne copre almeno il 70% restando a meno di 45 m, tutta
-// nello stesso verso. Restituisce anche le curve del giro lì sopra, la piega tipica e il voto.
+// Una strada del catalogo è «fatta» se la traccia ne copre almeno il 70% nello stesso verso, restando a meno di
+// 45 m (andata e ritorno vale una volta). Contano le curve con la corda su quella strada: piega tipica e voto.
+// → [{ r, dir, i0, i1: primo e ultimo campione lì sopra, cover, curves, lean, lean_max, score }]
 export async function roadsOf(samples, list) {
   if (samples.length < 50) return [];
   let b = [90, 180, -90, -180]; for (const p of samples) { if (p.la < b[0]) b[0] = p.la; if (p.lo < b[1]) b[1] = p.lo; if (p.la > b[2]) b[2] = p.la; if (p.lo > b[3]) b[3] = p.lo; }
@@ -139,19 +140,21 @@ export async function roadsOf(samples, list) {
     if (!r.line?.length) continue;
     // un punto ogni 40 m della strada, e per ognuno il campione più vicino
     const Q = []; for (let i = 1; i < r.line.length; i++) { const [a, c] = [r.line[i - 1], r.line[i]], L = dist(a[0], a[1], c[0], c[1]), m = Math.max(1, Math.round(L / 40)); for (let j = 0; j < m; j++) Q.push([a[0] + (c[0] - a[0]) * j / m, a[1] + (c[1] - a[1]) * j / m, bearing(a[0], a[1], c[0], c[1])]); }
-    const at = []; let hit = 0, fw = 0;
+    const on = new Set(); let F = 0, B = 0;
     for (const q of Q) {
-      const x = (q[1] - b[1]) * kx, y = (q[0] - b[0]) * ky; let bi = -1, bd = 45;
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of g.get(key(x + i * C, y + j * C)) || []) { const e = Math.hypot((samples[s].lo - b[1]) * kx - x, (samples[s].la - b[0]) * ky - y); if (e < bd) { bd = e; bi = s; } }
-      if (bi < 0) continue;
-      hit++; at.push(bi);
-      const u = samples[Math.max(0, bi - 5)], v = samples[Math.min(samples.length - 1, bi + 5)];
-      if (dist(u.la, u.lo, v.la, v.lo) > 5) { const h = Math.abs(((bearing(u.la, u.lo, v.la, v.lo) - q[2] + 540) % 360) - 180); fw += h < 60 ? 1 : h > 120 ? -1 : 0; }
+      const x = (q[1] - b[1]) * kx, y = (q[0] - b[0]) * ky; let f = false, k = false;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of g.get(key(x + i * C, y + j * C)) || []) {
+        if (Math.hypot((samples[s].lo - b[1]) * kx - x, (samples[s].la - b[0]) * ky - y) > 45) continue;
+        on.add(s); if (f && k) continue;
+        const u = samples[Math.max(0, s - 5)], v = samples[Math.min(samples.length - 1, s + 5)]; if (dist(u.la, u.lo, v.la, v.lo) <= 5) continue;
+        const h = Math.abs(((bearing(u.la, u.lo, v.la, v.lo) - q[2] + 540) % 360) - 180); if (h < 60) f = true; else if (h > 120) k = true;
+      }
+      F += f; B += k;
     }
-    if (hit < Q.length * 0.7 || Math.abs(fw) < hit * 0.6) continue;
-    at.sort((p, q) => p - q); const i0 = at[Math.floor(at.length * 0.02)], i1 = at[Math.floor(at.length * 0.98)];
-    const on = cv.map((c, k) => ({ c, s: sc.list[k] })).filter(x => x.c.apex >= i0 && x.c.apex <= i1), L = on.map(x => x.c.lean).sort((p, q) => p - q), V = on.filter(x => x.s).map(x => x.s.score);
-    out.push({ r, dir: fw > 0 ? 1 : -1, i0, i1, cover: hit / Q.length, curves: on.length, lean: L.length ? Math.round(L[L.length >> 1] * 10) / 10 : 0, lean_max: L.length ? Math.round(L[L.length - 1] * 10) / 10 : 0, score: V.length >= 3 ? Math.round(V.reduce((p, q) => p + q, 0) / V.length * 10) / 10 : null });
+    if (Math.max(F, B) < Q.length * 0.7) continue;
+    let i0 = Infinity, i1 = 0; for (const i of on) { if (i < i0) i0 = i; if (i > i1) i1 = i; }
+    const mine = cv.map((c, k) => ({ c, s: sc.list[k] })).filter(x => on.has(x.c.apex)), L = mine.map(x => x.c.lean).sort((p, q) => p - q), V = mine.filter(x => x.s).map(x => x.s.score);
+    out.push({ r, dir: F >= B ? 1 : -1, i0, i1, cover: Math.max(F, B) / Q.length, curves: mine.length, lean: L.length ? Math.round(L[L.length >> 1] * 10) / 10 : 0, lean_max: L.length ? Math.round(L[L.length - 1] * 10) / 10 : 0, score: V.length >= 3 ? Math.round(V.reduce((p, q) => p + q, 0) / V.length * 10) / 10 : null });
   }
   return out;
 }

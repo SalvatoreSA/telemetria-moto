@@ -33,7 +33,7 @@ const ROUTES = [
   [/^#\/?$/, viewHome, 'home'],
   [/^#\/accedi$/, viewAuth, null, true],
   [/^#\/registra(?:\/([\w-]+))?$/, viewStart, null],
-  [/^#\/giri$/, viewRides, 'rides'],
+  [/^#\/giri(?:\/(mappa|riepilogo)(?:\/(\d{4}(?:-\d{2})?))?)?$/, viewRides, 'rides'],
   [/^#\/giro\/([\w-]+)$/, viewRide, 'rides'],
   [/^#\/s\/([\w-]+)$/, viewShared, null, true],
   [/^#\/esplora(?:\/(anello|giri))?$/, viewExplore, 'explore'],
