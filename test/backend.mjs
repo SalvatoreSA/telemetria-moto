@@ -185,6 +185,10 @@ await A2.from('rides').delete().eq('id', rb); await B.from('rides').delete().eq(
   ok('ma nessuno può chiedere l\'elenco dei file', ls.every(x => !(x.data || []).length), ls.map(x => (x.data || []).length).join(','));
   await A2.from('rides').update({ link_shared: false }).eq('id', rid);
   ok('tolto il link, la foto si richiude', !(await see(anon)));
+  const at = async () => (await A2.from('ride_photos').select('id, t_ms, lat').eq('path', path).single()).data, ph = await at();
+  ok('A sposta la foto in un altro punto del giro', !(await A2.from('ride_photos').update({ t_ms: 5000, lat: 44, lon: 11 }).eq('id', ph.id)).error && (await at()).t_ms === 5000);
+  await B.from('ride_photos').update({ t_ms: 9000 }).eq('id', ph.id); ok('B non sposta la foto di A', (await at()).t_ms === 5000);
+  ok('della foto si cambia solo il posto (non il file)', !!(await A2.from('ride_photos').update({ path: 'x' }).eq('id', ph.id)).error);
   for (let k = 0; k < 11; k++) await A2.from('ride_photos').insert({ ride_id: rid, path: `${a.id}/${rid}/n${k}.jpg` });
   ok('al massimo 12 foto per giro', /too_many/.test((await A2.from('ride_photos').insert({ ride_id: rid, path: `${a.id}/${rid}/n12.jpg` })).error?.message || ''));
   ok('A cancella la foto', !(await A2.storage.from('foto').remove([path])).error && !!(await A2.storage.from('foto').createSignedUrl(path, 60)).error);
