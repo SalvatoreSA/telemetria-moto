@@ -8,6 +8,7 @@ import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { dueServices } from '../garage.js';
 import { crashAlarm } from './record.js';
+import { Radio, radioSupported, radioButton, voiceItem } from '../radio.js';
 import { coachCard, realRide } from '../coach.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { loadCalibration, saveCalibration, signsUsable, resetGyroOrder } from '../recorder.js';
@@ -283,13 +284,18 @@ export async function viewFollow(app, { params: [token] }) {
   dash.innerHTML = cockpitHTML({
     mode: 'Diretta',
     bar: `<span><i class="dot" id="lnk"></i><span id="who">Collegamento…</span></span><span class="num" id="clock">–</span><span>${me.id ? '<a class="pill" href="#/">Chiudi</a>' : `<span class="pill">Piega</span>`}</span>`,
-    acts: '<p class="small fstate" id="st">Aspetto i dati del giro…</p><a class="btn" id="nav" target="_blank" rel="noopener" hidden>Portami lì</a>',
+    acts: '<p class="small fstate" id="st">Aspetto i dati del giro…</p><button class="btn" id="talk" hidden></button><a class="btn" id="nav" target="_blank" rel="noopener" hidden>Portami lì</a>',
   });
   // sul body, come il cruscotto del pilota (sopra la fascia della barra di stato)
   document.body.appendChild(dash);
   const ui = cockpitUI(dash), road = roadMap(dash.querySelector('#road'));
   const ro = new ResizeObserver(() => dash.classList.toggle('land', dash.clientWidth > dash.clientHeight));
   ro.observe(dash);
+  // la voce c'è solo se il pilota l'ha accesa: chi guarda entra con un tocco
+  const talk = radioSupported() ? radioButton(dash.querySelector('#talk'), {
+    make: onChange => new Radio({ channel: api.voiceChannel({ token }), uid: me.id, name: me.profile?.display_name || 'Chi ti segue', onChange }),
+    onPeople: list => { dash.querySelector('#glist').innerHTML = list.map(voiceItem).join(''); },
+  }) : null;
   const DELAY = 1500;
   let q = [], lastMsg = 0, clock = null, info = null, raf = 0, poll = null, alive = true;
   const where = (la, lo) => { const n = $('#nav'); n.hidden = false; n.href = `https://www.google.com/maps/dir/?api=1&destination=${la},${lo}`; };
@@ -304,6 +310,7 @@ export async function viewFollow(app, { params: [token] }) {
       if (p.la != null) { road.me(p.la, p.lo, p.hd, p.b.length ? p.b[p.b.length - 1][2] : 0); where(p.la, p.lo); }
     }, DELAY);
     clock = { t: end, at: now + DELAY };
+    if (talk) dash.querySelector('#talk').hidden = !p.vo && !talk.people.length;
     status();
   });
   const frame = () => {
@@ -336,5 +343,5 @@ export async function viewFollow(app, { params: [token] }) {
   load();
   poll = setInterval(load, 10000);
   const tick = setInterval(status, 2000);
-  return () => { alive = false; cancelAnimationFrame(raf); clearInterval(poll); clearInterval(tick); unwatch(); ro.disconnect(); road.stop(); dash.remove(); };
+  return () => { alive = false; cancelAnimationFrame(raf); clearInterval(poll); clearInterval(tick); unwatch(); talk?.stop(); ro.disconnect(); road.stop(); dash.remove(); };
 }

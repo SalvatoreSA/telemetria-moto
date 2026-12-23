@@ -3,7 +3,8 @@ import * as api from './api.js';
 import { sb, me } from './api.js';
 import { $, esc, go, toast, I, LOGO, ago, setQuiet } from './ui.js';
 import { idb } from './idb.js';
-import { viewRecord, checkInterrupted, dashNotice } from './views/record.js';
+import { viewStart } from './views/start.js';
+import { checkInterrupted, dashNotice } from './views/record.js';
 import { viewRides, viewRide, viewShared } from './views/rides.js';
 import { viewExplore } from './views/explore.js';
 import { viewRoad } from './views/road.js';
@@ -30,7 +31,7 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 const ROUTES = [
   [/^#\/?$/, viewHome, 'home'],
   [/^#\/accedi$/, viewAuth, null, true],
-  [/^#\/registra(?:\/([\w-]+))?$/, viewRecord, null],
+  [/^#\/registra(?:\/([\w-]+))?$/, viewStart, null],
   [/^#\/giri$/, viewRides, 'rides'],
   [/^#\/giro\/([\w-]+)$/, viewRide, 'rides'],
   [/^#\/s\/([\w-]+)$/, viewShared, null, true],
@@ -94,7 +95,7 @@ api.onFresh(k => {
   clearTimeout(softT);
   softT = setTimeout(() => {
     // non mentre si scrive o con un pannello aperto: i dati nuovi si vedranno alla prossima apertura
-    if (document.querySelector('.sheet, .r3d') || document.activeElement?.matches?.('input, textarea, select')) return;
+    if (document.querySelector('.sheet, .r3d, [data-radio]:not([data-radio=off])') || document.activeElement?.matches?.('input, textarea, select')) return;
     route({ soft: true });
   }, 60);
 });
@@ -186,7 +187,7 @@ async function boot() {
     const had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!had) return;
-      const safe = () => !document.querySelector('.dash:not(.follow), .sheet, .alarm, .r3d') && !document.activeElement?.matches?.('input, textarea, select');
+      const safe = () => !document.querySelector('.dash:not(.follow), .sheet, .alarm, .r3d, [data-radio]:not([data-radio=off])') && !document.activeElement?.matches?.('input, textarea, select');
       if (safe()) location.reload();
       else { const t = setInterval(() => { if (safe()) { clearInterval(t); location.reload(); } }, 2000); }
     });

@@ -4,6 +4,8 @@ import { curves, gaps, toGPX, toCSV, encode, decode, matchTracks, cumulative, gg
 import { curveScore, rideScore, leanTrust } from '../js/score.js';
 import { Narrator } from '../js/voice.js';
 import { serviceState } from '../js/garage.js';
+import { RouteFollower, routeGPX } from '../js/route.js';
+import { VoiceGate, Down, pack, unpack, PCM } from '../js/voice-gate.js';
 
 import { Ghost, ghostRef } from '../js/ghost.js';
 import { buildPath, centreline, pairer, locate, poseAt } from '../js/path3d.js';
@@ -288,6 +290,46 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   const m = { every_months: 12, last_on: '2025-12-20' };
   check('garage: scadenza a mesi, scaduta', serviceState(m, 0, now).level === 'late' && serviceState({ ...m, last_on: '2026-06-01' }, 0, now).level === 'ok');
   check('garage: 31 agosto + 6 mesi = 28 febbraio', /28\/0?2\/2026/.test(serviceState({ every_months: 6, last_on: '2025-08-31' }, 0, now).txt[0]), serviceState({ every_months: 6, last_on: '2025-08-31' }, 0, now).txt[0]);
+}
+
+// ------------------------------------------------------------ percorso da seguire
+{
+  // anello quadrato di 4 km con angoli tondi: si parte e si arriva nello stesso posto
+  const side = [[900, 0], [100, 64]], rt = route([...side, ...side, ...side, ...side]), line = Array.from({ length: Math.floor(rt.len / 25) + 1 }, (_, i) => { const p = rt.at(i * 25); return [p.la, p.lo]; });
+  const deg = h => ((h / RAD) % 360 + 360) % 360, go = (F, a, b, { step = 14, off = 0, back = false } = {}) => { let r = null; for (let d = a; back ? d > b : d < b; d += back ? -step : step) { const p = rt.at(d); r = F.update(p.la, p.lo + off / 78000, deg(p.h) + (back ? 180 : 0)); } return r; };
+  const F = new RouteFollower(line); let r = go(F, 5, 40);
+  check('percorso: un anello comincia dall\'inizio, non dalla fine', r.on && !r.end && r.left > rt.len - 80, `${Math.round(r.left)} m alla fine`);
+  r = go(F, 40, 1500); check('percorso: metri alla fine giusti a metà strada', Math.abs(r.left - (rt.len - 1490)) < 30, `${Math.round(r.left)} contro ${rt.len - 1490}`);
+  const p0 = rt.at(300), away = F.update(p0.la, p0.lo + 300 / 78000, 90);
+  check('percorso: fuori strada lo dice e indica da che parte sta', !away.on && away.begun && away.off > 250 && Math.abs(((away.to - 270 + 540) % 360) - 180) < 25, `${Math.round(away.off)} m, verso ${Math.round(away.to)}°`);
+  r = go(F, 1500, rt.len); check('percorso: rientrato va avanti e finisce', r.on && r.end, `${Math.round(r.left)} m alla fine`);
+  const R = new RouteFollower(line, { kind: 'road' }); r = go(R, 2500, 2380, { back: true }); const tot = R.total;
+  check('percorso: una strada si può fare al contrario', R.done < tot / 2 && Math.abs(r.left - 2390) < 40, `${Math.round(r.left)} m alla fine`);
+  const U = new RouteFollower(line); go(U, 5, 1000); r = go(U, 1000, 850, { back: true }); const mid = r; r = go(U, 850, 1200);
+  check('percorso: una breve inversione non gira l\'anello', mid.on && Math.abs(r.left - (rt.len - 1190)) < 40, `${Math.round(r.left)} m`);
+  const N = new RouteFollower(line, { kind: 'road' }), far = rt.at(0), n0 = N.update(far.la - 0.02, far.lo, null);
+  check('percorso: prima di cominciare indica l\'inizio', !n0.on && !n0.begun && Math.abs(n0.off - 2220) < 60 && (n0.to < 5 || n0.to > 355), `${Math.round(n0.off)} m, verso ${Math.round(n0.to)}°`);
+  check('percorso: GPX valido', /<trkpt lat="45\.5/.test(routeGPX('A & B', line, [{ at: line[0], name: '<x>' }])) && routeGPX('A & B', line).includes('A &amp; B'));
+}
+
+// ------------------------------------------------------------ voce fra piloti: filtro del microfono e pacchetti
+{
+  // voce finta: impulsi delle corde vocali in tre risonanze, quattro sillabe al secondo; vento: rumore basso a folate
+  const R = 48000, SEC = 12, N = SEC * R; let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  const res = (f, bw) => { const r = Math.exp(-Math.PI * bw / R), a = 2 * r * Math.cos(2 * Math.PI * f / R); let y1 = 0, y2 = 0; return x => { const y = (1 - r) * x + a * y1 - r * r * y2; y2 = y1; y1 = y; return y; }; };
+  const talks = t => (t % 6) > 3 && (t % 6) < 5.2, F = [res(600, 90), res(1200, 110), res(2500, 160)], voice = new Float32Array(N), wind = new Float32Array(N);
+  let ph = 0, a = 0, b = 0;
+  for (let i = 0; i < N; i++) {
+    const t = i / R; if (talks(t)) { ph += 125 * (1 + 0.12 * Math.sin(4.4 * t)) / R; const e = ph >= 1 ? 40 : 0; if (e) ph -= 1; voice[i] = F.reduce((s, r, k) => s + r(e) * [1, 0.7, 0.35][k], 0) * Math.max(0, Math.sin(8 * Math.PI * t)) ** 0.6; }
+    const w = rnd(); a += (w - a) * 0.01; b += (w - b) * 0.06; wind[i] = (a * 5 + b * 1.2) * (1 + 1.6 * Math.max(0, Math.sin(1.4 * t)));
+  }
+  const rms = x => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length), k = rms(wind) / rms(voice) * 1.2;
+  const run = withVoice => { const g = new VoiceGate(R), y = new Float32Array(128); let ok = 0, tot = 0, bad = 0, quiet = 0, from = null, late = 0; for (let i = 0; i + 128 <= N; i += 128) { const x = new Float32Array(128); for (let j = 0; j < 128; j++) x[j] = (wind[i + j] + (withVoice ? voice[i + j] * k : 0)) * 0.1; const t = i / R, open = g.process(x, y); if (withVoice && talks(t)) { tot++; if (from == null) from = t; if (open) { ok++; if (from > 0) { late = Math.max(late, t - from); from = -1; } } } else { from = null; if (t > 1 && !talks(t - 0.7)) { quiet++; if (open) bad++; } } } return { ok: ok / tot, bad: bad / quiet, late }; };
+  const v = run(true), w = run(false);
+  check('voce: il microfono si apre quando si parla nel vento', v.ok > 0.9 && v.late < 0.12, `aperto il ${Math.round(v.ok * 100)}% del parlato, ritardo massimo ${Math.round(v.late * 1000)} ms (l'uscita è in ritardo di 120)`);
+  check('voce: col solo vento resta chiuso', w.bad < 0.02, `${(w.bad * 100).toFixed(1)}% del tempo`);
+  const d = new Down(R), out = []; d.push(voice.subarray(3 * R, 5 * R), out); const x = Float32Array.from(out), m = x.reduce((q, z) => Math.max(q, Math.abs(z)), 0), s = x.map(z => z / m * 0.5), z = unpack(pack(s)); let e = 0, p = 0; z.forEach((q, i) => { e += (q - s[i]) ** 2; p += s[i] ** 2; });
+  check('voce: pacchetto compresso e riaperto', Math.abs(x.length - 2 * PCM) < 3 && pack(s).length < PCM + 10 && p / e > 12, `${(10 * Math.log10(p / e)).toFixed(0)} dB, ${Math.round(pack(s).length / 2 / 1024)} kB al secondo`);
 }
 
 const fails = results.filter(r => !r.ok).length;

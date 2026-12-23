@@ -6,6 +6,7 @@ import { nav, topbar, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { decode } from '../track.js';
 import { makeMap, dotIcon, RIDER_COLORS } from '../map.js';
+import { Radio, radioSupported, radioButton, voiceItem } from '../radio.js';
 
 const base = () => location.origin + location.pathname;
 
@@ -132,6 +133,7 @@ export async function viewSession(app, { params: [sid] }) {
     <div class="seg" id="mode" style="margin:8px 0"><button data-m="live" class="${isActive ? 'on' : ''}" ${isActive ? '' : 'disabled'}>Dove sono</button><button data-m="replay" class="${isActive ? '' : 'on'}">Replay</button></div>
     <div class="map" id="map"></div>
     <div id="ctl" style="margin-top:8px"></div>
+    ${isActive && radioSupported() ? '<div id="vbox" class="vbox" hidden><button class="btn" id="talk"></button><div class="glist in" id="vlist"></div></div>' : '<div id="vbox" hidden></div>'}
     <div id="who" class="list" style="margin-top:8px"></div>
     ${isActive ? `<div class="row" style="margin-top:12px"><a class="btn primary grow" href="#/registra/${sid}">Registra in questa uscita</a></div>` : ''}
     <h3>Giri dell'uscita</h3>
@@ -155,6 +157,7 @@ export async function viewSession(app, { params: [sid] }) {
   async function live() {
     stopAll(); layer.clearLayers();
     $('#ctl').innerHTML = '<p class="small muted">Posizioni aggiornate ogni 10 secondi da chi sta registrando in questa uscita.</p>';
+    $('#vbox').hidden = false;
     const markers = {};
     const draw = rows => {
       for (const p of rows) {
@@ -188,7 +191,7 @@ export async function viewSession(app, { params: [sid] }) {
   }
 
   async function replay() {
-    stopAll(); layer.clearLayers(); $('#who').innerHTML = '';
+    stopAll(); layer.clearLayers(); $('#who').innerHTML = ''; $('#vbox').hidden = true;
     if (!rides.length) { $('#ctl').innerHTML = '<p class="empty">Il replay sarà disponibile quando qualcuno avrà salvato il proprio giro.</p>'; return; }
     $('#ctl').innerHTML = '<p class="small muted">Carico le tracce…</p>';
     const tracks = (await Promise.all(rides.map(r => api.getRide(r.id)))).filter(Boolean).map(t => {
@@ -247,11 +250,16 @@ export async function viewSession(app, { params: [sid] }) {
     mode = b.dataset.m; $$('#mode button').forEach(x => x.classList.toggle('on', x === b));
     mode === 'live' ? live() : replay();
   });
+  // voce con chi è in giro, anche da casa: solo per chi è nel gruppo
+  const talk = $('#talk') ? radioButton($('#talk'), {
+    make: onChange => new Radio({ channel: api.voiceChannel({ session_id: sid }), uid: me.id, name: me.profile?.display_name || 'Compagno', onChange }),
+    onPeople: (list, r) => { if ($('#vlist')) $('#vlist').innerHTML = list.map(voiceItem).join('') || (r?.state === 'on' ? '<span class="small muted">In linea ci sei solo tu.</span>' : '<span class="small muted">Parla con chi è in giro.</span>'); },
+  }) : null;
   const endBtn = $('#end');
   if (endBtn) endBtn.onclick = async () => {
     if (!(await confirmBox('Chiudere l\'uscita per tutti? Chi sta registrando potrà comunque salvare il proprio giro.', 'Chiudi'))) return;
     await api.endSession(sid); toast('Uscita chiusa'); refresh();
   };
   mode === 'live' ? live() : replay();
-  return () => { stopAll(); map.remove(); };
+  return () => { stopAll(); talk?.stop(); map.remove(); };
 }

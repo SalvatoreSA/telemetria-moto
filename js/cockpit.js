@@ -18,7 +18,7 @@ export function cockpitHTML({ mode, bar, acts, ghost }) {
       <div class="info"><div><span>G</span><b id="gnow">0,00</b></div><div><span>G max</span><b id="gmax">0,00</b></div><div><span>V max</span><b id="vmax">0</b></div><div><span>km</span><b id="dst">0,0</b></div></div>
     </div>
     ${ghost ? '<div class="ghrow off" id="ghost"><div class="gh-gap"><small>Fantasma</small><b id="ghGap">–</b></div><div class="gh-cv" id="ghCv"></div></div>' : ''}
-    <div class="road" id="road"><div class="rmap"></div><div class="glist" id="glist"></div><span class="rmode" id="rmode">▲ Avanti</span></div>
+    <div class="road" id="road"><div class="rmap"></div><div class="glist" id="glist"></div><div class="rline" id="rline" hidden><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg><b id="rlN"></b><small id="rlT"></small></div><span class="rmode" id="rmode">▲ Avanti</span></div>
     <div class="acts">${acts}</div>`;
 }
 
@@ -51,6 +51,18 @@ export function cockpitUI(dash) {
       txt('dst', fmtKm(dist));
     },
     clock(sec) { txt('clock', fmtDur(sec)); },
+    // percorso scelto (js/route.js): quanto manca o, se si è fuori, da che parte sta. Niente svolte.
+    route(r, heading) {
+      const box = el('rline'); if (!box) return;
+      if (!r) { box.hidden = true; return; }
+      box.hidden = false;
+      const cls = 'rline' + (r.end ? ' end' : r.on ? '' : r.begun ? ' lost' : ' far');
+      if (box._c !== cls) { box._c = cls; box.className = cls; }
+      const far = r.off < 1000 ? `${Math.max(10, Math.round(r.off / 10) * 10)} m` : `${fmt1(r.off / 1000)} km`;
+      txt('rlN', r.end ? 'Fatto' : r.on ? `${fmtKm(r.left)} km` : far);
+      txt('rlT', r.end ? 'percorso finito' : r.on ? 'alla fine' : r.begun ? 'fuori percorso' : 'al percorso');
+      box.firstElementChild.style.transform = `rotate(${Math.round(r.to - (heading ?? 0))}deg)`;
+    },
     // fantasma: stato di Ghost.update; signOk = il telefono sa già qual è la destra
     ghost(g, signOk) {
       const box = el('ghost');
@@ -98,7 +110,7 @@ export function roadMap(box) {
   const trail = L.polyline([], { color: '#eceef1', weight: 3, opacity: 0.5, interactive: false }).addTo(map);
   const meIcon = () => L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13], html: '<svg class="rm-me" viewBox="0 0 26 26"><path d="M13 2l9 21-9-5-9 5z"/></svg>' });
   const others = {};
-  let ghMk = null;
+  let ghMk = null, rtAll = null, rtNext = null, rtLine = null, rtI = -1;
   let me = null, meMk = null, rot = 0, hd = 0, z = 16, mode = 'follow', back = null, extra = [], fresh = true;
 
   const ic = (color, name, stale) => L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
@@ -126,6 +138,7 @@ export function roadMap(box) {
   }
   function fit() {
     const pts = (me ? [me] : []).concat(Object.values(others).map(m => m.getLatLng()), extra);
+    if (rtLine && !extra.length) { const b = rtAll.getBounds(); pts.push(b.getSouthWest(), b.getNorthEast()); }
     if (pts.length === 1) map.setView(pts[0], 15, { animate: false });
     else if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 16, animate: false });
   }
@@ -164,6 +177,17 @@ export function roadMap(box) {
       if (fresh) { fresh = false; layout(); }
       else map.setView(ll, z, zc ? { animate: false } : { animate: true, pan: { duration: 0.9, easeLinearity: 1 } });
       turn(true);
+    },
+    // percorso scelto: tutta la linea in grigio, bianca e spessa quella che arriva (i: vertice raggiunto)
+    route(line, i = 0) {
+      if (!line) { rtAll?.remove(); rtNext?.remove(); rtAll = rtNext = rtLine = null; return; }
+      if (line !== rtLine) {
+        rtLine = line; rtI = -1;
+        rtAll ||= L.polyline([], { color: '#6c7079', weight: 5, interactive: false }).addTo(map); rtNext ||= L.polyline([], { color: '#eceef1', weight: 7, interactive: false }).addTo(map);
+        rtAll.setLatLngs(line); if (!me) map.fitBounds(rtAll.getBounds().pad(0.1), { animate: false });
+        rtNext.bringToBack(); rtAll.bringToBack(); trail.setStyle({ color: '#8c919b' });
+      }
+      if (i !== rtI) { rtI = i; rtNext.setLatLngs(line.slice(i, i + 700)); }
     },
     // fantasma: dov'era l'altro giro allo stesso tempo ([lat, lon] e direzione, null per toglierlo)
     ghost(pos, heading) {

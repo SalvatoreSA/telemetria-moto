@@ -497,6 +497,16 @@ export function cockpitWatch(token, onData) {
   ch.subscribe(s => { if (s === 'SUBSCRIBED') ch.track({}); });
   return () => sb.removeChannel(ch);
 }
+// Canale della voce (js/radio.js). In un'uscita è privato: entra solo chi è nel gruppo, finché l'uscita è in
+// corso (regole nel database). Con chi segue il link è pubblico, col token segreto del link nel nome.
+export function voiceChannel({ session_id, token }) {
+  const ch = sb.channel(session_id ? 'voce:' + session_id : 'voce-link:' + token, { config: { private: !!session_id, broadcast: { self: false, ack: false } } });
+  return {
+    join(onMsg, onReady) { ch.on('broadcast', { event: 'v' }, m => onMsg(m.payload)); ch.subscribe(s => { if (s === 'SUBSCRIBED') onReady(); }); },
+    send(payload) { if (ch.state === 'joined') ch.send({ type: 'broadcast', event: 'v', payload }).catch(() => {}); },
+    leave() { sb.removeChannel(ch); },
+  };
+}
 // persone dei miei gruppi: tra loro si scelgono gli amici da avvisare
 export const friends = cached('friends', async () => {
   const gids = (await myGroups()).map(g => g.id);

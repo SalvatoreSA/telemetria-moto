@@ -14,14 +14,14 @@ export function toast(msg, ms = 2800) {
 }
 
 // modal: un tocco fuori dal pannello non lo chiude (si chiude solo con i suoi pulsanti).
-export function sheet(html, onMount, { modal = false } = {}) {
+export function sheet(html, onMount, { modal = false, onClose } = {}) {
   const w = document.createElement('div');
   w.className = 'sheet';
   w.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`;
   // chiusura animata (il pannello scende); senza animazioni si toglie subito
   const close = () => {
     if (w.classList.contains('closing')) return;
-    w.classList.add('closing');
+    w.classList.add('closing'); onClose?.();
     setTimeout(() => w.remove(), reducedMotion() ? 0 : 200);
   };
   w.addEventListener('click', e => { if ((e.target === w && !modal) || e.target.closest('[data-close]')) close(); });
@@ -162,6 +162,8 @@ export const I = {
   pin: P('<path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>'),
   more: P('<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>'),
   target: P('<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'),
+  mic: P('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+  micoff: P('<path d="M9 9V6a3 3 0 0 1 6 0v5M15 14a3 3 0 0 1-6-1M5 11a7 7 0 0 0 11 5.7M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16"/>'),
   close: P('<path d="M6 6l12 12M18 6L6 18"/>'),
   swap: P('<path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/>'),
   trash: P('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),

@@ -640,3 +640,35 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .sg svg { flex: none; width: 28px; height: 28px; } .sg > svg:not(.shape) { padding: 4px; color: var(--muted); }
 .sg .grow { flex: 1; min-width: 0; } .sg b, .sg .small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sg b { font-weight: 650; }
 .sg[aria-selected=true], .sg:active { background: var(--raised); } @media (hover: hover) { .sg:hover { background: rgba(0,0,0,.035); } }
+
+/* inizia un giro: una riga per scelta, il valore di adesso a destra */
+.start .lead { margin: 6px 0 14px; color: var(--muted); }
+.setl { border-top: 1.5px solid var(--rule); }
+.setr { display: flex; width: 100%; align-items: center; gap: 12px; min-height: 54px; padding: 8px 2px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.setr::after { content: ""; flex: none; width: 8px; height: 8px; border: solid var(--muted); border-width: 1.8px 1.8px 0 0; transform: rotate(45deg); margin-right: 3px; }
+button.setr:active { background: var(--raised); }
+.setr .n { flex: none; font-weight: 650; } .setr .n small { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; }
+.setr > .sw { margin-left: auto; }
+.setr .v { flex: 1; min-width: 0; text-align: right; color: var(--muted); font-size: 14.5px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } .setr .v b { color: var(--text); font-weight: 650; }
+/* interruttore squadrato: una tacca che si sposta */
+.sw { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 46px; height: 26px; margin: 0; border: 1.5px solid var(--muted); border-radius: 3px; background: var(--surface); cursor: pointer; transition: background-color .15s, border-color .15s; }
+.sw::before { content: ""; position: absolute; left: 3px; top: 3px; bottom: 3px; width: 16px; background: var(--muted); border-radius: 1px; transition: transform .18s var(--ease), background-color .15s; }
+.sw:checked { background: var(--text); border-color: var(--text); } .sw:checked::before { transform: translateX(21px); background: var(--ink); }
+/* Via sempre a portata: resta in basso mentre si scorre */
+.gobar { position: sticky; bottom: calc(55px + var(--nav-b)); z-index: 5; margin: 0 -4px; padding: 14px 4px 10px; background: linear-gradient(180deg, transparent, var(--bg) 12px); }
+.item.pk .bk { flex: none; width: 72px; min-height: 40px; display: grid; place-items: center; } .item.pk .shp { flex: none; } .item.pk .t { white-space: normal; }
+.item.pk.on { box-shadow: inset 3px 0 0 var(--text); background: var(--raised); padding-left: 12px; }
+/* percorso sul cruscotto: quanto manca, o da che parte sta */
+.rline { position: absolute; z-index: 500; left: 0; bottom: 0; display: flex; align-items: center; gap: 7px; padding: 5px 12px 5px 14px; background: rgba(0,0,0,.82); pointer-events: none; }
+.rline b { font: extra-condensed 800 24px/1 var(--display); font-variant-numeric: tabular-nums; transform: skewX(-9deg); } .rline small { color: var(--lab); font: 700 10px/1.1 var(--body); text-transform: uppercase; letter-spacing: .08em; }
+.rline .arrow { display: none; width: 22px; height: 22px; color: #fff; } .rline.lost .arrow, .rline.far .arrow { display: block; }
+.rline.lost { background: #eceef1; color: #000; } .rline.lost small { color: #33363d; } .rline.lost .arrow { color: #000; }
+/* voce fra piloti */
+.dash .acts .btn:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 74px; padding: 6px 10px; } .dash .acts .btn svg { width: 22px; height: 22px; margin: 0; } .dash .acts .btn span { font-size: 10.5px; line-height: 1; }
+.dash.follow .acts .btn { flex-direction: row; gap: 7px; padding: 0 14px; } .dash.follow .acts .btn span { font-size: 12px; }
+#talk { transition: background-color .12s, color .12s; } .dash .acts #talk[data-radio=live] { background: #2a2d34; color: #fff; } .dash .acts #talk[data-radio=talk] { background: #eceef1; color: #000; } .dash .acts #talk[data-radio=muted], .dash .acts #talk[data-radio=off], .dash .acts #talk[data-radio=wait] { background: #1c1e23; color: #a4a8b1; }
+.gitem svg:not(.arrow) { width: 14px; height: 14px; flex: none; opacity: .75; } .gitem.talk { background: #eceef1; color: #000; } .gitem.talk .gd, .gitem.talk .arrow { color: #000; } .gitem.talk svg { opacity: 1; }
+.gitem.vo { border-left-color: #6c7079; }
+.vbox { display: flex; align-items: center; gap: 12px; margin: 10px 0; } .vbox[hidden] { display: none; } .vbox .btn { gap: 8px; flex: none; min-width: 118px; } .vbox .btn[data-radio=talk] { background: var(--text); color: var(--ink); }
+.glist.in { position: static; padding: 0; } .glist.in .gitem { background: var(--raised); } .glist.in .gitem.talk { background: var(--text); color: var(--ink); }
+.bikeic { display: block; height: auto; }
