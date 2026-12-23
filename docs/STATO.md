@@ -161,7 +161,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
     sui sensori; il video di riserva era muto e in «loop», che su iPhone non tiene acceso niente. Ora si chiede al tocco su «Via», si richiede a ogni tocco se manca,
     e se non si riesce il cruscotto lo dice (`js/awake.js`). **Da confermare su un iPhone vero**: lo dice la riga «schermo» di `test/replay.mjs` sulla prossima registrazione.
   - **Replay 3D come foglio di misura**: via case, alberi, cielo e sole; carta, strada larga il giusto, quadretti, tacche e curve di livello, obiettivo lungo, colori e
-    caratteri dell'app. Moto a tinte piatte e pilota nuovo, snodato (`js/world3d.js`, `js/bike3d.js`, `js/rider3d.js`).
+    caratteri dell'app (`js/world3d.js`). **Moto e pilota rifatti come una tavola d'officina** (`js/ink3d.js`, `js/bike3d.js`, `js/rider3d.js`): telaio, motore, sospensioni e ruote
+    veri, contorno a inchiostro, una linea ogni 10 cm, asse della moto e baricentro del pilota segnati. Le icone del garage sono lo stesso disegno.
   - **Quanto ti sporgi**: centimetri del corpo all'interno della curva, dall'accelerometro (`js/body.js`, `docs/SENSORI.md`): nella scheda «Guida», nella frase di ogni
     curva, nel replay (il pilota si sposta di quei centimetri), nell'analisi AI. Sui tre giri veri con diagnostica: +1,5, +1,2 e +5,5 cm, ±4. **Mai confrontato con un video.**
   - **Come ci si muove**: Indietro riporta alla pagina di prima, nello stesso punto, con la stessa scheda e gli stessi filtri; durante il giro non lo chiude più; la scheda

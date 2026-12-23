@@ -44,8 +44,9 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/score.js` | **Voto delle curve** (`curveScore`, `rideScore`) e affidabilità della piega (`leanTrust`). Puro, locale, niente AI. |
 | `js/voice.js` | **Voce nel casco**: `Narrator` (puro: campioni → frasi e fischi) e uscita audio (`speechSynthesis`, `prime()` va chiamata dentro un tocco). |
 | `js/garage.js`, `js/views/garage.js` | Scadenze (conti puri) e pagina `#/garage`. |
-| `js/bikes.js`, `js/bike3d.js` | Gli otto tipi di moto (misure, colori) e il modello 3D disegnato dal codice, a tinte piatte col contorno nero: nessun file 3D da scaricare. Serve al garage, al replay e al video. |
-| `js/rider3d.js` | Il **pilota del replay**: un corpo solo, snodato, alto 1,78 m, mani sulle manopole e piedi sulle pedane. `posture` sposta bacino, spalle e testa finché il baricentro disegnato sta dove dicono i dati (prova in `test/track-tests.mjs`). |
+| `js/bikes.js`, `js/bike3d.js` | Gli otto tipi di moto (sagome di profilo in metri, colori): dalle **stesse sagome** nascono l'icona del garage (`bikeIcon`) e il modello 3D, che sotto ha telaio, motore, sospensioni e ruote veri. Nessun file 3D da scaricare. Serve al garage, al replay e al video. |
+| `js/ink3d.js` | **La mano del disegno 3D**: solidi in metri (`Sheet`: tubi, torniti, solidi da una sagoma), superfici chiare, contorni e spigoli a inchiostro larghi uguali a ogni distanza (`uEdge`, `uPx`), una linea ogni 10 cm. Un pezzo nuovo si fa con questi mattoni, non con le forme di three.js: sono quelle che danno l'aria da videogioco. |
+| `js/rider3d.js` | Il **pilota del replay**: un corpo solo, snodato, alto 1,78 m, mani sulle manopole e piedi sulle pedane. `posture` sposta bacino, spalle e testa finché il baricentro disegnato sta dove dicono i dati (prova in `test/track-tests.mjs`). È un manichino da misura: grigio, giunti segnati, una curva di livello ogni 10 cm. |
 | `js/radio.js`, `js/voice-gate.js` | **Voce fra piloti**: collegamento diretto da telefono a telefono (WebRTC) con ripiego a pacchetti dal canale Realtime; microfono che si apre sulla voce e chiude su vento e motore (puro, provato in Node). |
 | `js/roads.js`, `js/roadnet.js`, `js/places.js`, `js/route.js`, `js/mvt.js`, `js/polyline.js`, `js/sketch.js` | Catalogo delle strade belle, percorsi, luoghi, percorso da seguire, lettore dei riquadri vettoriali, linee compatte → `docs/STRADE.md`. |
 | `js/roadfit.js`, `js/world3d.js`, `js/terrain.js` | Forma vera della strada, foglio di misura (strada, quadretti, tacche, curve di livello) e rilievo del replay 3D → `docs/STRADE.md`. |
@@ -74,10 +75,11 @@ GitHub Pages serve i file così come sono (nessuna build).
   videogioco: carta, strada in grigio larga quanto quelle del suo tipo, quadretti da 1 e 10 m, tacche ogni 10 m e chilometri sul bordo, un ventaglio
   sotto ogni curva col colore della velocità e un cartello alla corda coi gradi. Colori e caratteri sono quelli dell'app (`INK` in `js/world3d.js`: il 3D non legge le variabili
   del css); obiettivo lungo (30° da dietro e dall'alto, 18-20° di fianco e di fronte), così moto e strada hanno le proporzioni che hanno dal vero. La moto corre sulla strada
-  della mappa (`docs/STRADE.md`), col tipo e il colore del garage (`bike_look`), e il pilota si sporge dei centimetri stimati (`js/body.js`). Il tempo salta soste e buchi; con due o tre giri si
+  della mappa (`docs/STRADE.md`), col tipo e il colore del garage (`bike_look`), e il pilota si sporge dei centimetri stimati (`js/body.js`): asse della moto a tratto e punto e baricentro del corpo (`makeAxis`) si vedono da dietro e da davanti, e la distanza fra i due è il numero scritto sotto. Il tempo salta soste e buchi; con due o tre giri si
   riparte alla pari prima di ogni curva (`pairer`). Le altre moto corrono sulla linea della prima, spostate di lato: il GPS non
   distingue la traiettoria nella corsia. Tasto Indietro = chiude il replay (`history.pushState`); `.r3d` blocca ridisegni e ricariche come `.dash`.
-  Il mondo si costruisce a pezzi, **un lavoro per fotogramma** (`js/world3d.js`): mai fare tutto un tratto in una volta, scatta. Sotto le
+  Il mondo si costruisce a pezzi, **un lavoro per fotogramma** (`js/world3d.js`): mai fare tutto un tratto in una volta, scatta. A ogni fotogramma `order(k)` dice in che ordine si disegnano le moto, dalla più lontana: il
+  contorno di una non deve finire sopra l'altra. Sotto le
   gomme c'è un'ombra di contatto disegnata (`touch` in `bike3d.js`): resta anche quando il telefono spegne le ombre vere. Più in piccolo si
   impagina con le misure del riquadro (`.r3-fig` è un `container`), non della finestra.
 - **Avanti e indietro** (`js/app.js`): ogni voce della cronologia ha un numero e sa quante pagine dell'app ha dietro (`history.state` `{k, d}`). «Indietro» torna alla

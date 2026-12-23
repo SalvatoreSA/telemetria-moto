@@ -70,5 +70,5 @@ export const bodyHelp = rough => `<h2>Quanto ti sporgi</h2>
     <div><dt>Da dove viene</dt><dd>In curva la forza che senti passa per le gomme e per il baricentro. L'accelerometro dice quanto sta di lato rispetto alla moto: da lì, coi pesi tipici del tuo tipo di moto e un pilota di 80 kg, escono i centimetri.</dd></div>
     <div><dt>Quanto è precisa</dt><dd>${rough ? 'Questo giro è di quando l\'app non teneva questa misura: si ricava da piega e velocità, circa ±7 cm in una curva e ±6 sul giro.' : 'È una stima: circa ±5 cm in una curva, ±4 sul giro.'} Il confronto fra un giro e l'altro è più preciso del numero da solo; fra destra e sinistra guarda le differenze oltre i 4 cm.</dd></div>
     <div><dt>Per farsi un'idea</dt><dd>Testa e spalle dentro: 4-6 cm. Mezza sella fuori: circa 12. In pista, col ginocchio a terra: 15 o più.</dd></div>
-    <div><dt>Nel replay 3D</dt><dd>Il pilota si sposta di quei centimetri. Il gesto, prima le spalle e poi il bacino, è disegnato.</dd></div>
+    <div><dt>Nel replay 3D</dt><dd>La linea a tratto e punto è l'asse della moto, il cerchio a quattro spicchi il baricentro del corpo: la distanza fra i due sono quei centimetri. Il gesto, prima le spalle e poi il bacino, è disegnato.</dd></div>
   </dl>`;

@@ -10,7 +10,7 @@ import { curves, matchTracks } from './track.js';
 import { rideBody, bodyTrack, bodyHelp } from './body.js';
 import { buildPath, locate, poseAt, pairer } from './path3d.js';
 import { World, CREDIT, INK } from './world3d.js';
-import { makeBike, makeScale, uEdge } from './bike3d.js';
+import { makeBike, makeScale, makeAxis, uEdge, uPx } from './bike3d.js';
 
 const RAD = Math.PI / 180, OTHER = ['#7c4dff', '#0b8f82'];      // gli stessi colori del confronto nella pagina del giro
 const VIEWS = [['chase', 'Dietro'], ['front', 'Davanti'], ['side', 'Fianco'], ['helmet', 'Casco'], ['drone', 'Drone']];
@@ -38,7 +38,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
       <div class="r3-strip" aria-hidden="true">${leanStrip(0, 0)}<i id="r3bar"></i><i id="r3gh" hidden></i><i id="r3max" hidden></i></div>
       <div class="r3-line"><canvas id="r3tl"></canvas><i id="r3cur"></i><input type="range" id="r3rng" min="0" max="1000" step="1" value="0" aria-label="Punto del giro"></div>
       <div class="r3-ctl"><button class="btn icon" id="r3prev" aria-label="Curva precedente">${I.back}</button><button class="btn icon primary" id="r3play" aria-label="Avvia o ferma">${I.pause}</button><button class="btn icon" id="r3next" aria-label="Curva successiva">${I.fwd}</button><button class="btn" id="r3rate" aria-label="Velocità del replay">1×</button>${pick ? '<button class="btn grow" id="r3cmp" aria-label="Affianca un altro giro">Affianca</button>' : ''}</div>
-      <p class="r3-how">Misurati: piega, velocità e G. Stimato dall'accelerometro: il corpo. Dalla mappa: forma e rilievo della strada; la larghezza è quella tipica di quel tipo di strada.<br>Spazio ferma e riparte, le frecce cambiano curva.</p>
+      <p class="r3-how">Misurati: piega, velocità e G. Stimato dall'accelerometro: il corpo. Dalla mappa: forma e rilievo della strada; la larghezza è quella tipica di quel tipo di strada. Su moto e pilota c'è una linea ogni 10 cm.<br>Spazio ferma e riparte, le frecce cambiano curva.</p>
     </div>
     <div class="r3-rec" id="r3rec" hidden><b>Registro il video</b><div class="progress"><i></i></div><button class="btn sm" id="r3stop">Annulla</button></div>`;
   document.body.appendChild(box);
@@ -86,7 +86,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   // da dove viene la strada che si sta vedendo: la mappa, o la traccia quando la mappa non è arrivata
   const source = () => (world.parts[world.now]?.err ? 'Strada dalla traccia GPS, senza mappa' : CREDIT);
 
-  const me = makeBike(look), scale = makeScale({ left: INK.left, right: INK.right, max: INK.max, ink: INK.text, tick: INK.tick2 }); scene.add(me.root); me.root.add(scale.root);
+  const me = makeBike(look), scale = makeScale({ left: INK.left, right: INK.right, max: INK.max, ink: INK.text, tick: INK.tick2 }), axis = makeAxis(INK.text); scene.add(me.root); me.root.add(scale.root); me.tilt.add(axis.root);
   // nomi dei paesi, dei valichi e delle cime vicine, sospesi sopra il posto
   let tags = [], tagAt = -1e9;
   function names(p) {
@@ -227,8 +227,9 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     });
     q('#r3gap').hidden = !n;
     names(p); camera(p, dt, n);
-    // luce e ombra seguono chi guarda; il filo d'inchiostro resta largo uguale sullo schermo
-    { const m = me.root.position, a = Math.atan2(cam.position.x - m.x, cam.position.z - m.z) - 0.75; sun.target.position.copy(m); sun.position.set(m.x + Math.sin(a) * Math.cos(EL) * 20, m.y + Math.sin(EL) * 20, m.z + Math.cos(a) * Math.cos(EL) * 20); uEdge.value = Math.min(0.02, cam.position.distanceTo(m) * Math.tan(cam.fov * RAD / 2) * 2 / Math.max(300, film ? FG : fig.clientHeight) * 0.85); }
+    // luce e ombra seguono chi guarda; i tratti a inchiostro restano larghi uguali sullo schermo, e la moto più lontana si disegna prima
+    { const m = me.root.position, a = Math.atan2(cam.position.x - m.x, cam.position.z - m.z) - 0.75; sun.target.position.copy(m); sun.position.set(m.x + Math.sin(a) * Math.cos(EL) * 20, m.y + Math.sin(EL) * 20, m.z + Math.cos(a) * Math.cos(EL) * 20); uPx.value = film ? 1.6 : gl.getPixelRatio(); uEdge.value = Math.min(0.02, (VIEWS[view][0] === 'helmet' && !film ? 0.7 : cam.position.distanceTo(m)) * Math.tan(cam.fov * RAD / 2) * 2 / (film ? FG / 1.6 : Math.max(200, fig.clientHeight))); axis.set(me.rider.cg, uEdge.value);
+      if (n) [me, ...others.map(o => o.bike)].map(b => [b, cam.position.distanceToSquared(b.root.position)]).sort((a, b) => b[1] - a[1]).forEach(([b], k) => b.order(k)); }
     gl.render(scene, cam);
     if (film) filmFrame(p); else { const m = q('#r3map'); world.plan(m.getContext('2d'), p, m.width, 0, 0, m.width / Math.max(1, m.clientWidth)); }
     numbers(p, loc, first);
@@ -263,9 +264,9 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     const lag = snap || reducedMotion() ? 1 : 1 - Math.exp(-dt * speed() * 3.2); cy += (p.hd - cy) * lag;
     cam.up.set(0, 1, 0); me.rider.head.visible = k !== 'helmet' || film_; if (me.screen) me.screen.visible = me.rider.head.visible;
     if (k === 'helmet' && !film_) {
-      scale.root.visible = false; me.root.updateMatrixWorld(true); v3.set(0, 0.03, -0.07); me.rider.head.localToWorld(v3);
+      scale.root.visible = axis.root.visible = false; me.root.updateMatrixWorld(true); v3.set(0, 0.06, 0.03); me.rider.head.localToWorld(v3);
       const g = gaze(A, p.i, 0, p.hd) * 0.5, h = p.hd + orb.yaw + g, [fx, fz] = fwd(h), [rx, rz] = right(h), r = p.lean * RAD * 0.5;
-      aim.set(v3.x + fx * 10, v3.y - 2.9 + Math.tan(grade) * 10 - orb.pitch * 8, v3.z + fz * 10); wide(cam.aspect < 1.15 ? 72 : 60, 0.1);
+      aim.set(v3.x + fx * 10, v3.y - 5.6 + Math.tan(grade) * 10 - orb.pitch * 8, v3.z + fz * 10); wide(cam.aspect < 1.15 ? 88 : 78, 0.1);      // in basso si vedono strumento, manubrio e braccia
       cam.up.set(rx * Math.sin(r), Math.cos(r), rz * Math.sin(r)); cam.position.copy(v3); cam.lookAt(aim); snap = false; return;
     }
     // finito di girare attorno col dito, mentre va si torna piano al posto di prima
@@ -273,7 +274,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     const [yaw, el, high, across, fov, lk] = film_ ? filmShot() : SHOT[k], frame = Math.max(high, across / cam.aspect) * (duo && k !== 'drone' ? 1.1 + duo * 0.12 : 1), dist = frame / 2 / Math.tan(fov * RAD / 2); wide(fov, Math.min(3, dist * 0.2));
     const h = cy + yaw + orb.yaw, off = Math.abs(yaw + orb.yaw), flat = Math.max(0, 1 - off / 0.9), e = Math.max(-0.05, Math.min(1.5, el + orb.pitch - (dist < 20 ? grade * 0.7 * flat : 0))), d = dist * orb.zoom, [fx, fz] = fwd(h), [ax, az] = fwd(cy);
     const ahead = lk * flat;      // girando attorno si guarda la moto, non la strada davanti
-    const front = Math.cos(yaw + orb.yaw) < 0; scale.root.visible = dist * orb.zoom < 40 && Math.abs(Math.cos(yaw + orb.yaw)) > 0.4; scale.root.children[0].scale.x = front ? -1 : 1;      // di fronte i numeri si leggerebbero allo specchio
+    const front = Math.cos(yaw + orb.yaw) < 0; scale.root.visible = dist * orb.zoom < 40 && Math.abs(Math.cos(yaw + orb.yaw)) > 0.4; scale.root.children[0].scale.x = front ? -1 : 1; axis.root.visible = scale.root.visible;      // di fronte i numeri si leggerebbero allo specchio
     const [sx, sz] = right(p.hd), lean = Math.sin(p.lean * RAD) * (k === 'drone' && !film_ ? 0 : 0.4), cx = at.x + sx * lean, cz = at.z + sz * lean;      // in piega il pilota sta tutto da una parte: al centro c'è lui, non le gomme
     aim.set(cx + ax * ahead, at.y + 0.86 + Math.tan(grade) * ahead, cz + az * ahead);
     eye.set(cx - fx * Math.cos(e) * d, at.y + 0.6 + Math.sin(e) * d, cz - fz * Math.cos(e) * d);
@@ -386,7 +387,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     if (!alive) return;
     stopFilm(false); alive = false; cancelAnimationFrame(raf); ro.disconnect();
     removeEventListener('popstate', onPop); removeEventListener('keydown', key);
-    world.dispose(); me.dispose(); scale.dispose(); for (const o of others) o.bike.dispose(); scene.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } });
+    world.dispose(); me.dispose(); scale.dispose(); axis.dispose(); for (const o of others) o.bike.dispose(); scene.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } });
     sun.shadow.map?.dispose(); gl.dispose(); gl.forceContextLoss(); box.remove();
   }
   q('#r3x').onclick = close;

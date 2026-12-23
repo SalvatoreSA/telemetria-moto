@@ -656,6 +656,8 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .bike { padding: 16px 0 22px; } .bike + .bike { border-top: 1.5px solid var(--rule); } .top + .bikes > .bike:first-child { padding-top: 4px; }
 /* la moto: sagoma nel tipo e colore scelti (js/bikes.js) */
 .bhead { display: flex; align-items: center; gap: 14px; } .bhead h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; } .bhead > .btn.icon { margin-right: -13px; } .odo + p { margin: 0 0 16px; } .bikeic { display: block; height: auto; max-width: 100%; }
+/* il disegno della moto: contorno e spigoli larghi uguali a ogni misura */
+.bikeic path { stroke: #111214; stroke-width: .55; stroke-linejoin: round; vector-effect: non-scaling-stroke; } .bikeic .o { fill: #111214; stroke-width: 2.3; }
 .blook { padding: 0; border: 0; background: none; cursor: pointer; flex: none; }
 .kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .kinds button { display: grid; justify-items: center; gap: 2px; padding: 8px 2px 6px; border: 1px solid var(--field); background: var(--surface); color: inherit; font: inherit; font-size: 13px; cursor: pointer; min-width: 0; }

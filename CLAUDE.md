@@ -44,7 +44,7 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 | Voto delle curve, voce nel casco, garage | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/score.js`, `js/voice.js`, `js/garage.js`, `js/bikes.js`, `js/views/garage.js` |
 | Voce fra piloti | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/radio.js`, `js/voice-gate.js`, `api.voiceChannel` |
 | Strade belle, giro ad anello, percorsi, luoghi | `docs/STRADE.md` | `js/roads.js`, `js/roadnet.js`, `js/places.js`, `js/route.js`, `js/views/explore.js`, `js/views/road.js`, `scripts/strade.mjs` |
-| Fantasma in sella, replay 3D, video della curva | `docs/ARCHITETTURA.md` (Flussi), `docs/STRADE.md` | `js/ghost.js`, `js/path3d.js`, `js/replay3d.js`, `js/roadfit.js`, `js/world3d.js`, `js/bike3d.js`, `js/rider3d.js` |
+| Fantasma in sella, replay 3D, video della curva | `docs/ARCHITETTURA.md` (Flussi), `docs/STRADE.md` | `js/ghost.js`, `js/path3d.js`, `js/replay3d.js`, `js/roadfit.js`, `js/world3d.js`, `js/ink3d.js`, `js/bike3d.js`, `js/rider3d.js` |
 | Schermo acceso mentre si registra | `docs/ARCHITETTURA.md` | `js/awake.js`, `js/views/start.js`, `js/views/record.js` |
 | Accesso, password, «I tuoi dati», cancellazione dell'account | `docs/DATI.md` | `js/views/misc.js`, `js/views/settings.js`, `api.exportMine`, `api.deleteAccount` |
 | Cosa è fatto, cosa manca, limiti noti | `docs/STATO.md` | — |

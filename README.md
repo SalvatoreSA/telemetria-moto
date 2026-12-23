@@ -124,7 +124,7 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
   si perde, e mostra tempi e grafico del distacco metro per metro.
 - **Replay 3D** («Rivedi in 3D» nella pagina del giro): il giro su un **foglio di misura in scala**. La strada ha la forma, le curve e il
   rilievo della mappa e la larghezza tipica del suo tipo; quadretti da 1 e 10 metri, tacche ogni 10 metri e chilometri sul bordo. La tua moto
-  piega dei gradi misurati e il pilota si sporge dei centimetri stimati; alla corda di ogni curva un cartello coi gradi. Viste da dietro, da
+  piega dei gradi misurati e il pilota si sporge dei centimetri stimati, con l'asse della moto e il baricentro del corpo segnati; alla corda di ogni curva un cartello coi gradi. Viste da dietro, da
   davanti, di fianco, dal casco e dal drone; si gira attorno col dito, si avvicina con due. Rallentatore fino a 0,25×, salto da una curva
   all'altra, piega di tutto il giro sulla linea del tempo. Con «Affianca» e «Aggiungi» si corre contro uno o due altri giri, tuoi o dei tuoi amici:
   partono alla pari prima di ogni curva e si legge chi guadagna. La larghezza della strada, la posizione nella corsia e il gesto del pilota

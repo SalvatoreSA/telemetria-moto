@@ -12,7 +12,7 @@ const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'vendor/fonts/archivo.woff2',
   'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js', 'vendor/keepawake.mp4',
   'js/api.js', 'js/app.js', 'js/avvio.js', 'js/awake.js', 'js/bike3d.js', 'js/bikes.js', 'js/body.js', 'js/charts.js', 'js/coach.js', 'js/cockpit.js',
-  'js/config.js', 'js/diag.js', 'js/garage.js', 'js/ghost.js', 'js/idb.js', 'js/map.js', 'js/mvt.js', 'js/path3d.js',
+  'js/config.js', 'js/diag.js', 'js/garage.js', 'js/ghost.js', 'js/idb.js', 'js/ink3d.js', 'js/map.js', 'js/mvt.js', 'js/path3d.js',
   'js/photos.js', 'js/places.js', 'js/polyline.js', 'js/radio.js', 'js/recap.js', 'js/recorder.js', 'js/replay3d.js',
   'js/rider3d.js', 'js/roadfit.js', 'js/roadnet.js', 'js/roads.js', 'js/route.js', 'js/score.js', 'js/sketch.js', 'js/terrain.js',
   'js/track.js', 'js/tyre.js', 'js/ui.js', 'js/voice-gate.js', 'js/voice.js', 'js/weather.js', 'js/world3d.js',
