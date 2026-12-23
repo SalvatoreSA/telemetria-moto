@@ -2,7 +2,7 @@
 // degli altri. Una mappa sola in alto e una partenza sola («Da dove parti») per tutte e tre le schede.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, shareFile, sheet, fmtInt, fmt1, I, shape, afterPaint } from '../ui.js';
+import { $, $$, esc, go, toast, shareFile, sheet, fmtInt, fmt1, I, shape, afterPaint, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { makeMap, colorAt, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { loadRoads, roadLines, roadName, roadSub, inBox, near, loops, linkLoop, loopLine, loopPoints, NAVS } from '../roads.js';
@@ -19,11 +19,13 @@ const load = () => { try { return { at: null, km: 60, sort: 'best', loop: 160, q
 const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} };
 
 // ------------------------------------------------------------------ pezzi in comune
+// Da dove si parte: il posto scelto l'ultima volta, altrimenti dove è cominciato l'ultimo giro
+export const homeBase = (rides, S = load()) => { const r = rides.find(x => x.start_lat != null); return S.at || (r ? { lat: r.start_lat, lon: r.start_lon, name: r.place ? r.place.split(',')[0] : 'l\'ultimo giro' } : null); };
 export const facts = r => [`${fmt1(r.km).replace(/,0$/, '')} km`, r.hair ? `${r.hair} ${r.hair === 1 ? 'tornante' : 'tornanti'}` : '', r.hi >= 300 ? `fino a ${fmtInt(r.hi)} m` : ''].filter(Boolean).join(' · ');
 export function roadItem(r, { d = null, my = null } = {}) {
   const sub = roadSub(r);
   return `<a class="item rd" href="#/strada/${r.id}"><span class="shp" data-shp="${r.id}">${shape(r.line, { color: my ? leanColor(my.lean) : INK })}</span>
-    <div class="grow"><div class="t">${esc(roadName(r))}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}<div class="s">${facts(r)}${d != null ? ` · a ${d < 1 ? 'meno di 1' : fmtInt(d)} km` : ''}</div>
+    <div class="grow"><div class="t">${esc(roadName(r))}</div>${sub || d != null ? `<div class="s wrap">${[d != null ? `a ${d < 1 ? 'meno di 1' : fmtInt(d)} km` : '', esc(sub)].filter(Boolean).join(' · ')}</div>` : ''}<div class="s wrap">${facts(r)}</div>
     <div class="s mine" data-info="${r.id}">${my ? myText(my) : ''}</div></div>
     <div class="k"><b>${fmtInt(r.curves)}</b><span>curve</span></div></a>`;
 }
@@ -157,8 +159,7 @@ export async function viewExplore(app, { params: [tab0] }) {
   const tab = TABS.some(t => t[0] === tab0) ? tab0 : 'strade', S = load();
   const [{ list }, rides, my] = await Promise.all([loadRoads(), api.myRides().catch(() => []), api.myRoads().catch(() => ({}))]);
   // senza una partenza scelta si parte da dove è cominciato l'ultimo giro: nessuna richiesta di posizione all'apertura
-  const last = rides.find(r => r.start_lat != null);
-  let at = S.at || (last ? { lat: last.start_lat, lon: last.start_lon, name: last.place ? last.place.split(',')[0] : 'l\'ultimo giro' } : null);
+  let at = homeBase(rides, S);
   let dead = false, map = null, layer = null, over = null, atMk = null, seq = 0;
   app.innerHTML = `<div class="page xp">${topbar('Esplora')}
     <div class="seg" role="tablist">${TABS.map(([k, t, h]) => `<button role="tab" aria-selected="${k === tab}" class="${k === tab ? 'on' : ''}" data-tab="${h}">${t}</button>`).join('')}</div>
@@ -252,7 +253,7 @@ export async function viewExplore(app, { params: [tab0] }) {
         <button class="lhead" data-l="${i}" aria-expanded="${i === sel}">${shape(loopLine(l), { color: INK })}<span class="grow"><b class="t">${esc(title(l))}</b><span class="s">${l.good} km di strade belle, ${l.curves} curve${l.hours ? ` · circa ${hrs(l.hours)} di guida` : ''}</span></span><span class="k"><b>${l.km}</b><span>km</span></span></button>
         ${i !== sel ? '' : `<ol class="stops">${l.stops.map(s => `<li><a href="#/strada/${s.r.id}"><b>${esc(roadName(s.r))}</b><span class="small muted">${fmt1(s.r.km).replace(/,0$/, '')} km · ${s.r.curves} curve</span></a></li>`).join('')}</ol>
         <button class="btn primary block" data-go>${I.pin} Portami col navigatore</button>
-        <div class="row" style="margin-top:8px"><button class="btn grow" data-fol ${l.legs ? '' : 'disabled'}>Seguilo sul cruscotto</button><button class="btn" data-gpx aria-label="Scarica il GPX per il navigatore della moto" ${l.legs ? '' : 'disabled'}>GPX</button></div>
+        <div class="row" style="margin-top:8px">${isComputer() ? '' : `<button class="btn grow" data-fol ${l.legs ? '' : 'disabled'}>Seguilo sul cruscotto</button>`}<button class="btn ${isComputer() ? 'grow' : ''}" data-gpx aria-label="GPX per il navigatore della moto" ${l.legs ? '' : 'disabled'}>GPX${isComputer() ? ' per il navigatore' : ''}</button></div>
         ${l.legs && !l.exact ? '<p class="small muted">Un collegamento è in linea d\'aria (tratteggiato): lì la strada la sceglie il navigatore.</p>' : ''}`}</section>`).join('')
         + `<p class="small muted" style="margin-top:16px">Collegamenti senza autostrade, calcolati sul telefono. Tempo di guida stimato, soste escluse. Strade: ${TILE_CREDIT}.</p>`;
       $$('#res [data-l]').forEach(b => b.onclick = () => { sel = +b.dataset.l; draw(); show(true); });
@@ -301,7 +302,7 @@ export async function viewExplore(app, { params: [tab0] }) {
     }
     if (!more) { off = 0; rows = []; chosen = null; }
     markAt(0);
-    const got = await api.searchPublic({ q: S.q || null, sort: S.rsort === 'near' && !at ? 'recent' : S.rsort, lim: 30, off, near_lat: at?.lat ?? null, near_lon: at?.lon ?? null, since: S.period === 'all' ? null : new Date(Date.now() - (+S.period) * 864e5).toISOString() });
+    const got = await api.searchPublic({ q: S.q || null, sort: S.rsort === 'near' && !at ? 'recent' : S.rsort, min_km: 0.5, lim: 30, off, near_lat: at?.lat ?? null, near_lon: at?.lon ?? null, since: S.period === 'all' ? null : new Date(Date.now() - (+S.period) * 864e5).toISOString() });
     if (dead || n !== seq) return;
     rows = rows.concat(got); off += got.length;
     $('#res').innerHTML = rows.length ? `<p class="small muted">I giri che i piloti hanno reso pubblici.${at ? ` Distanze da ${esc(where())}.` : ''}</p><div class="list">${rows.map(r => rideItem(r, { showOwner: true, extra: r.km_away != null ? `a ${fmtInt(r.km_away)} km` : '' })).join('')}</div>${got.length === 30 ? '<button class="btn block" id="more" style="margin-top:10px">Altri giri</button>' : ''}`

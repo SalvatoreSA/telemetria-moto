@@ -1,80 +1,29 @@
-// Home, accesso, avvisi, impostazioni, allarme, segui un amico.
+// Accesso, avvisi, allarme, segui un amico.
 import * as api from '../api.js';
-import { me, sb } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmtDur, ago, staleText, I, LOGO, countUp, leanStrip, leanTrend } from '../ui.js';
-import { listDiag, deleteDiag, diagBlob, diagName, blobToBase64Parts } from '../diag.js';
-import { idb } from '../idb.js';
+import { me } from '../api.js';
+import { $, $$, esc, go, toast, sheet, fmtDate, ago, staleText, I, LOGO } from '../ui.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
-import { rideItem } from './rides.js';
-import { dueServices } from '../garage.js';
-import { crashAlarm } from './record.js';
 import { Radio, radioSupported, radioButton, voiceItem } from '../radio.js';
-import { coachCard, realRide } from '../coach.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
-import { loadCalibration, saveCalibration, signsUsable, resetGyroOrder } from '../recorder.js';
-import { makeMap, dotIcon, BASEMAP } from '../map.js';
+import { makeMap, dotIcon } from '../map.js';
 
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-
-export async function viewHome(app) {
-  const [rides, active, invites, pending, hasCode, garage] = await Promise.all([
-    api.myRides().catch(() => []), api.activeSessions().catch(() => []), api.myInvites().catch(() => []), api.myPending(),
-    api.hasRecoveryCode().catch(() => true), api.garage().catch(() => null),
-  ]);
-  const due = dueServices(garage || []);
-  const total = rides.reduce((s, r) => s + r.distance_m, 0);
-  const real = rides.filter(realRide);
-  const maxL = Math.max(0, ...rides.map(r => r.max_lean_left || 0)), maxR = Math.max(0, ...rides.map(r => r.max_lean_right || 0));
-  // un grado alla volta: il massimo di ogni giro vero (ultimi 10) e il confronto dell'ultimo col meglio di prima
-  const lean = r => Math.max(r.max_lean_left || 0, r.max_lean_right || 0);
-  const trend = real.slice(0, 10).map(lean).reverse();
-  const lastL = trend.length ? trend[trend.length - 1] : 0, before = real.slice(1).map(lean), prevBest = before.length ? Math.max(...before) : 0;
-  const trendTxt = !before.length ? '' : lastL > prevBest
-    ? `<b class="rec">Nuovo massimo: +${fmtInt(lastL - prevBest)}° sul precedente</b>`
-    : `Ultimo giro <b>${fmtInt(lastL)}°</b> · il tuo massimo ${fmtInt(prevBest)}°`;
-  app.innerHTML = `<div class="page">
-    <div class="top"><div class="brand">${LOGO}<b>Piega</b></div>${rides.length ? `<span class="small muted">${rides.length} ${rides.length === 1 ? 'giro' : 'giri'} · ${fmtKm(total)} km</span>` : ''}<a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
-    ${!standalone() ? `<p class="banner info">${isIOS ? 'Per le notifiche e per usarla a tutto schermo, aggiungi Piega alla Home: tocca Condividi in Safari, poi «Aggiungi alla schermata Home».' : 'Installa Piega sul telefono: dal menu del browser scegli «Installa app» o «Aggiungi a schermata Home».'}</p>` : ''}
-    ${hasCode ? '' : '<a class="banner" href="#/impostazioni" style="display:block;margin-top:8px;text-decoration:none">Crea il tuo <b>codice di recupero</b>: senza, se dimentichi la password non puoi più entrare. Tocca qui.</a>'}
-    ${invites.map(i => `<div class="banner" style="margin-top:8px">${esc(i.profiles?.display_name || 'Qualcuno')} ti ha invitato nel gruppo <b>${esc(i.groups?.name)}</b>. <span class="row" style="margin-top:8px"><button class="btn sm primary" data-acc="${i.id}">Entra</button><button class="btn sm" data-dec="${i.id}">No, grazie</button></span></div>`).join('')}
-    ${active.map(s => `<a class="item" href="#/uscita/${s.id}" style="margin-top:8px;border-color:var(--accent)"><div class="grow"><span class="pill live">Uscita in corso</span><div class="t" style="margin-top:4px">${esc(s.name)}</div><div class="s">${esc(s.groups?.name)} · iniziata ${ago(s.started_at)}</div></div><span class="btn sm primary" data-rec="${s.id}">Unisciti</span></a>`).join('')}
-    <div class="hero paper">
-      ${rides.length ? `<div class="lbl">La tua piega massima</div>
-      <div class="two" role="img" aria-label="Piega massima: ${fmtInt(maxL)}° a sinistra, ${fmtInt(maxR)}° a destra"><b class="l">${fmtInt(maxL)}°</b><b class="r">${fmtInt(maxR)}°</b></div>
-      <div class="sides" aria-hidden="true"><span>sinistra</span><span>destra</span></div>
-      ${leanStrip(maxL, maxR)}` : `<div class="lbl">Ciao ${esc(me.profile?.display_name || '')}</div><div class="big">Pronto?</div>
-      <p class="muted" style="margin:6px 0 0">Fissa il telefono al manubrio e registra il primo giro.</p>`}
-    </div>
-    ${trend.length >= 2 ? `<div class="trend"><div class="tl"><span>Ultimi ${trend.length} giri · massimo per giro</span></div>${leanTrend(trend)}<div class="tl"><span></span><span>${trendTxt}</span></div></div>` : ''}
-    <a class="btn primary go" href="#/registra" style="margin-top:14px">Inizia un giro <i aria-hidden="true">›</i></a>
-    ${real.length >= 3 ? '<div id="aiHome" style="margin-top:12px"></div>' : rides.length ? `<p class="small muted" style="margin:12px 2px 0">Il tuo coach AI arriva dopo 3 giri veri (oltre 1 km): ${real.length ? `ne hai ${real.length}` : 'per ora nessuno'}.</p>` : ''}
-    ${pending.length ? `<p class="banner" style="margin-top:12px">${pending.length} ${pending.length === 1 ? 'giro da caricare' : 'giri da caricare'}: partono da soli appena c'è rete.</p>` : ''}
-    ${garage ? `<h3>Garage</h3><a class="item" href="#/garage"><div class="grow">${garage.length ? `<div class="t">${garage.map(b => esc(b.name)).join(', ')}</div><div class="s">${due.length ? due.slice(0, 2).map(x => `<span class="${x.st.level === 'late' ? 'late' : ''}">${esc(x.s.name)}: ${x.st.txt.join(', ')}</span>`).join(' · ') : garage.map(b => fmtInt(b.km) + ' km').join(' · ') + (garage.some(b => b.services.length) ? ' · nessuna scadenza vicina' : '')}</div>` : '<div class="t">Aggiungi la tua moto</div><div class="s">Chilometri che crescono da soli e scadenze di tagliando, gomme e catena</div>'}</div></a>` : ''}
-    <h3>Ultimi giri</h3>
-    <div class="list">${rides.length ? rides.slice(0, 5).map(r => rideItem(r)).join('') : '<p class="empty">Ancora nessun giro.</p>'}</div>
-    ${rides.length > 5 ? '<a class="btn block ghost" href="#/giri" style="margin-top:8px">Tutti i giri</a>' : ''}
-  </div>${nav('home')}`;
-  countUp(app);
-  if (real.length >= 3) coachCard($('#aiHome'), {
-    kind: 'history', title: 'Il tuo coach',
-    intro: `Un istruttore di guida sportiva virtuale legge l'andamento dei tuoi ${real.length} giri: come stai crescendo, cosa ti limita e cosa allenare nelle prossime uscite.`,
-    stale: a => a.rides_count !== real.length || +new Date(a.last_ride_at) !== +new Date(real[0].started_at),
-    body: () => ({ tipo: 'history' }),
-  });
-  $$('[data-rec]').forEach(b => b.onclick = e => { e.preventDefault(); go('#/registra/' + b.dataset.rec); });
-  $$('[data-acc]').forEach(b => b.onclick = async () => { try { const g = await api.answerInvite(b.dataset.acc, true); toast('Sei nel gruppo'); go('#/gruppo/' + g); } catch (e) { toast(api.errText(e)); } });
-  $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); refresh(); });
-}
-
+// Che cosa fa Piega, per chi arriva da fuori: cinque righe e il filmato. Solo cose che ci sono davvero.
+const PITCH = [
+  ['La piega si misura', 'Dal giroscopio del telefono, curva per curva, col margine dichiarato. Non è calcolata dalla velocità.'],
+  ['Il tuo fantasma sulla strada', 'Il giro migliore corre davanti a te sul cruscotto; nel casco senti gradi e distacco.'],
+  ['Rivederla in 3D', 'La tua moto, la strada vera, le colline. Anche con tre giri insieme, e da scaricare come video.'],
+  ['Dove andare a curvare', 'Quasi 3.000 strade scelte dalla loro forma in tutta Italia, e giri ad anello già pronti da casa tua.'],
+  ['In gruppo', 'Vi vedete sulla mappa, vi parlate nel casco, e se uno cade gli altri lo sanno.'],
+];
 export async function viewAuth(app) {
   if (me.id) return go('#/');
   let mode = 'login';
+  app.innerHTML = `<div class="auth"><div class="aform"><div class="logo">${LOGO}</div><h1>Piega</h1>
+      <p class="muted">Quanto pieghi, misurato dal telefono sul manubrio. Gratis.</p><div id="abox"></div></div>
+    <section class="pitch" aria-label="Che cosa fa Piega"><video src="media/piega.mp4" poster="media/piega.jpg" preload="none" controls playsinline aria-label="Piega in un minuto"></video>
+      <dl>${PITCH.map(([t, d]) => `<div><dt>${t}</dt><dd>${d}</dd></div>`).join('')}</dl></section></div>`;
   const draw = () => {
-    app.innerHTML = `<div class="auth">
-      <div class="logo">${LOGO}</div><h1>Piega</h1>
-      <p class="muted">Telemetria per moto: velocità, piega e forze G dal tuo telefono. Giri da soli o in gruppo.</p>
-      <div class="seg" style="margin:20px 0 14px"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Accedi</button><button data-m="signup" class="${mode === 'signup' ? 'on' : ''}">Crea account</button></div>
+    $('#abox').innerHTML = `<div class="seg" style="margin:20px 0 14px"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Accedi</button><button data-m="signup" class="${mode === 'signup' ? 'on' : ''}">Crea account</button></div>
       <form id="af" class="stack">
         <label class="f">Nome utente<input type="text" id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         ${mode === 'signup' ? '<label class="f">Nome visibile agli altri<input type="text" id="dn" maxlength="40" placeholder="Come ti chiamano in gruppo"></label>' : ''}
@@ -83,7 +32,7 @@ export async function viewAuth(app) {
         <p class="err small" id="ae" role="alert"></p>
         <button class="btn primary go">${mode === 'login' ? 'Accedi' : 'Crea account'}</button>
       </form>
-      ${mode === 'login' ? '<button type="button" class="btn ghost block" id="forgot" style="margin-top:10px">Password dimenticata?</button>' : ''}</div>`;
+      ${mode === 'login' ? '<button type="button" class="btn ghost block" id="forgot" style="margin-top:10px">Password dimenticata?</button>' : ''}`;
     $$('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
     const fg = $('#forgot'); if (fg) fg.onclick = () => forgotPassword($('#u').value.trim());
     $('#af').onsubmit = async e => {
@@ -150,105 +99,21 @@ function forgotPassword(username = '') {
 
 export async function viewNotifications(app) {
   const [list, invites] = await Promise.all([api.notifications(), api.myInvites().catch(() => [])]);
-  app.innerHTML = `<div class="page">${topbar('Avvisi')}
-    ${invites.length ? `<h3>Inviti</h3><div class="list">${invites.map(i => `<div class="item"><div class="grow"><div class="t">${esc(i.groups?.name)}</div><div class="s">da ${esc(i.profiles?.display_name || '?')} · ${ago(i.created_at)}</div></div><button class="btn sm primary" data-acc="${i.id}">Entra</button><button class="btn sm" data-dec="${i.id}">No</button></div>`).join('')}</div>` : ''}
-    <h3>Notifiche</h3>
-    <div class="list">${list.length ? list.map(n => `<a class="item" href="${esc(n.url || '#/notifiche')}" style="${n.read ? '' : 'border-color:var(--accent)'}"><div class="grow"><div class="t">${esc(n.title)}</div><div class="s" style="white-space:normal">${esc(n.body)}</div><div class="s">${ago(n.created_at)}</div></div></a>`).join('') : '<p class="empty">Nessuna notifica.</p>'}</div>
+  const card = n => `<a class="item${n.read ? '' : ' new'}" href="${esc(n.url || '#/notifiche')}"><div class="grow"><div class="t">${esc(n.title)}</div><div class="s wrap">${esc(n.body)}</div><div class="s">${ago(n.created_at)}</div></div></a>`;
+  app.innerHTML = `<div class="page narrow">${topbar('Avvisi')}
+    <div id="pushBox"></div>
+    ${invites.length ? `<div class="list one">${invites.map(i => `<div class="item new"><div class="grow"><div class="t">Invito in ${esc(i.groups?.name)}</div><div class="s">da ${esc(i.profiles?.display_name || '?')} · ${ago(i.created_at)}</div></div><button class="btn sm primary" data-acc="${i.id}">Entra</button><button class="btn sm" data-dec="${i.id}">No</button></div>`).join('')}</div>` : ''}
+    ${list.length ? `<div class="list one">${list.map(card).join('')}</div>` : invites.length ? '' : '<p class="empty left">Nessun avviso. Qui trovi inviti nei gruppi, uscite avviate, giri che ti hanno mandato e allarmi di caduta dei compagni.</p>'}
   </div>${nav('bell')}`;
   $$('[data-acc]').forEach(b => b.onclick = async () => { try { const g = await api.answerInvite(b.dataset.acc, true); toast('Sei nel gruppo'); go('#/gruppo/' + g); } catch (e) { toast(api.errText(e)); } });
   $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); refresh(); });
   api.markRead().then(() => setUnread(0));
-}
-
-// registrazione in corso (per non inviare a metà quella del giro che si sta registrando)
-async function idbRecording() { try { return await idb.getMeta('rec'); } catch { return null; } }
-
-export async function viewSettings(app) {
-  const cal = loadCalibration();
-  const diags = await listDiag();
-  const rec = await idbRecording();
-  const [ps, hasCode, admin] = await Promise.all([api.pushState().catch(() => 'unsupported'), api.hasRecoveryCode().catch(() => true), api.isAdmin().catch(() => false)]);
-  app.innerHTML = `<div class="page">${topbar('Impostazioni', '#/')}
-    <h3>Profilo</h3>
-    <div class="card stack"><div><div class="small muted">Nome utente</div><b>@${esc(me.profile?.username)}</b></div>
-      <label class="f">Nome visibile<input type="text" id="dn" maxlength="40" value="${esc(me.profile?.display_name)}"></label>
-      <button class="btn" id="saveDn">Salva nome</button>
-      <button class="btn" id="pw">Cambia password</button></div>
-    <h3>Codice di recupero</h3>
-    <div class="card stack">
-      <p style="margin:0" class="small">${hasCode ? 'Hai un codice di recupero: con quello imposti una nuova password se la dimentichi. Se l\'hai perso, generane uno nuovo: il vecchio smette di funzionare.' : '<b>Non hai un codice di recupero.</b> Senza, se dimentichi la password non puoi più entrare.'}</p>
-      <button class="btn ${hasCode ? '' : 'primary'}" id="rcode">${hasCode ? 'Genera un nuovo codice' : 'Crea il codice di recupero'}</button>
-    </div>
-    <h3>Notifiche</h3>
-    <div class="card stack">
-      <p style="margin:0">Inviti, uscite di gruppo, giri condivisi e soprattutto <b>allarmi di caduta</b> dei compagni.</p>
-      ${ps === 'unsupported' ? `<p class="banner">${isIOS && !standalone() ? 'Su iPhone le notifiche funzionano solo dopo aver aggiunto Piega alla schermata Home (Condividi → Aggiungi alla schermata Home) e averla aperta da lì.' : 'Questo browser non supporta le notifiche push.'}</p>`
-        : ps === 'denied' ? '<p class="banner">Hai bloccato le notifiche: riattivale dalle impostazioni del browser per questo sito.</p>'
-        : `<button class="btn ${ps === 'on' ? '' : 'primary'}" id="push">${ps === 'on' ? 'Notifiche attive: disattiva' : 'Attiva le notifiche'}</button>`}
-    </div>
-    <h3>Sensori</h3>
-    <div class="card stack">
-      <p style="margin:0" class="small">${cal ? `Calibrato il ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. ${signsUsable(cal) ? 'L\'orientamento dei sensori è già stato appreso.' : 'L\'orientamento dei sensori si impara da solo nei primi minuti di guida.'}` : 'Non ancora calibrato: Piega si calibra da sola in marcia, o lo fai tu prima di partire.'}</p>
-      ${cal ? '<button class="btn" id="resetSigns">Azzera l\'orientamento appreso</button><p class="small muted" style="margin:0">Fallo se cambi telefono o supporto e destra/sinistra risultano invertite.</p>' : ''}
-      <button class="btn" id="testAlarm">Prova l'allarme caduta</button>
-    </div>
-    <h3 id="diagH">Dati diagnostici</h3>
-    <div class="card stack">
-      <p style="margin:0" class="small">Con <b>Registrazione diagnostica</b> attiva (si sceglie prima di partire) il telefono salva i dati grezzi di sensori e GPS. Inviali per l'analisi: il giro viene ripassato nel simulatore per migliorare piega e rilevamento caduta. Meglio col Wi-Fi: circa 6 MB per ora di giro.</p>
-      ${diags.length ? `<div class="list">${diags.map(d => `<div class="item" data-diag="${esc(d.id)}"><div class="grow"><div class="t">${esc(d.title || 'Giro non salvato')}</div><div class="s">${new Date(d.startedAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })} · ${fmtDur((d.durationMs || 0) / 1000)} · ${((d.bytes || 0) / 1048576 * 0.4).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MB circa${d.resumed ? ' · ripresa' : ''}${d.uploadedAt ? ' · <b style="color:var(--ok)">inviata</b>' : ''}</div></div>
-        ${rec && rec.active && d.rideT0 === rec.t0 && !d.ended ? '<span class="pill live">In corso</span>' : `<div class="row" style="flex-wrap:nowrap;gap:6px"><button class="btn sm ${d.uploadedAt ? '' : 'primary'}" data-dup>${d.uploadedAt ? 'Reinvia' : 'Invia'}</button><button class="btn sm icon" data-dfile aria-label="Salva il file">${I.share}</button><button class="btn sm icon danger" data-ddel aria-label="Elimina">${I.trash}</button></div>`}</div>`).join('')}</div>`
-        : '<p class="small muted" style="margin:0">Nessuna registrazione diagnostica sul telefono.</p>'}
-    </div>
-    ${admin ? '<h3>Amministrazione</h3><a class="item" href="#/admin"><div class="grow"><div class="t">Backoffice</div><div class="s">Utenti, giri, diagnostica, allarmi e spazio</div></div></a>' : ''}
-    <h3>Account</h3>
-    <div class="stack"><button class="btn danger" id="out">Esci</button></div>
-    <p class="small muted" style="margin-top:24px">Piega · mappe © ${BASEMAP.credit.replace(', ', ', © ')}.</p>
-  </div>${nav('settings')}`;
-  $('#saveDn').onclick = async () => { const v = $('#dn').value.trim(); if (!v) return; await api.updateProfile(v.slice(0, 40)); toast('Nome salvato'); };
-  $('#pw').onclick = async () => {
-    const p = await promptBox('Nuova password (almeno 6 caratteri)', { type: 'password' });
-    if (!p) return; if (p.length < 6) return toast('Almeno 6 caratteri.');
-    try { await api.changePassword(p); toast('Password cambiata'); } catch (e) { toast(api.errText(e)); }
-  };
-  $('#rcode').onclick = async () => {
-    if (hasCode && !(await confirmBox('Generare un nuovo codice? Quello vecchio smetterà di funzionare.', 'Genera'))) return;
-    try { await showRecoveryCode(await api.createRecoveryCode()); refresh(); } catch (e) { toast(api.errText(e)); }
-  };
-  const pb = $('#push');
-  if (pb) pb.onclick = async () => {
-    pb.disabled = true;
-    try { if (ps === 'on') { await api.unsubscribePush(); toast('Notifiche disattivate'); } else { await api.subscribePush(); toast('Notifiche attive'); } }
-    catch (e) { toast(api.errText(e)); }
-    refresh();
-  };
-  const rs = $('#resetSigns');
-  if (rs) rs.onclick = () => { const c = loadCalibration(); c.signs = null; c.steer = null; saveCalibration(c); resetGyroOrder(); toast('Orientamento azzerato'); refresh(); };
-  $('#testAlarm').onclick = () => crashAlarm({ test: true });
-  $$('[data-diag]').forEach(row => {
-    const id = row.dataset.diag, d = diags.find(x => x.id === id);
-    const up = row.querySelector('[data-dup]'), fl = row.querySelector('[data-dfile]'), del = row.querySelector('[data-ddel]');
-    if (up) up.onclick = async () => {
-      up.disabled = true; up.textContent = 'Preparo…';
-      try {
-        const { blob, gz } = await diagBlob(id);
-        const parts = await blobToBase64Parts(blob);
-        await api.uploadDiag(d, parts, { gz, bytes: blob.size }, f => { up.textContent = Math.round(f * 100) + '%'; });
-        await idb.putDiagMeta({ ...d, uploadedAt: Date.now() });
-        toast('Dati inviati. Grazie.'); refresh();
-      } catch (e) { toast(api.errText(e)); up.disabled = false; up.textContent = 'Riprova'; }
-    };
-    if (fl) fl.onclick = async () => {
-      fl.disabled = true;
-      try { const { blob, gz, meta } = await diagBlob(id); await shareFile(blob, diagName(meta, gz)); }
-      catch (e) { toast(api.errText(e)); }
-      fl.disabled = false;
-    };
-    if (del) del.onclick = async () => {
-      if (!(await confirmBox('Eliminare questa registrazione diagnostica dal telefono?', 'Elimina', true))) return;
-      await deleteDiag(id); refresh();
-    };
+  // l'iscrizione agli avvisi si controlla dopo: l'elenco non aspetta
+  api.pushState().catch(() => null).then(ps => {
+    const el = $('#pushBox'); if (ps !== 'off' || !el) return;
+    el.innerHTML = `<div class="banner info">Con l'app chiusa qui non arriva niente, nemmeno l'allarme se un compagno cade.<span class="row" style="margin-top:8px"><button class="btn sm primary">Accendi gli avvisi</button></span></div>`;
+    el.querySelector('button').onclick = async e => { e.target.disabled = true; try { await api.subscribePush(); toast('Avvisi accesi'); } catch (er) { toast(api.errText(er)); } refresh(); };
   });
-  $('#out').onclick = async () => { if (await confirmBox('Uscire dall\'account su questo telefono?', 'Esci')) { await api.signOut(); go('#/accedi'); } };
 }
 
 export async function viewAlert(app, { params: [id] }) {

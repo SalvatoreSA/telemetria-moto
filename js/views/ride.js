@@ -309,7 +309,7 @@ function renderRide(app, { ride, track, pending, shared }) {
   // ------------------------------------------------------------------ Strada: foto, strade belle, meteo, rifarlo
   function drawRoad() {
     $('#p-strada').innerHTML = `<div id="shots"></div><h3>Strade belle di questo giro</h3><div id="roads"><p class="small muted">Cerco le strade…</p></div>
-      <h3>Rifarlo</h3>${isComputer() ? '<p class="small muted">Dal telefono, apri questo giro e tocca «Seguilo sul cruscotto»: la strada compare davanti a te mentre guidi.</p>' : `<p class="small muted" style="margin-top:0">Sul cruscotto vedi la strada da seguire e quanto manca. Niente indicazioni di svolta.</p>${me.id ? '<button class="btn block" id="again">Seguilo sul cruscotto</button>' : ''}`}
+      ${!me.id ? '' : '<h3>Rifarlo</h3>' + (isComputer() ? '<p class="small muted">Dal telefono, apri questo giro e tocca «Seguilo sul cruscotto»: la strada compare davanti a te mentre guidi.</p>' : '<p class="small muted" style="margin-top:0">Sul cruscotto vedi la strada da seguire e quanto manca. Niente indicazioni di svolta.</p><button class="btn block" id="again">Seguilo sul cruscotto</button>')}
       <p class="small muted" id="wxNote" style="margin-top:16px"></p>`;
     if ($('#again')) $('#again').onclick = () => follow({ name: ride.title, kind: 'ride', id: ride.id, line: rideLine(samples) });
     drawShots(); drawWeather(); findRoads().then(drawRoads).catch(() => { if (!dead) $('#roads').innerHTML = '<p class="small muted">Elenco delle strade non disponibile senza rete.</p>'; });
@@ -402,6 +402,8 @@ function renderRide(app, { ride, track, pending, shared }) {
 
   // ------------------------------------------------------------------ Confronto sullo stesso tratto, con uno o due giri
   const remember = () => sessionStorage.setItem('piega_cmp', [ride.id, ...cmps.map(c => c.ride.id)].join('|'));
+  // come si chiama l'altro giro: chi guidava, se è di un altro; il titolo se è mio (la data, se si chiamano uguali)
+  const rival = r => (r.owner_id !== ride.owner_id && r.profiles?.display_name ? `${r.profiles.display_name}, ${fmtDate(r.started_at, false).toLowerCase()}` : r.title === ride.title ? fmtDate(r.started_at, false) : r.title);
   async function choose() {
     pickCompare(ride, cmps.map(c => c.ride.id), async other => { if (!other) return; const b = $('#cmpBtn'); if (b) { b.disabled = true; b.textContent = 'Cerco i tratti in comune…'; } await compareWith(other); if (!dead) drawCompare(); });
   }
@@ -412,9 +414,9 @@ function renderRide(app, { ride, track, pending, shared }) {
     // il confronto è il conto più lungo della pagina: prima si lascia chiudere il pannello
     await new Promise(r => afterPaint(r));
     if (dead || cmps.length >= 2 || cmps.some(c => c.ride.id === t.ride.id)) return;
-    const m = matchTracks(samples, s2), who = t.ride.owner_id !== ride.owner_id && t.ride.profiles?.display_name;
+    const m = matchTracks(samples, s2);
     const color = OTHER.find(c => !cmps.some(x => x.color === c));
-    cmps.push({ samples: s2, ride: t.ride, m, at: pairUp(m, cum, samples.length), color, name: who ? `${who}, ${fmtDate(t.ride.started_at, false).toLowerCase()}` : t.ride.title === ride.title ? fmtDate(t.ride.started_at, false) : t.ride.title });
+    cmps.push({ samples: s2, ride: t.ride, m, at: pairUp(m, cum, samples.length), color, name: rival(t.ride) });
     remember(); changedCompare();
     if (!m.stretches.length) toast('Nessun tratto in comune con quel giro.');
   }
@@ -454,7 +456,6 @@ function renderRide(app, { ride, track, pending, shared }) {
 
   // ------------------------------------------------------------------ replay 3D (si scarica solo quando serve)
   async function replay(b, film = false) {
-    const title = x => `${x.title} · ${fmtDate(x.started_at, false)}`;
     b.disabled = true;
     try {
       const { openReplay } = await import('../replay3d.js');
@@ -462,12 +463,12 @@ function renderRide(app, { ride, track, pending, shared }) {
       if (!cv) findCurves();
       r3 = openReplay({
         samples, title: ride.title, at: cv[dSel] ? cv[dSel].apex : 0, film, look: ride.bike_look, started: ride.started_at,
-        compare: cmps.filter(c => c.m.stretches.length).map(c => ({ samples: c.samples, title: title(c.ride), look: c.ride.bike_look })),
+        compare: cmps.filter(c => c.m.stretches.length).map(c => ({ samples: c.samples, title: c.name, look: c.ride.bike_look })),
         pick: me.id ? () => new Promise(res => pickCompare(ride, cmps.map(c => c.ride.id), async other => {
           if (!other) return res(null);
           const t = await api.getRide(other.id).catch(() => null), s2 = decode(t?.track);
           if (s2.length < 2) { toast('Traccia non disponibile: riprova quando hai rete.'); return res(null); }
-          res({ samples: s2, title: title(t.ride), look: t.ride.bike_look });
+          res({ samples: s2, title: rival(t.ride), look: t.ride.bike_look });
         }).catch(() => { toast('Elenco non disponibile: riprova quando hai rete.'); res(null); })) : null,
       });
     } catch (e) { console.warn('replay', e); toast('Il replay 3D non si è caricato: riprova quando hai rete.'); }

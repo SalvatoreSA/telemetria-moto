@@ -228,7 +228,7 @@ export class World {
         if (!this.claim(p, key, 2 ** 34 + no)) continue;
         H.push([ring, clamp(f.p.render_height || 5, 2.5, 90), clamp(f.p.render_min_height || 0, 0, 60)]); if (H.length > 1400) break;
       }
-      await breathe(); if (this.dead) return; this.trees(p, t, tx, ty, P, inside, out); await breathe();
+      await breathe(); if (this.dead) return; await this.trees(p, t, tx, ty, P, inside, out); await breathe();
     }
     const mesh = ([pos, ix], mat) => { if (!ix.length) return; const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.receiveShadow = true; p.group.add(m); };
     mesh(roads.other, M.other); mesh(roads.dirt, M.dirt);
@@ -252,21 +252,24 @@ export class World {
     const m = new T.Mesh(g, this.M.house); m.material.side = T.DoubleSide; m.castShadow = m.receiveShadow = true; return m;
   }
   // Alberi dove la mappa segna bosco, uno ogni 9 m circa, a posti fissi (sempre gli stessi a ogni replay)
-  trees(p, t, tx, ty, P, inside, out) {
+  async trees(p, t, tx, ty, P, inside, out) {
     const n = 512, k = n / E, wood = (t.landcover?.feats || []).filter(f => f.type === 3 && f.p.class === 'wood'); if (!wood.length || out.round.length + out.pine.length > 5200) return;
     const cn = this.pad ||= Object.assign(document.createElement('canvas'), { width: n, height: n }), g = cn.getContext('2d', { willReadFrequently: true }); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.setTransform(k, 0, 0, k, 0, 0);
     g.fillStyle = '#fff'; for (const f of wood) g.fill(rings(f.g), 'evenodd'); g.fillStyle = g.strokeStyle = '#000'; g.lineJoin = 'round'; const mpu = 40075016.7 * Math.cos(this.A.la0 * RAD) / (2 ** Z * E);
     for (const f of t.transportation?.feats || []) if (f.type === 2) { g.lineWidth = (roadWidth(f.p.class, 0, false) + 5) / mpu * (f.p.class === 'path' ? 0.4 : 1); g.stroke(rings(f.g, false)); } for (const f of t.building?.feats || []) { g.fill(rings(f.g)); g.lineWidth = 6 / mpu; g.stroke(rings(f.g)); } for (const f of t.water?.feats || []) g.fill(rings(f.g), 'evenodd');
+    // il foglio è uno solo per tutti i tratti: si disegna e si legge senza respirare in mezzo
     const d = g.getImageData(0, 0, n, n).data, S = 9 / mpu, X0 = tx * E, Y0 = ty * E, i0 = Math.ceil(X0 / S), j0 = Math.ceil(Y0 / S);
-    for (let i = i0; i * S < X0 + E; i++) for (let j = j0; j * S < Y0 + E; j++) {
+    await breathe(); if (this.dead) return; const rest = slices();
+    for (let i = i0; i * S < X0 + E; i++) { await rest(); if (this.dead) return; for (let j = j0; j * S < Y0 + E; j++) {
       const h1 = hash(i, j), h2 = hash(j + 77, i - 31), u = i * S + (h1 - 0.5) * S * 0.9 - X0, v = j * S + (h2 - 0.5) * S * 0.9 - Y0; if (u < 0 || v < 0 || u >= E || v >= E || !d[(Math.floor(v * k) * n + Math.floor(u * k)) * 4]) continue;
       const [x, z] = P(u, v); if (!inside(x, z, 95)) continue; const r = this.nearRoad(x, z); if (r && r.d < r.hw + 3.4 || this.close(x, z) || !this.claim(p, tx + '/' + ty, 2 ** 35 + (i - i0) * 4096 + j - j0)) continue;
       const alt = (this.lastAlt ??= this.dem(x, z)) || 0, pine = alt > 1350 || (alt > 850 && hash(i + 5, j + 9) < (alt - 850) / 500); out[pine ? 'pine' : 'round'].push([x, z, (pine ? 9 : 6) + h2 * (pine ? 8 : 5), h1]);
-    }
+    } }
     this.lastAlt = undefined;
   }
 
   // ---------------------------------------------------------------- terreno
+  // Le curve di livello si fermano al mare e sull'acqua ferma: una superficie tutta a quota 0 sarebbe tutta «linea»
   land() {
     const { C, contour = this.light.C.contour } = this.light; this.gmemo = new Map(); this.uni = { uMap: { value: null }, uOrg: { value: new T.Vector2() }, uSize: { value: WIN }, uAlt: { value: 0 }, uLine: { value: new T.Vector4(...contour) }, uHas: { value: 0 }, uFar: { value: null }, uFarOrg: { value: new T.Vector2() }, uFarHas: { value: 0 } };
     const mat = new T.MeshLambertMaterial({ color: C.ground });
@@ -277,7 +280,7 @@ export class World {
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 f = (vW.xz - uFarOrg) / 24000.0; if (uFarHas > 0.5 && f.x > 0.0 && f.y > 0.0 && f.x < 1.0 && f.y < 1.0) diffuseColor.rgb = texture2D(uFar, vec2(f.x, 1.0 - f.y)).rgb;
           vec2 q = (vW.xz - uOrg) / uSize; if (uHas > 0.5 && q.x > 0.0 && q.y > 0.0 && q.x < 1.0 && q.y < 1.0) { float e = min(min(q.x, q.y), min(1.0 - q.x, 1.0 - q.y)); diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uMap, vec2(q.x, 1.0 - q.y)).rgb, smoothstep(0.0, 0.06, e)); }
-          float a = vW.y + uAlt, k = max(curva(a / 10.0, 0.25) * 0.62, curva(a / 50.0, 0.7)); diffuseColor.rgb = mix(diffuseColor.rgb, uLine.rgb, k * uLine.a);`);
+          float a = vW.y + uAlt, k = max(curva(a / 10.0, 0.25) * 0.62, curva(a / 50.0, 0.7)) * smoothstep(0.4, 1.6, a) * step(1e-7, fwidth(a)); diffuseColor.rgb = mix(diffuseColor.rgb, uLine.rgb, k * uLine.a);`);
     };
     const grid = n => { const g = new T.BufferGeometry(), ix = []; g.setAttribute('position', new T.BufferAttribute(new Float32Array((n + 1) ** 2 * 3), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array((n + 1) ** 2 * 3), 3)); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const a = r * (n + 1) + c, b = a + n + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); } g.setIndex(ix); const m = new T.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); return m; };
     this.lnear = grid(80); this.lmid = grid(64); this.lfar = grid(64); this.landMat = mat;
@@ -306,15 +309,17 @@ export class World {
     const g = this.paintF.getContext('2d'), n = this.paintF.width, s = n / 24000, C = this.light.C, css = c => '#' + c.getHexString(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = css(C.ground); g.fillRect(0, 0, n, n);
     const COV = [['farmland', C.farm], ['grass', C.grass], ['sand', C.sand], ['rock', C.rock], ['ice', C.ice], ['wood', C.wood]];
     for (const [tx, ty, t] of T9) { const [a, b] = this.F.toXZ(tx * k, ty * k), [c, d] = this.F.toXZ((tx + 1) * k, (ty + 1) * k); g.save(); g.setTransform((c - a) / E * s, 0, 0, (d - b) / E * s, (a - wx) * s, (b - wz) * s); g.beginPath(); g.rect(0, 0, E, E); g.clip(); for (const [cls, col] of COV) { g.fillStyle = css(col); for (const f of t.landcover?.feats || []) if (f.type === 3 && f.p.class === cls) g.fill(rings(f.g), 'evenodd'); } g.fillStyle = css(C.water); for (const f of t.water?.feats || []) if (f.type === 3) g.fill(rings(f.g), 'evenodd'); g.restore(); }
-    this.uni.uFarOrg.value.set(wx, wz); this.uni.uFarHas.value = 1; this.texF.needsUpdate = true; this.onReady({});
+    this.uni.uFarOrg.value.set(wx, wz); this.uni.uFarHas.value = 1; this.texF.needsUpdate = true; this.painted = null; this.onReady({});
   }
   // La mappa stesa sul terreno: boschi, campi, acqua, abitati, sentieri, coi nostri colori
   draw(wx, wz) {
     const g = this.paint.getContext('2d'), C = this.light.C, css = c => '#' + c.getHexString(), s = PX / WIN; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = css(C.ground); g.fillRect(0, 0, PX, PX); let any = 0;
+    // dove il dettaglio non è caricato resta la mappa larga: altrimenti il mare e i boschi a media distanza sarebbero terra
+    if (this.uni.uFarHas.value) { const o = this.uni.uFarOrg.value, k = this.paintF.width / 24000; g.drawImage(this.paintF, (wx - o.x) * k, (wz - o.y) * k, WIN * k, WIN * k, 0, 0, PX, PX); }
     const COV = { wood: C.wood, farmland: C.farm, grass: C.grass, rock: C.rock, ice: C.ice, sand: C.sand, wetland: C.wet }, order = ['farmland', 'grass', 'wetland', 'sand', 'rock', 'ice', 'wood'], T4 = [];
     for (const [key, t] of this.tiles) { const [tx, ty] = key.split('/').map(Number), [x0, z0] = this.F.toXZ(tx * E, ty * E), [x1, z1] = this.F.toXZ((tx + 1) * E, (ty + 1) * E); if (x1 < wx || x0 > wx + WIN || z1 < wz || z0 > wz + WIN) continue; T4.push([t, [(x1 - x0) / E * s, 0, 0, (z1 - z0) / E * s, (x0 - wx) * s, (z0 - wz) * s], (x1 - x0) / E]); any = 1; }
     const each = fn => { for (const [t, m, u] of T4) { g.save(); g.setTransform(...m); g.beginPath(); g.rect(0, 0, E, E); g.clip(); fn(t, u); g.restore(); } };
-    each(t => { for (const f of t.landuse?.feats || []) if (/residential|suburb|quarter|neighbourhood|industrial|commercial|retail/.test(f.p.class)) { g.fillStyle = css(C.town); g.fill(rings(f.g), 'evenodd'); } });
+    each(t => { g.fillStyle = css(C.ground); g.fillRect(0, 0, E, E); for (const f of t.landuse?.feats || []) if (/residential|suburb|quarter|neighbourhood|industrial|commercial|retail/.test(f.p.class)) { g.fillStyle = css(C.town); g.fill(rings(f.g), 'evenodd'); } });
     for (const c of order) each(t => { g.fillStyle = css(COV[c]); for (const f of t.landcover?.feats || []) if (f.type === 3 && f.p.class === c) g.fill(rings(f.g), 'evenodd'); });
     each((t, u) => {
       g.fillStyle = g.strokeStyle = css(C.water); for (const f of t.water?.feats || []) if (f.type === 3) g.fill(rings(f.g), 'evenodd'); g.lineCap = g.lineJoin = 'round'; for (const f of t.waterway?.feats || []) if (f.type === 2 && f.p.brunnel !== 'tunnel') { g.lineWidth = ({ river: 9, canal: 6 }[f.p.class] || 2.4) / u; g.stroke(rings(f.g, false)); }
@@ -359,5 +364,8 @@ export class World {
 }
 const NEAR = 5, WIN = 2560, PX = 1024;
 const breathe = () => new Promise(r => setTimeout(r, 0));
+// Lavoro a fette: si ferma a respirare solo quando la fetta è durata più di 7 ms, così il replay non scatta
+const slices = () => { let t = performance.now(); return async () => { if (performance.now() - t > 7) { await breathe(); t = performance.now(); } }; };
 const hash = (a, b) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-function rings(g, close = true) { const p = new Path2D(); for (const r of g) { p.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]); if (close) p.closePath(); } return p; }
+// niente closePath: a ogni anello il browser ricalcola l'ingombro di tutto il tracciato, e un bosco ne ha migliaia
+function rings(g, close = true) { const p = new Path2D(); for (const r of g) { p.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i], r[i + 1]); if (close) p.lineTo(r[0], r[1]); } return p; }

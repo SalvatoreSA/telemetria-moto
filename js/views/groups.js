@@ -1,7 +1,7 @@
 // Gruppi, inviti, uscite di gruppo con posizione live e replay.
 import * as api from '../api.js';
 import { me, sb } from '../api.js';
-import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, ago, staleText, I } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, ago, staleText, I, setRow, isComputer } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
 import { rideItem } from './rides.js';
 import { decode } from '../track.js';
@@ -9,16 +9,23 @@ import { makeMap, dotIcon, RIDER_COLORS } from '../map.js';
 import { Radio, radioSupported, radioButton, voiceItem } from '../radio.js';
 
 const base = () => location.origin + location.pathname;
+// un'uscita lasciata aperta si considera finita dopo 18 ore
+const isOpen = s => !s.ended_at && Date.now() - new Date(s.started_at) < 18 * 3600e3;
+
+// «Tu, Luca e Giulia»; oltre tre nomi, quanti altri
+const andList = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} e ${a[a.length - 1]}`);
+const peopleText = names => andList(['Tu', ...(names.length > 3 ? [...names.slice(0, 2), `altri ${names.length - 2}`] : names)]);
 
 export async function viewGroups(app) {
   const [groups, active] = await Promise.all([api.myGroups(), api.activeSessions().catch(() => [])]);
-  const live = new Set(active.map(s => s.group_id));
-  app.innerHTML = `<div class="page">${topbar('Gruppi')}
-    <div class="row"><button class="btn primary grow" id="new">${I.plus} Crea gruppo</button><button class="btn grow" id="join">Entra con codice</button></div>
-    <div class="list" style="margin-top:14px">${groups.length ? groups.map(g => `<a class="item" href="#/gruppo/${g.id}"><div class="grow"><div class="t">${esc(g.name)}</div><div class="s">${g.role === 'owner' ? 'Creato da te' : 'Membro'}</div></div>${live.has(g.id) ? '<span class="pill live">Uscita in corso</span>' : ''}</a>`).join('') : '<p class="empty">Non fai ancora parte di nessun gruppo. Creane uno e invita gli amici, o entra con il codice che ti hanno mandato.</p>'}</div>
+  const live = new Map(active.map(s => [s.group_id, s]));
+  app.innerHTML = `<div class="page narrow">${topbar('Gruppi')}
+    ${groups.length ? `<div class="list one">${groups.map(g => `<a class="item" href="#/gruppo/${g.id}"><div class="grow"><div class="t">${esc(g.name)}</div><div class="s">${esc(peopleText(g.people))}</div></div>${live.has(g.id) ? '<span class="pill live">Uscita in corso</span>' : ''}${I.next}</a>`).join('')}</div>`
+    : `<p class="lead">In un'uscita vi vedete sulla mappa del cruscotto, vi parlate nel casco, e se uno cade gli altri lo sanno subito. Dopo rivedete il giro tutti insieme.</p>`}
+    <div class="row" style="margin-top:16px"><button class="btn ${groups.length ? '' : 'primary'} grow" id="new">${I.plus} Nuovo gruppo</button><button class="btn grow" id="join">Ho un codice</button></div>
   </div>${nav('groups')}`;
   $('#new').onclick = async () => {
-    const n = await promptBox('Nome del gruppo', { placeholder: 'Per esempio: Motoclub della domenica', ok: 'Crea' });
+    const n = await promptBox('Nome del gruppo', { placeholder: 'Per esempio: Quelli della domenica', ok: 'Crea' });
     if (!n) return;
     try { const id = await api.createGroup(n.slice(0, 60)); go('#/gruppo/' + id); } catch (e) { toast(api.errText(e)); }
   };
@@ -44,122 +51,118 @@ export async function viewJoin(app, { params: [code] }) {
 
 export async function viewGroup(app, { params: [id] }) {
   const g = await api.getGroup(id);
-  if (!g) { app.innerHTML = `<div class="page">${topbar('Gruppo', '#/gruppi')}<p class="empty">Gruppo non trovato o non ne fai parte.</p></div>${nav('groups')}`; return; }
+  if (!g) { app.innerHTML = `<div class="page">${topbar('Gruppo', '#/gruppi')}<p class="empty">Gruppo non trovato, o non ne fai parte.</p></div>${nav('groups')}`; return; }
   const [members, sessions, rides] = await Promise.all([api.groupMembers(id), api.groupSessions(id), api.groupRides(id)]);
-  const owner = g.owner_id === me.id;
-  const mine = members.find(m => m.user_id === me.id);
-  const active = sessions.filter(s => !s.ended_at && Date.now() - new Date(s.started_at) < 18 * 3600e3);
-  const past = sessions.filter(s => !active.includes(s));
-  const link = base() + '#/entra/' + g.invite_code;
-  app.innerHTML = `<div class="page">${topbar(g.name, '#/gruppi')}
-    ${active.map(s => `<a class="item" href="#/uscita/${s.id}" style="border-color:var(--accent)"><div class="grow"><span class="pill live">In corso</span><div class="t" style="margin-top:4px">${esc(s.name)}</div><div class="s">Iniziata ${ago(s.started_at)}</div></div><span class="btn sm primary">Apri</span></a>`).join('')}
-    <button class="btn primary go" id="startS" style="margin-top:10px">Avvia un'uscita di gruppo</button>
-    <h3>Invita</h3>
-    <div class="card stack">
-      <div class="row"><div class="grow"><div class="small muted">Codice</div><div class="code">${esc(g.invite_code)}</div></div><button class="btn" id="shareInv">${I.share} Manda il link</button></div>
-      <form id="invF" class="row"><input type="text" id="invU" class="grow" style="flex:1" placeholder="Invita per nome utente" autocomplete="off" autocapitalize="none"><button class="btn">Invita</button></form>
-      ${owner ? '<button class="btn sm ghost" id="newCode" style="justify-self:start">Cambia codice (quello vecchio smette di funzionare)</button>' : ''}
-    </div>
-    <h3>Membri (${members.length})</h3>
-    <div class="list">${members.map(m => `<div class="item"><div class="grow"><div class="t">${esc(m.profiles?.display_name)}${m.user_id === me.id ? ' (tu)' : ''}</div><div class="s">@${esc(m.profiles?.username)}${m.role === 'owner' ? ' · creatore' : ''}</div></div>${owner && m.user_id !== me.id ? `<button class="btn sm" data-menu="${m.user_id}">Gestisci</button>` : ''}</div>`).join('')}</div>
-    <h3>Giri del gruppo</h3>
-    <div class="list">${rides.length ? rides.slice(0, 30).map(r => rideItem(r, { showOwner: true })).join('') : '<p class="empty">Nessun giro ancora: avviate un\'uscita.</p>'}</div>
-    ${past.length ? `<h3>Uscite passate</h3><div class="list">${past.map(s => `<a class="item" href="#/uscita/${s.id}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="s">${fmtDate(s.started_at)}</div></div><span class="btn sm">Replay</span></a>`).join('')}</div>` : ''}
-    <h3>Gruppo</h3>
-    ${!owner && mine ? `<label class="check" style="margin-bottom:10px"><input type="checkbox" id="allowReset" ${mine.allow_reset ? 'checked' : ''}><span><b>Chi ha creato il gruppo può reimpostare la mia password</b><span class="small muted">Utile se perdi sia la password sia il codice di recupero. Attivalo solo se ti fidi: con una nuova password potrebbe entrare nel tuo account. Se lo fa, ricevi una notifica.</span></span></label>` : ''}
-    <div class="stack">${owner ? '<button class="btn" id="ren">Rinomina il gruppo</button><button class="btn danger" id="delG">Elimina il gruppo</button>' : '<button class="btn danger" id="leave">Esci dal gruppo</button>'}</div>
+  const owner = g.owner_id === me.id, mine = members.find(m => m.user_id === me.id), pc = isComputer();
+  const active = sessions.filter(isOpen), past = sessions.filter(s => !isOpen(s)), known = new Set(sessions.map(s => s.id));
+  const others = members.filter(m => m.user_id !== me.id).map(m => m.profiles?.display_name || '?'), loose = rides.filter(r => !known.has(r.session_id));
+  // un'uscita passata: chi c'era e quanta strada, dai giri salvati
+  const sub = s => { const l = rides.filter(r => r.session_id === s.id); return [fmtDate(l.length ? l.reduce((a, r) => (r.started_at < a ? r.started_at : a), l[0].started_at) : s.started_at), l.length ? `${fmtKm(Math.max(...l.map(r => r.distance_m)))} km` : 'nessun giro salvato', andList(l.map(r => (r.owner_id === me.id ? 'tu' : r.profiles?.display_name)).filter(Boolean))].filter(Boolean).map(esc).join(' · '); };
+  app.innerHTML = `<div class="page narrow">${topbar(g.name, '#/gruppi')}
+    ${active.map(s => `<div class="outing"><span class="pill live">In corso</span><h2>${esc(s.name)}</h2><p class="small muted">Iniziata ${ago(s.started_at)}.</p><div class="row">${pc ? '' : `<a class="btn primary grow" href="#/registra/${s.id}">Unisciti</a>`}<a class="btn grow ${pc ? 'primary' : ''}" href="#/uscita/${s.id}">Guarda dove sono</a></div></div>`).join('')}
+    ${active.length ? '' : '<button class="btn primary go" id="startS">Avvia un\'uscita <i aria-hidden="true">›</i></button><p class="small muted" style="margin:8px 2px 0">Gli altri ricevono un avviso e si uniscono con un tocco.</p>'}
+    <h3>Uscite</h3>
+    <div class="list one">${past.length ? past.slice(0, 20).map(s => `<a class="item" href="#/uscita/${s.id}"><div class="grow"><div class="t">${esc(s.name)}</div><div class="s wrap">${sub(s)}</div></div>${I.next}</a>`).join('') : '<p class="small muted" style="margin:0 0 6px">Qui restano le uscite fatte: si rivedono sulla mappa, tutti insieme.</p>'}</div>
+    ${loose.length ? `<h3>Altri giri</h3><div class="list one">${loose.slice(0, 20).map(r => rideItem(r, { showOwner: true })).join('')}</div>` : ''}
+    <h3>Il gruppo</h3><div class="setl">
+      ${setRow('people', 'Chi c\'è', esc(peopleText(others)))}
+      ${setRow('invite', 'Invita', `Codice <b>${esc(g.invite_code)}</b>`)}
+      ${owner ? setRow('ren', 'Nome', esc(g.name)) : mine ? setRow('reset', 'Se perdi la password', mine.allow_reset ? 'Può reimpostarla chi ha creato il gruppo' : 'Ti serve il codice di recupero') : ''}
+      ${owner ? setRow('del', 'Elimina il gruppo', '', { cls: 'bad' }) : setRow('leave', 'Esci dal gruppo', '', { cls: 'bad' })}</div>
   </div>${nav('groups')}`;
 
-  $('#startS').onclick = async () => {
+  const PANEL = {
+    people() {
+      sheet(`<h2>${esc(g.name)}</h2><div class="list one">${members.map(m => `<div class="item"><div class="grow"><div class="t">${esc(m.profiles?.display_name)}${m.user_id === me.id ? ' (tu)' : ''}</div><div class="s">@${esc(m.profiles?.username)}${m.role === 'owner' ? ' · ha creato il gruppo' : ''}</div></div>${owner && m.user_id !== me.id ? `<button class="btn sm" data-menu="${m.user_id}">Gestisci</button>` : ''}</div>`).join('')}</div><button class="btn block" data-close style="margin-top:14px">Chiudi</button>`,
+        (el, close) => el.querySelectorAll('[data-menu]').forEach(b => b.onclick = () => { close(); memberSheet(members.find(x => x.user_id === b.dataset.menu)); }));
+    },
+    invite() {
+      sheet(`<h2>Invita</h2><div class="stack">
+        <button class="btn primary" id="shareInv">${I.share} Manda il link</button>
+        <p class="small muted" style="margin:0">Oppure dai il codice: si scrive in Gruppi, «Ho un codice».</p><div class="code">${esc(g.invite_code)}</div>
+        <form id="invF" class="stack" style="margin-top:6px"><label class="f">Usa già Piega? Scrivi il suo nome utente<input type="text" id="invU" autocomplete="off" autocapitalize="none" spellcheck="false"></label><button class="btn">Manda l'invito</button></form>
+        ${owner ? '<button class="btn ghost" id="newCode">Cambia il codice</button>' : ''}<button class="btn ghost" data-close>Chiudi</button></div>`, (el, close) => {
+        const q = x => el.querySelector(x);
+        q('#shareInv').onclick = () => share({ title: `Gruppo ${g.name} su Piega`, text: `Entra nel gruppo «${g.name}» su Piega (codice ${g.invite_code})`, url: base() + '#/entra/' + g.invite_code });
+        q('#invF').onsubmit = async e => {
+          e.preventDefault(); const u = q('#invU').value.trim(); if (!u) return;
+          try { const p = await api.inviteUser(id, u); toast(`Invito mandato a ${p.display_name}`); q('#invU').value = ''; } catch (er) { toast(api.errText(er)); }
+        };
+        if (q('#newCode')) q('#newCode').onclick = async () => { close(); if (await confirmBox('Cambiare il codice? I link già mandati smetteranno di funzionare.', 'Cambia')) { await api.newInviteCode(id); refresh(); } };
+      });
+    },
+    async ren() { const n = await promptBox('Nome del gruppo', { value: g.name }); if (n) { await api.renameGroup(id, n.slice(0, 60)); refresh(); } },
+    async del() { if (await confirmBox('Eliminare il gruppo? I giri restano ai loro autori, ma non saranno più condivisi col gruppo.', 'Elimina', true)) { await api.deleteGroup(id); go('#/gruppi'); } },
+    async leave() { if (await confirmBox('Uscire dal gruppo?', 'Esci', true)) { await api.removeMember(id, me.id); go('#/gruppi'); } },
+    reset() {
+      sheet(`<h2>Se perdi la password</h2><label class="check"><input type="checkbox" id="allowReset" ${mine.allow_reset ? 'checked' : ''}><span><b>Chi ha creato il gruppo può reimpostarla</b><span class="small muted">Utile se perdi anche il codice di recupero. Attivalo solo se ti fidi: con una nuova password potrebbe entrare nel tuo account. Se lo fa, ricevi un avviso.</span></span></label><button class="btn block primary" data-close style="margin-top:14px">Fatto</button>`, el => {
+        const ar = el.querySelector('#allowReset');
+        ar.onchange = async () => { try { await api.setAllowReset(id, ar.checked); toast(ar.checked ? 'Permesso dato' : 'Permesso tolto'); } catch (e) { ar.checked = !ar.checked; toast(api.errText(e)); } };
+      }, { onClose: () => refresh() });
+    },
+  };
+  const memberSheet = m => sheet(`<h2>${esc(m.profiles?.display_name)}</h2><div class="stack" style="margin-top:12px">${m.allow_reset ? '<button class="btn" id="pw">Imposta una nuova password</button>' : '<p class="small muted" style="margin:0">Se dimentica password e codice di recupero, puoi impostargliene una nuova solo se te lo permette dalla pagina del gruppo.</p>'}<button class="btn danger" id="rm">Togli dal gruppo</button><button class="btn" data-close>Chiudi</button></div>`,
+    (el, close) => {
+      const pw = el.querySelector('#pw');
+      if (pw) pw.onclick = async () => {
+        close();
+        const p = await promptBox(`Nuova password per ${m.profiles?.display_name} (almeno 6 caratteri). Comunicagliela tu.`, { type: 'text', ok: 'Imposta' });
+        if (!p) return;
+        if (p.length < 6) return toast('Almeno 6 caratteri.');
+        try { await api.resetMemberPassword(m.user_id, p); toast('Password cambiata'); } catch (e) { toast(api.errText(e)); }
+      };
+      el.querySelector('#rm').onclick = async () => { close(); if (await confirmBox(`Togliere ${m.profiles?.display_name} dal gruppo?`, 'Togli', true)) { await api.removeMember(id, m.user_id); refresh(); } };
+    });
+  $$('[data-k]').forEach(b => b.onclick = async () => { try { await PANEL[b.dataset.k](); } catch (e) { toast(api.errText(e)); } });
+  if ($('#startS')) $('#startS').onclick = async () => {
     const n = await promptBox('Nome dell\'uscita', { value: `Uscita del ${new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`, ok: 'Avvia' });
     if (!n) return;
-    try { const sid = await api.startSession(id, n.slice(0, 80)); toast('Uscita avviata: ho avvisato il gruppo'); go('#/registra/' + sid); }
+    try { const sid = await api.startSession(id, n.slice(0, 80)); toast('Uscita avviata: ho avvisato il gruppo'); go(`#/${pc ? 'uscita' : 'registra'}/${sid}`); }
     catch (e) { toast(api.errText(e)); }
   };
-  $('#shareInv').onclick = () => share({ title: `Gruppo ${g.name} su Piega`, text: `Entra nel gruppo «${g.name}» su Piega (codice ${g.invite_code})`, url: link });
-  $('#invF').onsubmit = async e => {
-    e.preventDefault();
-    const u = $('#invU').value.trim(); if (!u) return;
-    try { const p = await api.inviteUser(id, u); toast(`Invito mandato a ${p.display_name}`); $('#invU').value = ''; } catch (er) { toast(api.errText(er)); }
-  };
-  if (owner) {
-    $('#newCode').onclick = async () => { if (await confirmBox('Cambiare il codice? I link già mandati smetteranno di funzionare.', 'Cambia')) { await api.newInviteCode(id); refresh(); } };
-    $('#ren').onclick = async () => { const n = await promptBox('Nome del gruppo', { value: g.name }); if (n) { await api.renameGroup(id, n.slice(0, 60)); refresh(); } };
-    $('#delG').onclick = async () => {
-      if (!(await confirmBox('Eliminare il gruppo? I giri restano ai loro autori, ma non saranno più condivisi col gruppo.', 'Elimina', true))) return;
-      try { await api.deleteGroup(id); go('#/gruppi'); } catch (e) { toast(api.errText(e)); }
-    };
-    $$('[data-menu]').forEach(b => b.onclick = () => {
-      const m = members.find(x => x.user_id === b.dataset.menu);
-      sheet(`<h2>${esc(m.profiles?.display_name)}</h2><div class="stack" style="margin-top:12px">${m.allow_reset ? '<button class="btn" id="pw">Imposta una nuova password</button>' : '<p class="small muted" style="margin:0">Se dimentica password e codice di recupero, puoi impostargliene una nuova solo se te lo permette dalla pagina del gruppo.</p>'}<button class="btn danger" id="rm">Togli dal gruppo</button><button class="btn" data-close>Chiudi</button></div>`,
-        (el, close) => {
-          const pw = el.querySelector('#pw');
-          if (pw) pw.onclick = async () => {
-            close();
-            const p = await promptBox(`Nuova password per ${m.profiles?.display_name} (almeno 6 caratteri). Comunicagliela tu.`, { type: 'text', ok: 'Imposta' });
-            if (!p) return;
-            if (p.length < 6) return toast('Almeno 6 caratteri.');
-            try { await api.resetMemberPassword(m.user_id, p); toast('Password cambiata'); } catch (e) { toast(api.errText(e)); }
-          };
-          el.querySelector('#rm').onclick = async () => {
-            close();
-            if (await confirmBox(`Togliere ${m.profiles?.display_name} dal gruppo?`, 'Togli', true)) { await api.removeMember(id, m.user_id); refresh(); }
-          };
-        });
-    });
-  } else {
-    const ar = $('#allowReset');
-    if (ar) ar.onchange = async () => {
-      try { await api.setAllowReset(id, ar.checked); toast(ar.checked ? 'Permesso dato' : 'Permesso tolto'); }
-      catch (e) { ar.checked = !ar.checked; toast(api.errText(e)); }
-    };
-    $('#leave').onclick = async () => { if (await confirmBox('Uscire dal gruppo?', 'Esci', true)) { await api.removeMember(id, me.id); go('#/gruppi'); } };
-  }
 }
 
-// --------------------------------------------------------------- uscita: live + replay
+// --------------------------------------------------------------- uscita: in diretta, poi replay di tutti
 export async function viewSession(app, { params: [sid] }) {
   const s = await api.getSession(sid);
   if (!s) { app.innerHTML = `<div class="page">${topbar('Uscita', '#/gruppi')}<p class="empty">Uscita non trovata.</p></div>${nav('groups')}`; return; }
-  const isActive = !s.ended_at && Date.now() - new Date(s.started_at) < 18 * 3600e3;
-  const rides = await api.sessionRides(sid);
-  const members = await api.groupMembers(s.group_id);
+  const live = isOpen(s), pc = isComputer(), canTalk = live && radioSupported(), [rides, members] = await Promise.all([api.sessionRides(sid), api.groupMembers(s.group_id)]);
   const colorOf = {}; members.forEach((m, i) => { colorOf[m.user_id] = RIDER_COLORS[i % RIDER_COLORS.length]; });
-  const nameOf = uid => members.find(m => m.user_id === uid)?.profiles?.display_name || '?';
+  const nameOf = uid => (uid === me.id ? 'Tu' : members.find(m => m.user_id === uid)?.profiles?.display_name || '?');
+  const mine = rides.find(r => r.owner_id === me.id), both = live && rides.length > 0;
+  const dot = uid => `<span class="marker-dot" style="background:${colorOf[uid] || '#fff'};flex:none"></span>`;
 
   app.innerHTML = `<div class="page">${topbar(s.name, '#/gruppo/' + s.group_id)}
-    <p class="muted small" style="margin-top:-4px">${esc(s.groups?.name || '')} · ${fmtDate(s.started_at)} ${isActive ? '<span class="pill live">In corso</span>' : ''}</p>
+    <p class="muted small sub">${esc(s.groups?.name || '')} · ${fmtDate(!live && rides.length ? rides.reduce((a, r) => (r.started_at < a ? r.started_at : a), rides[0].started_at) : s.started_at)} ${live ? '<span class="pill live">In corso</span>' : ''}</p>
     <div id="alerts"></div>
-    <div class="seg" id="mode" style="margin:8px 0"><button data-m="live" class="${isActive ? 'on' : ''}" ${isActive ? '' : 'disabled'}>Dove sono</button><button data-m="replay" class="${isActive ? '' : 'on'}">Replay</button></div>
-    <div class="map" id="map"></div>
-    <div id="ctl" style="margin-top:8px"></div>
-    ${isActive && radioSupported() ? '<div id="vbox" class="vbox" hidden><button class="btn" id="talk"></button><div class="glist in" id="vlist"></div></div>' : '<div id="vbox" hidden></div>'}
-    <div id="who" class="list" style="margin-top:8px"></div>
-    ${isActive ? `<div class="row" style="margin-top:12px"><a class="btn primary grow" href="#/registra/${sid}">Registra in questa uscita</a></div>` : ''}
-    <h3>Giri dell'uscita</h3>
-    <div class="list">${rides.length ? rides.map(r => rideItem(r, { showOwner: true })).join('') : '<p class="empty">Nessun giro salvato ancora.</p>'}</div>
-    ${isActive ? '<button class="btn block" id="end" style="margin-top:16px">Chiudi l\'uscita</button>' : ''}
+    <div class="rgrid"><div class="rcol1">
+      ${both ? `<div class="seg" role="tablist" id="mode"><button role="tab" data-m="live" class="on" aria-selected="true">In diretta</button><button role="tab" data-m="replay" aria-selected="false">Rivedi</button></div>` : ''}
+      <div class="map" id="map"></div><div id="ctl"></div></div>
+    <div class="rcol2">
+      ${live ? `<div class="row vbox" id="vbox">${pc ? '' : `<a class="btn primary grow" href="#/registra/${sid}">Unisciti</a>`}${canTalk ? '<button class="btn grow" id="talk"></button>' : ''}</div><div class="glist in" id="vlist"></div>` : ''}
+      <div id="who" class="list one"></div>
+      ${!live && rides.length > 1 ? '<button class="btn block" id="cmp" style="margin-top:14px">Confronta curva per curva</button>' : ''}
+      ${live && rides.length ? `<h3>Già arrivati</h3><div class="list one">${rides.map(r => rideItem(r, { showOwner: true })).join('')}</div>` : ''}
+      ${live ? '<button class="btn block" id="end" style="margin-top:20px">Chiudi l\'uscita per tutti</button>' : ''}</div></div>
   </div>${nav('groups')}`;
 
   const map = makeMap($('#map'));
   map.setView([42.5, 12.5], 6);
   const layer = L.layerGroup().addTo(map);
-  let mode = isActive ? 'live' : 'replay';
   let channel = null, poll = null, timer = null;
 
   // allarmi aperti di questa uscita
   const showAlerts = async () => {
-    const data = await api.sessionAlerts(sid).catch(() => []);
-    $('#alerts').innerHTML = data.map(a => `<a class="banner alert" href="#/allarme/${a.id}" style="display:block;margin-bottom:8px;text-decoration:none"><b>⚠️ Possibile caduta: ${esc(nameOf(a.user_id))}</b> · ${ago(a.created_at)} · tocca per i dettagli</a>`).join('');
+    const data = await api.sessionAlerts(sid).catch(() => []), el = $('#alerts'); if (!el) return;
+    el.innerHTML = data.map(a => `<a class="banner alert" href="#/allarme/${a.id}"><b>Possibile caduta: ${esc(nameOf(a.user_id))}</b>, ${ago(a.created_at)}. Tocca per vedere dov'è.</a>`).join('');
   };
   showAlerts();
 
-  async function live() {
-    stopAll(); layer.clearLayers();
-    $('#ctl').innerHTML = '<p class="small muted">Posizioni aggiornate ogni 10 secondi da chi sta registrando in questa uscita.</p>';
-    $('#vbox').hidden = false;
+  async function watch() {
+    stopAll(); layer.clearLayers(); $('#ctl').innerHTML = '';
     const markers = {};
     const draw = rows => {
+      if (!$('#who')) return;
       for (const p of rows) {
         if (!p.active) { if (markers[p.user_id]) { layer.removeLayer(markers[p.user_id]); delete markers[p.user_id]; } continue; }
         const ll = [p.lat, p.lon], label = esc(nameOf(p.user_id));
@@ -170,8 +173,8 @@ export async function viewSession(app, { params: [sid] }) {
       const list = Object.entries(markers);
       // chi non manda più la posizione resta sulla mappa sbiadito, con da quanto tace
       for (const [, m] of list) m.setOpacity(staleText(m._upd) ? 0.45 : 1);
-      $('#who').innerHTML = list.length ? list.map(([uid, m]) => { const st = staleText(m._upd); return `<button class="item${st ? ' stale' : ''}" data-fly="${uid}" style="width:100%;text-align:left"><span class="marker-dot" style="background:${colorOf[uid]};flex:none"></span><div class="grow"><div class="t">${esc(nameOf(uid))}</div><div class="s">${st ? `<span style="color:var(--warn)">${st}</span>` : `${fmtInt(m._spd || 0)} km/h · ${ago(m._upd)}`}</div></div></button>`; }).join('')
-        : '<p class="empty">Nessuno sta registrando in questo momento.</p>';
+      $('#who').innerHTML = list.length ? list.map(([uid, m]) => { const st = staleText(m._upd); return `<button class="item${st ? ' stale' : ''}" data-fly="${uid}">${dot(uid)}<div class="grow"><div class="t">${esc(nameOf(uid))}</div><div class="s">${st ? `<span style="color:var(--warn)">${st}</span>` : ago(m._upd)}</div></div>${st ? '' : `<div class="k"><b>${fmtInt(m._spd || 0)}</b><span>km/h</span></div>`}</button>`; }).join('')
+        : '<p class="empty left">Nessuno sta registrando adesso. Chi si unisce compare qui e sulla mappa, ogni 10 secondi.</p>';
       $$('[data-fly]').forEach(b => b.onclick = () => map.flyTo(markers[b.dataset.fly].getLatLng(), 15));
       if (list.length && !draw.fitted) { map.fitBounds(L.latLngBounds(list.map(([, m]) => m.getLatLng())).pad(0.3), { maxZoom: 15 }); draw.fitted = true; }
     };
@@ -180,7 +183,7 @@ export async function viewSession(app, { params: [sid] }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'live_positions', filter: `session_id=eq.${sid}` }, p => draw([p.new]))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'alerts', filter: `session_id=eq.${sid}` }, () => showAlerts())
       .subscribe();
-    // rete di sicurezza: rilegge ogni 20 s (chi esce dall'uscita non manda eventi con session_id)
+    // rete di sicurezza: rilegge ogni 15 s (chi esce dall'uscita non manda eventi con session_id)
     poll = setInterval(async () => {
       showAlerts().catch(() => {});
       const rows = await api.sessionPositions(sid).catch(() => null);
@@ -191,14 +194,15 @@ export async function viewSession(app, { params: [sid] }) {
   }
 
   async function replay() {
-    stopAll(); layer.clearLayers(); $('#who').innerHTML = ''; $('#vbox').hidden = true;
-    if (!rides.length) { $('#ctl').innerHTML = '<p class="empty">Il replay sarà disponibile quando qualcuno avrà salvato il proprio giro.</p>'; return; }
+    stopAll(); layer.clearLayers(); $('#who').innerHTML = '';
+    if (!rides.length) { $('#who').innerHTML = '<p class="empty left">Nessuno ha salvato il giro di questa uscita.</p>'; return; }
     $('#ctl').innerHTML = '<p class="small muted">Carico le tracce…</p>';
-    const tracks = (await Promise.all(rides.map(r => api.getRide(r.id)))).filter(Boolean).map(t => {
+    const tracks = (await Promise.all(rides.map(r => api.getRide(r.id).catch(() => null)))).filter(Boolean).map(t => {
       const ss = decode(t.track), t0 = new Date(t.ride.started_at).getTime();
       return { ride: t.ride, s: ss.map(p => ({ ...p, T: t0 + p.t })), color: colorOf[t.ride.owner_id] || '#fff' };
     }).filter(t => t.s.length > 1);
-    if (!tracks.length) { $('#ctl').innerHTML = '<p class="empty">Nessuna traccia disponibile.</p>'; return; }
+    if (!$('#ctl')) return;
+    if (!tracks.length) { $('#ctl').innerHTML = '<p class="empty left">Nessuna traccia disponibile.</p>'; return; }
     const T0 = Math.min(...tracks.map(t => t.s[0].T)), T1 = Math.max(...tracks.map(t => t.s[t.s.length - 1].T));
     const all = [];
     for (const t of tracks) {
@@ -209,9 +213,12 @@ export async function viewSession(app, { params: [sid] }) {
     }
     map.fitBounds(L.latLngBounds(all), { padding: [20, 20] });
     let now = T0, playing = false, speed = 16, lastF = 0;
-    $('#ctl').innerHTML = `<div class="row"><button class="btn icon" id="pp" aria-label="Avvia">${I.play}</button><input type="range" id="sl" min="0" max="1000" value="0" style="flex:1;accent-color:var(--accent)"><select id="sp" style="width:auto"><option value="4">×4</option><option value="16" selected>×16</option><option value="64">×64</option></select></div><div class="row small muted" style="justify-content:space-between"><span id="tm"></span><span>${fmtDur((T1 - T0) / 1000)}</span></div>`;
+    $('#ctl').innerHTML = `<div class="row player"><button class="btn icon" id="pp" aria-label="Avvia">${I.play}</button><input type="range" id="sl" min="0" max="1000" value="0" aria-label="Momento dell'uscita"><select id="sp" aria-label="Velocità del replay"><option value="4">×4</option><option value="16" selected>×16</option><option value="64">×64</option></select></div><div class="row small muted" style="justify-content:space-between"><span class="num" id="tm"></span><span>${fmtDur((T1 - T0) / 1000)}</span></div>`;
+    // chi c'era: il riepilogo del suo giro e, mentre scorre, velocità e piega in quell'istante
+    $('#who').innerHTML = tracks.map(t => `<a class="item" href="#/giro/${t.ride.id}">${dot(t.ride.owner_id)}<div class="grow"><div class="t">${esc(nameOf(t.ride.owner_id))}</div><div class="s">${[`${fmtKm(t.ride.distance_m)} km`, fmtDur(t.ride.duration_s), `piega ${fmtInt(Math.max(t.ride.max_lean_left || 0, t.ride.max_lean_right || 0))}°`, t.ride.score != null ? `voto ${fmt1(t.ride.score)}` : ''].filter(Boolean).join(' · ')}</div></div><div class="k"><b></b><span></span></div></a>`).join('');
+    const cells = [...$('#who').children].map(e => [e.querySelector('.k b'), e.querySelector('.k span')]), day = $('#tm'), slide = $('#sl');
     const place = () => {
-      for (const t of tracks) {
+      tracks.forEach((t, n) => {
         let i = t.idx;
         if (t.s[i].T > now) i = 0;
         while (i < t.s.length - 1 && t.s[i + 1].T <= now) i++;
@@ -219,24 +226,24 @@ export async function viewSession(app, { params: [sid] }) {
         const a = t.s[i], b = t.s[Math.min(i + 1, t.s.length - 1)];
         const k = b.T > a.T ? Math.max(0, Math.min(1, (now - a.T) / (b.T - a.T))) : 0;
         t.mk.setLatLng([a.la + (b.la - a.la) * k, a.lo + (b.lo - a.lo) * k]);
-        t.cur = a;
-      }
-      $('#tm').textContent = fmtDur((now - T0) / 1000) + ' · ' + new Date(now).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-      $('#sl').value = Math.round(((now - T0) / ((T1 - T0) || 1)) * 1000);
-      $('#who').innerHTML = tracks.map(t => `<div class="item"><span class="marker-dot" style="background:${t.color};flex:none"></span><div class="grow"><div class="t">${esc(nameOf(t.ride.owner_id))}</div></div><div class="k"><b>${fmtInt(t.cur?.s || 0)}</b><span>km/h · ${fmtInt(Math.abs(t.cur?.l || 0))}°</span></div></div>`).join('');
+        cells[n][0].textContent = fmtInt(a.s); cells[n][1].textContent = `km/h, ${fmtInt(Math.abs(a.l))}°`;
+      });
+      day.textContent = fmtDur((now - T0) / 1000) + ' · ' + new Date(now).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+      slide.value = Math.round(((now - T0) / ((T1 - T0) || 1)) * 1000);
     };
+    const pp = $('#pp'), face = () => { pp.innerHTML = playing ? I.pause : I.play; pp.setAttribute('aria-label', playing ? 'Pausa' : 'Avvia'); };
     const frame = ts => {
       if (!playing) return;
       if (lastF) now = Math.min(T1, now + (ts - lastF) * speed);
       lastF = ts; place();
-      if (now >= T1) { playing = false; $('#pp').innerHTML = I.play; return; }
+      if (now >= T1) { playing = false; face(); return; }
       timer = requestAnimationFrame(frame);
     };
-    $('#pp').onclick = () => {
-      playing = !playing; $('#pp').innerHTML = playing ? I.pause : I.play;
+    pp.onclick = () => {
+      playing = !playing; face();
       if (playing) { if (now >= T1) now = T0; lastF = 0; timer = requestAnimationFrame(frame); }
     };
-    $('#sl').oninput = e => { now = T0 + (e.target.value / 1000) * (T1 - T0); tracks.forEach(t => { t.idx = 0; }); place(); };
+    slide.oninput = e => { now = T0 + (e.target.value / 1000) * (T1 - T0); tracks.forEach(t => { t.idx = 0; }); place(); };
     $('#sp').onchange = e => { speed = +e.target.value; };
     place();
   }
@@ -246,20 +253,23 @@ export async function viewSession(app, { params: [sid] }) {
     clearInterval(poll); cancelAnimationFrame(timer);
   }
   $$('#mode button').forEach(b => b.onclick = () => {
-    if (b.disabled) return;
-    mode = b.dataset.m; $$('#mode button').forEach(x => x.classList.toggle('on', x === b));
-    mode === 'live' ? live() : replay();
+    $$('#mode button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
+    b.dataset.m === 'live' ? watch() : replay();
   });
+  // il confronto curva per curva è quello della pagina del giro: il mio (o il primo) contro gli altri
+  if ($('#cmp')) $('#cmp').onclick = () => {
+    const a = mine || rides[0], rest = rides.filter(r => r !== a).slice(0, 2);
+    sessionStorage.setItem('piega_cmp', [a.id, ...rest.map(r => r.id)].join('|')); sessionStorage.setItem('piega_scheda', a.id + '|confronto'); go('#/giro/' + a.id);
+  };
   // voce con chi è in giro, anche da casa: solo per chi è nel gruppo
   const talk = $('#talk') ? radioButton($('#talk'), {
     make: onChange => new Radio({ channel: api.voiceChannel({ session_id: sid }), uid: me.id, name: me.profile?.display_name || 'Compagno', onChange }),
-    onPeople: (list, r) => { if ($('#vlist')) $('#vlist').innerHTML = list.map(voiceItem).join('') || (r?.state === 'on' ? '<span class="small muted">In linea ci sei solo tu.</span>' : '<span class="small muted">Parla con chi è in giro.</span>'); },
+    onPeople: (list, r) => { if ($('#vlist')) $('#vlist').innerHTML = list.map(voiceItem).join('') || (r?.state === 'on' ? '<span class="small muted">In linea ci sei solo tu.</span>' : ''); },
   }) : null;
-  const endBtn = $('#end');
-  if (endBtn) endBtn.onclick = async () => {
+  if ($('#end')) $('#end').onclick = async () => {
     if (!(await confirmBox('Chiudere l\'uscita per tutti? Chi sta registrando potrà comunque salvare il proprio giro.', 'Chiudi'))) return;
     await api.endSession(sid); toast('Uscita chiusa'); refresh();
   };
-  mode === 'live' ? live() : replay();
+  live ? watch() : replay();
   return () => { stopAll(); talk?.stop(); map.remove(); };
 }

@@ -5,7 +5,7 @@ import { nav, topbar, refresh } from '../app.js';
 import { keyOf, periodName } from '../recap.js';
 
 export function rideItem(r, { showOwner, extra = '' } = {}) {
-  const sub = [fmtDate(r.started_at), r.place, showOwner && (r.profiles?.display_name || r.owner_name), r.groups?.name].filter(Boolean).map(esc).join(' · ');
+  const sub = [showOwner && (r.profiles?.display_name || r.owner_name), fmtDate(r.started_at), r.place, !showOwner && r.groups?.name].filter(Boolean).map(esc).join(' · ');
   // i due massimi del giro sulla scala della piega (firma dell'identità, leanStrip in ui.js)
   // riga da tabella: titolo e data, poi i due massimi ai lati della scala della piega
   const L = r.max_lean_left || 0, R = r.max_lean_right || 0, lean = Math.max(L, R, r.max_lean || 0);

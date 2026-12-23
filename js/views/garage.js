@@ -16,14 +16,14 @@ const parseKm = v => { const n = parseFloat(String(v).replace(/[.\s]/g, '').repl
 export async function viewGarage(app) {
   const list = await api.garage();
   app.innerHTML = `<div class="page">${topbar('Garage', '#/')}
-    ${list.length ? list.map(b => `<section class="bike" data-bike="${b.id}">
+    ${list.length ? '<div class="bikes">' + list.map(b => `<section class="bike" data-bike="${b.id}">
       <div class="row bhead"><button class="blook" data-look aria-label="Cambia tipo e colore di ${esc(b.name)}">${bikeIcon(b, { w: 132 })}</button><div class="grow"><h2 style="margin:0">${esc(b.name)}</h2>
         <p class="small muted" style="margin:2px 0 0">${kindName(b.kind)}. ${b.rides ? `${b.rides} ${b.rides === 1 ? 'giro' : 'giri'} con Piega, ${km(b.rides_m / 1000)} · ultimo ${fmtDate(b.last_ride, false).toLowerCase()}` : 'Ancora nessun giro con questa moto.'}${b.max_lean_left || b.max_lean_right ? ` · piega max ${fmtInt(b.max_lean_left)}° sx, ${fmtInt(b.max_lean_right)}° dx` : ''}</p></div>
         <button class="btn icon ghost" data-edit aria-label="Modifica ${esc(b.name)}">${I.more}</button></div>
-      <button class="odo" data-odo aria-label="Correggi il contachilometri"><b>${fmtInt(b.km)}</b><span>km · tocca per correggere</span></button>
+      <button class="odo" data-odo aria-label="Correggi il contachilometri"><b>${fmtInt(b.km)}</b><span>km <u>correggi</u></span></button>
       <div class="svcs">${b.services.map(s => { const st = serviceState(s, +b.km); return `<button class="svc ${st.level}" data-svc="${s.id}"><span class="t">${esc(s.name)}</span><span class="d">${st.txt.join(' · ')}</span><i style="--u:${Math.max(0.01, Math.min(1, st.used)).toFixed(3)}"></i></button>`; }).join('')}</div>
-      <button class="btn sm" data-add>${I.plus} Aggiungi una scadenza</button></section>`).join('')
-    : '<p class="empty" style="text-align:left">Aggiungi la tua moto: i chilometri crescono da soli a ogni giro registrato, e Piega ti avvisa quando si avvicinano tagliando, gomme e catena.</p>'}
+      <button class="btn sm" data-add>${I.plus} Aggiungi una scadenza</button></section>`).join('') + '</div>'
+    : '<p class="empty left">Aggiungi la tua moto: i chilometri crescono da soli a ogni giro registrato, e Piega ti avvisa quando si avvicinano tagliando, gomme e catena.</p>'}
     <button class="btn ${list.length ? '' : 'primary go'} block" id="newBike" style="margin-top:18px">${list.length ? 'Aggiungi un\'altra moto' : 'Aggiungi la moto'}</button>
     ${list.length ? '<p class="small muted" style="margin-top:14px">I chilometri contano solo i giri registrati con Piega: se hai fatto strada senza, correggi il numero e si riparte da lì. Il garage lo vedi solo tu; chi guarda un tuo giro in 3D vede tipo e colore della moto.</p>' : ''}
   </div>${nav('home')}`;
@@ -47,8 +47,8 @@ function bikeSheet(b, others = 0) {
   let look = b ? lookOf(b) : { ...DEFAULT_LOOK };
   sheet(`<form id="bf" class="stack"><h2>${b ? 'Modifica la moto' : 'La tua moto'}</h2>
     <label class="f">Nome<input type="text" id="bn" maxlength="60" required value="${esc(b?.name || '')}" placeholder="Per esempio CBR 600RR"></label>
-    <div class="f" role="radiogroup" aria-label="Che tipo è">Che tipo è<div class="kinds" id="bt"></div></div>
-    <div class="f" role="radiogroup" aria-label="Colore">Colore<div class="swatches" id="bc">${COLORS.map(([c, n]) => `<button type="button" role="radio" data-c="${c}" aria-label="${n}" title="${n}" style="--c:${c}"></button>`).join('')}</div></div>
+    <div class="f grp" role="radiogroup" aria-label="Che tipo è">Che tipo è<div class="kinds" id="bt"></div></div>
+    <div class="f grp" role="radiogroup" aria-label="Colore">Colore<div class="swatches" id="bc">${COLORS.map(([c, n]) => `<button type="button" role="radio" data-c="${c}" aria-label="${n}" title="${n}" style="--c:${c}"></button>`).join('')}</div></div>
     <p class="small muted" style="margin:0">Nel replay 3D e nei video vedi una moto di questo tipo e colore, non la copia esatta del modello.</p>
     <label class="f">Gomma dietro<select id="bw"><option value="">Non lo so</option>${[...new Set([...TYRES, ...(b?.tyre_w ? [b.tyre_w] : [])])].sort((x, y) => x - y).map(w => `<option value="${w}" ${w === b?.tyre_w ? 'selected' : ''}>${w} mm</option>`).join('')}</select><span class="small muted">È il primo numero sul fianco, per esempio 180 in 180/55. Serve a stimare quanto bordo ti resta.</span></label>
     ${b ? '' : `<label class="f">Chilometri di adesso<input type="text" id="bk" inputmode="numeric" placeholder="Quelli sul contachilometri" required></label>

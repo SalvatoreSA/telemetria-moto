@@ -1,7 +1,7 @@
 // Piega: avvio, navigazione e schermate comuni.
 import * as api from './api.js';
 import { sb, me } from './api.js';
-import { $, esc, go, toast, I, LOGO, ago, setQuiet } from './ui.js';
+import { $, esc, go, toast, I, LOGO, ago, setQuiet, isStandalone } from './ui.js';
 import { idb } from './idb.js';
 import { viewStart } from './views/start.js';
 import { checkInterrupted, dashNotice } from './views/record.js';
@@ -10,14 +10,15 @@ import { viewRide, viewShared } from './views/ride.js';
 import { viewExplore } from './views/explore.js';
 import { viewRoad } from './views/road.js';
 import { viewGroups, viewGroup, viewJoin, viewSession } from './views/groups.js';
-import { viewHome, viewAuth, viewNotifications, viewSettings, viewAlert, viewFollow } from './views/misc.js';
+import { viewHome } from './views/home.js';
+import { viewSettings } from './views/settings.js';
+import { viewAuth, viewNotifications, viewAlert, viewFollow } from './views/misc.js';
 import { viewAdmin } from './views/admin.js';
 import { viewGarage } from './views/garage.js';
 
 const app = $('#app');
 // app aggiunta alla Home (niente barre del browser): alcuni ritocchi di stile
-const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-document.documentElement.classList.toggle('standalone', standalone);
+document.documentElement.classList.toggle('standalone', isStandalone());
 // barra di caricamento in alto, solo se la pagina ci mette più di un attimo
 const loadbar = document.createElement('div');
 loadbar.className = 'loadbar'; loadbar.setAttribute('aria-hidden', 'true');
@@ -43,7 +44,7 @@ const ROUTES = [
   [/^#\/entra\/([\w-]+)$/, viewJoin, 'groups'],
   [/^#\/uscita\/([\w-]+)$/, viewSession, 'groups'],
   [/^#\/notifiche$/, viewNotifications, 'bell'],
-  [/^#\/impostazioni$/, viewSettings, 'settings'],
+  [/^#\/impostazioni(?:\/(codice))?$/, viewSettings, 'settings'],
   [/^#\/allarme\/([\w-]+)$/, viewAlert, 'bell'],
   [/^#\/segui\/([\w-]+)$/, viewFollow, null, true],
   [/^#\/admin$/, viewAdmin, 'settings'],
@@ -89,17 +90,19 @@ export function setUnread(n) {
 // Le schermate caricano dati prima di disegnarsi: se nel frattempo si cambia pagina, quella
 // vecchia non deve restare sopra la nuova né tenersi timer e mappe.
 let routeSeq = 0, drawnSeq = 0;
-// letture fatte dalla pagina mostrata: se arrivano dati diversi da quelli usati, la si ridisegna
-let shownReads = new Set(), softT = null;
-api.onFresh(k => {
-  if (!shownReads.has(k)) return;
+// letture fatte dalla pagina mostrata: se arrivano dati diversi da quelli usati, la si ridisegna.
+// Se arrivano mentre la pagina si sta ancora preparando (una sua lettura è più lenta delle altre),
+// si aspetta che sia pronta: altrimenti resterebbe a schermo coi dati vecchi.
+let shownReads = new Set(), loadingReads = null, late = false, softT = null;
+const redrawSoon = () => {
   clearTimeout(softT);
   softT = setTimeout(() => {
     // non mentre si scrive o con un pannello aperto: i dati nuovi si vedranno alla prossima apertura
     if (document.querySelector('.sheet, .r3d, [data-radio]:not([data-radio=off])') || document.activeElement?.matches?.('input, textarea, select')) return;
     route({ soft: true });
   }, 60);
-});
+};
+api.onFresh(k => { if (loadingReads?.has(k)) late = true; else if (shownReads.has(k)) redrawSoon(); });
 // animazioni d'entrata già finite (pagina ridisegnata al suo posto, non nuova)
 function settle() {
   for (const a of app.getAnimations?.({ subtree: true }) || []) {
@@ -127,8 +130,8 @@ async function route(opts) {
     navWant = null;
     if (!soft) { app.scrollTop = 0; loading(true); }
     setQuiet(soft);
-    const reads = new Set();
-    api.trackReads(reads);
+    const reads = loadingReads = new Set();
+    late = false; api.trackReads(reads);
     try {
       const c = await view(app, { params: m.slice(1), tab });
       if (seq === routeSeq) { loading(false); api.trackReads(null); setQuiet(false); }
@@ -139,10 +142,11 @@ async function route(opts) {
         return;
       }
       drawnSeq = seq;
-      shownReads = reads;
+      shownReads = reads; loadingReads = null;
       if (navWant == null) showNav(null);
       if (soft) { settle(); app.scrollTop = keepY; }
       if (typeof c === 'function') cleanup = c;
+      if (late) redrawSoon();
     } catch (e) {
       if (seq !== routeSeq) return;  // errore di una pagina già lasciata: non va mostrato
       loading(false); api.trackReads(null); setQuiet(false);

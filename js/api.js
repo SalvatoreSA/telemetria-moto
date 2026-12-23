@@ -36,6 +36,7 @@ const chk = ({ data, error }) => { if (error) throw error; return data; };
 const memo = new Map();          // chiave → { d: dati, s: firma, at: quando sono arrivati }
 const FRESH_MS = 5000;           // appena arrivati: non si richiedono di nuovo
 const STORE = 'piega_cache', ME = 'piega_me';
+const flying = new Map();        // letture in corso: chi chiede la stessa cosa aspetta la stessa risposta
 let gen = 0, reads = null, freshCb = null, saveT = null;
 export function trackReads(set) { reads = set; }
 export function onFresh(fn) { freshCb = fn; }
@@ -65,8 +66,8 @@ function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify } = {}) {
     if (reads) reads.add(k);
     const c = memo.get(k);
     if (c && Date.now() - c.at < FRESH_MS) return Promise.resolve(c.d);
-    const g = gen;
-    const p = fn(...args).then(d => {
+    const g = gen, f = flying.get(k);
+    const p = f && f.g === g ? f.p : fn(...args).then(d => {
       // nel frattempo l'app ha cambiato qualcosa: questa risposta può essere già vecchia
       if (g !== gen) return d;
       const s = sig(d);
@@ -75,7 +76,8 @@ function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify } = {}) {
       if (keep) saveSoon();
       if (c && c.s !== s && freshCb) freshCb(k);
       return d;
-    });
+    }).finally(() => { if (flying.get(k)?.p === p) flying.delete(k); });
+    if (p !== f?.p) flying.set(k, { g, p });
     if (!c) return p;
     p.catch(() => {});
     return Promise.resolve(c.d);
@@ -356,8 +358,8 @@ export async function deletePhoto(p) {
   const { error } = await sb.storage.from('foto').remove([p.path]); if (error) throw error;
   chk(await sb.from('ride_photos').delete().eq('id', p.id));
 }
-// Spostata in un altro punto del giro: si rifà la riga, il file resta quello
-export async function movePhoto(p, at) { chk(await sb.from('ride_photos').delete().eq('id', p.id)); chk(await sb.from('ride_photos').insert(photoRow(p, at))); }
+// Spostata in un altro punto del giro
+export async function movePhoto(p, at) { chk(await sb.from('ride_photos').update({ t_ms: at.t, lat: at.la, lon: at.lo }).eq('id', p.id)); }
 
 // ------------------------------------------------------------ strade belle (catalogo in js/roads.js)
 // Numeri delle strade: chi ci è passato (giri pubblici), giudizi, i propri passaggi. Al massimo 100 per volta.
@@ -411,8 +413,8 @@ export async function deleteService(id) { chk(await sb.from('bike_services').del
 
 // ------------------------------------------------------------ gruppi
 export const myGroups = cached('myGroups', async () => {
-  const rows = chk(await sb.from('group_members').select('role, groups(id, name, owner_id, invite_code, created_at)').eq('user_id', me.id));
-  return rows.map(r => ({ ...r.groups, role: r.role })).filter(g => g.id).sort((a, b) => a.name.localeCompare(b.name));
+  const rows = chk(await sb.from('group_members').select('role, groups(id, name, owner_id, invite_code, created_at, group_members(user_id, profiles(display_name)))').eq('user_id', me.id));
+  return rows.map(r => { const { group_members: m, ...g } = r.groups || {}; return { ...g, role: r.role, people: (m || []).filter(x => x.user_id !== me.id).map(x => x.profiles?.display_name || '?') }; }).filter(g => g.id).sort((a, b) => a.name.localeCompare(b.name));
 });
 export async function createGroup(name) {
   const id = crypto.randomUUID();
@@ -467,11 +469,10 @@ export async function resetMemberPassword(user_id, password) {
 }
 
 // ------------------------------------------------------------ uscite di gruppo
+// solo dei miei gruppi: lo garantiscono le regole del database, senza dover leggere prima i gruppi
 export const activeSessions = cached('activeSessions', async () => {
-  const gids = (await myGroups()).map(g => g.id);
-  if (!gids.length) return [];
   const since = new Date(Date.now() - 18 * 3600e3).toISOString();
-  return chk(await sb.from('group_sessions').select('*, groups(name)').in('group_id', gids).is('ended_at', null).gte('started_at', since).order('started_at', { ascending: false }));
+  return chk(await sb.from('group_sessions').select('*, groups(name)').is('ended_at', null).gte('started_at', since).order('started_at', { ascending: false }));
 });
 export const groupSessions = cached('groupSessions', async gid =>
   chk(await sb.from('group_sessions').select('*').eq('group_id', gid).order('started_at', { ascending: false }).limit(50)), { keep: false, max: 6 });

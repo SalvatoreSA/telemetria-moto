@@ -2,7 +2,7 @@
 // fantasma, voce, posizione live, caduta, sensori). Ogni riga apre un pannello; le scelte restano salvate.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, fmt1, fmtInt, fmtDate, I, isComputer, shape } from '../ui.js';
+import { $, esc, go, toast, sheet, fmt1, fmtInt, fmtDate, I, isComputer, shape, setRow, addFromShare } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { loadCalibration, calibrate, requestMotion, motionNeedsPermission, vibLevel, MountProbe, probeStep, applyProbe } from '../recorder.js';
 import { realRide } from '../coach.js';
@@ -16,16 +16,15 @@ import { startRide, GHOSTS } from './record.js';
 const PREFS = 'piega_rec_prefs';
 const prefs = () => { try { return JSON.parse(localStorage.getItem(PREFS)) || {}; } catch { return {}; } };
 const savePrefs = p => localStorage.setItem(PREFS, JSON.stringify({ ...prefs(), ...p }));
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const day = iso => fmtDate(iso, false).toLowerCase();
 
 export async function viewStart(app, { params: [sid] }) {
   const session = sid ? await api.getSession(sid) : null;
   if (sid && (!session || session.ended_at)) { toast('Questa uscita è chiusa.'); return go('#/'); }
-  const title = session ? 'Uscita di gruppo' : 'Nuovo giro';
+  const title = session ? session.name : 'Nuovo giro', back = session ? '#/gruppo/' + session.group_id : '#/';
   // computer (puntatore preciso e nessun tocco): niente sensori di movimento né GPS vero, si registra dal telefono
   if (isComputer()) {
-    app.innerHTML = `<div class="page">${topbar(title, '#/')}
+    app.innerHTML = `<div class="page">${topbar(title, back)}
       <div class="card stack"><h2>Si registra dal telefono</h2>
       <p style="margin:0">Piega misura piega, forze G e posizione con i sensori del telefono fissato al manubrio: un computer non li ha. Apri <b>${esc(location.host + location.pathname)}</b> sul telefono ed entra con lo stesso account.</p>
       <p class="small muted" style="margin:0">Da qui puoi guardare e confrontare i giri, cercare strade, gestire gruppi e condivisioni${session ? ' e seguire l\'uscita' : ''}.</p>
@@ -50,10 +49,9 @@ export async function viewStart(app, { params: [sid] }) {
   // fantasma: si preparano sul telefono i giri più recenti (in moto la rete può mancare)
   if (past.length && S.ghost !== 'off') setTimeout(() => api.ghostTracks(S.ghost === 'auto' ? past.slice(0, GHOSTS) : past.filter(r => r.id === S.ghost)).catch(() => {}), 1200);
 
-  app.innerHTML = `<div class="page start">${topbar(title, '#/')}
-    ${session ? `<div class="card"><span class="pill live">In corso</span><h2 style="margin-top:6px">${esc(session.name)}</h2><p class="muted small" style="margin-bottom:0">${esc(session.groups?.name || '')} vede la tua posizione per tutta l'uscita e riceve il giro.</p></div>` : ''}
+  app.innerHTML = `<div class="page start">${topbar(title, back)}
     ${!geoOk ? '<p class="banner">Questo browser non dà accesso al GPS.</p>' : ''}
-    <p class="lead">Telefono fissato al manubrio, schermo verso di te. Piega si calibra da sola nei primi rettilinei.</p>
+    <p class="lead">${session ? `<b>${esc(session.groups?.name || 'Il gruppo')}</b> vede la tua posizione per tutta l'uscita e riceve il giro. ` : ''}Telefono fissato al manubrio, schermo verso di te. Piega si calibra da sola nei primi rettilinei.</p>
     <div class="setl" id="rows"></div>
     <div class="gobar"><button class="btn primary go" id="startBtn" ${geoOk ? '' : 'disabled'}>Via</button></div>
     <p class="small muted" style="text-align:center;margin:0">Per fermare la registrazione tieni premuto Stop.</p>
@@ -78,8 +76,7 @@ export async function viewStart(app, { params: [sid] }) {
   };
   const draw = () => {
     const box = $('#rows'); if (!box) return;
-    box.innerHTML = rows().map(([k, n, v, note]) => (typeof v === 'boolean' ? `<label class="setr"><span class="n">${n}${note && v ? `<small>${note}</small>` : ''}</span><input type="checkbox" role="switch" class="sw" data-sw="${k}" ${v ? 'checked' : ''}></label>`
-      : `<button class="setr" data-k="${k}"><span class="n">${n}</span><span class="v">${v}</span></button>`)).join('');
+    box.innerHTML = rows().map(([k, n, v, note]) => setRow(k, n, v, { note: v === true ? note : '' })).join('');
     box.querySelectorAll('[data-sw]').forEach(i => i.onchange = async () => {
       const k = i.dataset.sw; S[k] = i.checked; keep(); draw(); box.querySelector(`[data-sw="${k}"]`)?.focus();
       // il permesso per il microfono si chiede adesso, non a «Via» coi guanti già infilati
@@ -139,7 +136,7 @@ export async function viewStart(app, { params: [sid] }) {
     },
     sensors: () => sensorSheet(S, () => { S.cal = loadCalibration(); keep(); draw(); }),
     screen: () => sheet(`<h2>Schermo</h2><p>Piega tiene lo schermo acceso da sola: se si spegne o cambi app, la registrazione si ferma. Collega il telefono alla presa USB della moto.</p>
-      ${isIOS ? '<p>Su iPhone, per sicurezza, imposta anche <b>Impostazioni → Schermo e luminosità → Blocco automatico → Mai</b>. Col telefono in verticale attiva pure il blocco rotazione dal Centro di Controllo: il cruscotto resta fermo comunque, ma così iOS non prova nemmeno a girarlo in piega.</p>' : ''}<button class="btn primary block" data-close>Ho capito</button>`),
+      ${addFromShare ? '<p>Per sicurezza imposta anche <b>Impostazioni → Schermo e luminosità → Blocco automatico → Mai</b>. Col telefono in verticale attiva pure il blocco rotazione dal Centro di Controllo: il cruscotto resta fermo comunque, ma così il telefono non prova nemmeno a girarlo in piega.</p>' : ''}<button class="btn primary block" data-close>Ho capito</button>`),
   };
   draw();
 

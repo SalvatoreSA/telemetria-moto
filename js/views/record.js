@@ -1,7 +1,7 @@
 // Registrazione: cruscotto di guida, allarme caduta, salvataggio. La preparazione è in start.js.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, fmtDur, fmtKm, staleText, STALE_S, I } from '../ui.js';
+import { esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, fmtDur, fmtKm, staleText, STALE_S, I, addFromShare } from '../ui.js';
 import { Recorder, finishStored, loadCalibration, loadGyroOrder } from '../recorder.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { Ghost, ghostRef } from '../ghost.js';
@@ -14,15 +14,13 @@ import { RouteFollower, getRoute, clearRoute } from '../route.js';
 import { RIDER_COLORS } from '../map.js';
 import { startDiag, linkDiag } from '../diag.js';
 
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
 // --------------------------------------------------------------- cruscotto
 let wakeLock = null, keepOn = false, keepVideo = null;
-// Su iPhone, nelle app aggiunte alla Home, il blocco dello schermo del browser non sempre funziona
-// (fino a iOS 18.4): in aggiunta si riproduce in loop un video muto e minuscolo, che tiene
+// Dove le app si aggiungono alla Home dal menu Condividi, lì dentro il blocco dello schermo del browser non
+// sempre funziona (fino a iOS 18.4): in aggiunta si riproduce in loop un video muto e minuscolo, che tiene
 // acceso lo schermo come quando si guarda un video.
 function videoAwake(on) {
-  if (!isIOS) return;
+  if (!addFromShare) return;
   if (on) {
     if (!keepVideo) {
       keepVideo = document.createElement('video');
@@ -38,7 +36,7 @@ function videoAwake(on) {
 async function keepAwake() {
   keepOn = true;
   videoAwake(true);
-  if (!('wakeLock' in navigator)) return isIOS;
+  if (!('wakeLock' in navigator)) return addFromShare;
   if (wakeLock && !wakeLock.released) return true;
   try {
     wakeLock = await navigator.wakeLock.request('screen');
@@ -129,7 +127,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   });
   document.body.appendChild(dash);
   const releaseOrient = holdOrientation(dash);
-  if (!(await keepAwake())) toast(isIOS ? 'Lo schermo potrebbe spegnersi: imposta Blocco automatico su Mai.' : 'Lo schermo potrebbe spegnersi: allunga lo spegnimento automatico nelle impostazioni.', 6000);
+  if (!(await keepAwake())) toast(addFromShare ? 'Lo schermo potrebbe spegnersi: imposta Blocco automatico su Mai.' : 'Lo schermo potrebbe spegnersi: allunga lo spegnimento automatico nelle impostazioni.', 6000);
   // Interruzioni: con lo schermo spento o l'app in secondo piano il telefono ferma tutto (GPS,
   // sensori, rilevamento caduta, posizione live). Al ritorno lo si dice al pilota.
   let beat = Date.now(), hiddenAt = null;

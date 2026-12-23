@@ -2,12 +2,13 @@
 // e i tre modi di andarci: il navigatore fino all'inizio, la linea sul cruscotto, il link a un amico.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, share, fmtInt, fmt1, fmtDate, I, afterPaint } from '../ui.js';
+import { $, esc, share, shareFile, fmtInt, fmt1, fmtDate, I, afterPaint, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { makeMap, dotIcon } from '../map.js';
 import { lineChart } from '../charts.js';
 import { loadRoads, roadLine, roadLines, roadName, roadSub, roadPoints, near } from '../roads.js';
 import { terrainFor, TERRAIN_CREDIT } from '../terrain.js';
+import { routeGPX } from '../route.js';
 import { dist } from '../track.js';
 import { roadItem, fillShapes, fillInfo, openNav, follow, leanColor, reviewBox } from './explore.js';
 
@@ -18,22 +19,20 @@ export async function viewRoad(app, { params: [id] }) {
   if (!r) { app.innerHTML = `<div class="page">${topbar('Strada', '#/esplora')}<p class="empty">Questa strada non è più nel catalogo.</p></div>${me.id ? nav('explore') : ''}`; return; }
   const [info, my] = await Promise.all([api.roadInfo(id).catch(() => null), me.id ? api.myRoads().catch(() => ({})) : {}, roadLine(r)]);
   const at = start(), name = roadName(r), L0 = r.line, far = p => (at ? dist(at.lat, at.lon, p[0], p[1]) : 0);
-  let rev = far(L0[L0.length - 1]) < far(L0[0]), dead = false, map = null, chart = null, dot = null, prof = null;
+  let rev = far(L0[L0.length - 1]) < far(L0[0]), dead = false, map = null, chart = null, dot = null, prof = null; const pc = isComputer();
   const mine = my[id], x = info || {};
   const ends = () => (rev ? [r.to, r.from] : [r.from, r.to]);
   const stat = (v, u, l) => `<div class="stat"><b class="cu">${v}${u ? `<small>${u}</small>` : ''}</b><span>${l}</span></div>`;
   app.innerHTML = `<div class="page">
     <div class="top"><a class="btn icon ghost" href="#/esplora" aria-label="Indietro">${I.back}</a><h1>${esc(name)}</h1><button class="btn icon ghost" id="sh" aria-label="Condividi">${I.share}</button></div>
     ${roadSub(r) ? `<p class="muted small sub">${esc(roadSub(r))}</p>` : ''}
-    <div class="rgrid"><div class="rcol1"><div class="map" id="map"></div>
+    <div class="roadg"><div class="ra"><div class="map" id="map"></div>
       <div class="dirrow"><span id="dir"></span><button class="btn sm" id="flip">${I.swap} Inverti</button></div>
-      <div class="row two-b"><button class="btn primary grow" id="nav">${I.pin} Portami lì</button>${me.id ? '<button class="btn grow" id="fol">Seguila sul cruscotto</button>' : ''}</div>
-    </div><div class="rcol2">
-      <div class="stats">${stat(fmt1(r.km), 'km', 'Lunghezza')}${stat(fmtInt(r.curves), '', 'Curve')}${stat(fmt1(r.curves / r.km), '', 'Curve al km')}${stat(fmtInt(r.hair), '', r.hair === 1 ? 'Tornante' : 'Tornanti')}${stat(fmtInt(r.hi), 'm', 'Quota più alta')}<div class="stat"><b id="up"></b><span>Salita</span></div></div>
-      <h3>Profilo</h3><div class="chart prof" id="prof"><p class="empty">Carico il rilievo…</p></div>
-      <h3>Com'è</h3><div id="rev"></div>
-      <h3>Chi ci è passato</h3><div id="who"></div>
-    </div></div>
+      <div class="row two-b"><button class="btn primary grow" id="nav">${I.pin} Portami lì</button>${pc ? '<button class="btn grow" id="gpx">GPX per il navigatore</button>' : me.id ? '<button class="btn grow" id="fol">Seguila sul cruscotto</button>' : ''}</div>
+    </div>
+    <div class="rb stats">${stat(fmt1(r.km), 'km', 'Lunghezza')}${stat(fmtInt(r.curves), '', 'Curve')}${stat(fmt1(r.curves / r.km), '', 'Curve al km')}${stat(fmtInt(r.hair), '', r.hair === 1 ? 'Tornante' : 'Tornanti')}${stat(fmtInt(r.hi), 'm', 'Quota più alta')}<div class="stat"><b id="up"></b><span>Salita</span></div></div>
+    <div class="rc"><h3>Profilo</h3><div class="chart prof" id="prof"><p class="empty">Carico il rilievo…</p></div></div>
+    <div class="rd2"><h3>Com'è</h3><div id="rev"></div><h3>Chi ci è passato</h3><div id="who"></div></div></div>
     <h3>Lì vicino</h3><div class="list" id="near"></div>
     <p class="small muted" style="margin-top:16px">Tratto scelto da un calcolo sulla forma della strada, non da una guida turistica: curve, lunghezza e salita sono misurate sulla mappa, il fondo lo dicono i piloti. Prima di partire controlla che sia aperta: alcuni passi chiudono d'inverno. Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, quote ${TERRAIN_CREDIT}.</p>
     ${me.id ? '' : '<p class="banner info" style="margin-top:16px">Piega misura la piega, le curve e le G dal telefono. <a href="#/accedi">Crea un account</a></p>'}
@@ -48,6 +47,7 @@ export async function viewRoad(app, { params: [id] }) {
   $('#flip').onclick = () => { rev = !rev; drawDir(); marks(); drawProf(); };
   $('#sh').onclick = () => share({ title: name, text: `${name}: ${fmt1(r.km)} km, ${r.curves} curve`, url: location.origin + location.pathname + '#/strada/' + r.id });
   $('#nav').onclick = () => openNav([roadPoints(r, rev, 0)[0]], 'Fino all\'inizio della strada');
+  if ($('#gpx')) $('#gpx').onclick = () => shareFile(new Blob([routeGPX(name, rev ? L0.slice().reverse() : L0)], { type: 'application/gpx+xml' }), `${name.toLowerCase().replace(/[^a-z0-9à-ú]+/g, '-').replace(/^-|-$/g, '') || 'strada'}.gpx`);
   if ($('#fol')) $('#fol').onclick = () => follow({ name, kind: 'road', id: r.id, line: rev ? L0.slice().reverse() : L0 });
 
   reviewBox($('#rev'), r, x);

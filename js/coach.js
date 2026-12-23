@@ -92,6 +92,11 @@ export async function coachCard(box, opts) {
       return;
     }
     const showBtn = !busy && (!a || !a.text || stale || err);
+    // in home, finché non è stata chiesta, è una riga sola: il pulsante nero lì è «Inizia un giro»
+    if (opts.compact && !busy && !err && !(a && a.text)) {
+      box.innerHTML = `<h3>${esc(opts.title)}</h3><div class="item"><div class="grow"><div class="s wrap">${esc(opts.intro)}</div></div><button class="btn sm" id="aiGo">Chiedi l'analisi</button></div>`;
+      $('#aiGo', box).onclick = ask; return;
+    }
     box.innerHTML = `<div class="card ai-card">
       <div class="ai-head"><b>${esc(opts.title)}</b>${a && a.text ? `<span class="small muted">${fmtDate(a.created_at)}</span>` : ''}</div>
       ${a && a.text ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost ai-more" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : busy ? '' : `<p class="small muted" style="margin:6px 0 10px">${esc(opts.intro)}</p>`}
@@ -102,20 +107,21 @@ export async function coachCard(box, opts) {
     const more = $('#aiMore', box);
     if (more) more.onclick = () => { open = !open; draw(); };
     const b = $('#aiGo', box);
-    if (b) b.onclick = async () => {
-      b.disabled = true; failed = ''; live = null;
-      let raf = 0;
-      const paint = () => { raf = 0; const el = $('#aiLive', box); if (el) el.innerHTML = liveHtml(live); else draw(); };
-      try {
-        const fin = await api.requestAnalysis(await opts.body(), {
-          riga: r => { a = r; draw(); watch(); },
-          pezzo: x => { live = (live || '') + x; if (!raf) raf = requestAnimationFrame(paint); },
-          dacapo: () => { live = ''; },
-        });
-        if (fin) { a = fin; open = true; }
-      } catch (e) { failed = e.message; if (a && a.status === 'pending') a = { ...a, status: 'error' }; }
-      live = null; stop(); draw(); watch();
-    };
+    if (b) b.onclick = ask;
+  };
+  const ask = async e => {
+    e.currentTarget.disabled = true; failed = ''; live = null;
+    let raf = 0;
+    const paint = () => { raf = 0; const el = $('#aiLive', box); if (el) el.innerHTML = liveHtml(live); else draw(); };
+    try {
+      const fin = await api.requestAnalysis(await opts.body(), {
+        riga: r => { a = r; draw(); watch(); },
+        pezzo: x => { live = (live || '') + x; if (!raf) raf = requestAnimationFrame(paint); },
+        dacapo: () => { live = ''; },
+      });
+      if (fin) { a = fin; open = true; }
+    } catch (er) { failed = er.message; if (a && a.status === 'pending') a = { ...a, status: 'error' }; }
+    live = null; stop(); draw(); watch();
   };
   const stop = () => { clearInterval(timer); timer = null; };
   // finché è in corso: secondi a ogni secondo, riga dal database ogni 4 s

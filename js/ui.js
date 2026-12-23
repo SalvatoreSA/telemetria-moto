@@ -165,6 +165,7 @@ export const I = {
   mic: P('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   micoff: P('<path d="M9 9V6a3 3 0 0 1 6 0v5M15 14a3 3 0 0 1-6-1M5 11a7 7 0 0 0 11 5.7M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16"/>'),
   close: P('<path d="M6 6l12 12M18 6L6 18"/>'),
+  next: '<svg class="nx" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3l7 7-7 7"/></svg>',
   swap: P('<path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/>'),
   trash: P('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
 };
@@ -207,3 +208,19 @@ export function shape(line, { color = 'var(--text)', size = 56, w = 2.4 } = {}) 
 // Computer: nessun puntatore "a dito" e nessun punto di tocco. Si guardano le capacità dello
 // schermo, non il nome del dispositivo; un portatile touch conta come tablet.
 export const isComputer = () => !window.matchMedia('(any-pointer: coarse)').matches && !(navigator.maxTouchPoints > 0);
+
+// Aperta dalla schermata Home, senza le barre del browser
+export const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Il browser aggiunge le app alla Home dal menu Condividi (chi lo fa espone questa proprietà)
+export const addFromShare = 'standalone' in navigator;
+// Installazione proposta dal browser, dove c'è: si tiene da parte e si offre con un nostro pulsante
+export const installer = {
+  ev: null, get ready() { return !!this.ev; },
+  async ask() { const e = this.ev; this.ev = null; if (!e) return false; e.prompt(); return (await e.userChoice).outcome === 'accepted'; },
+};
+globalThis.addEventListener?.('beforeinstallprompt', e => { e.preventDefault(); installer.ev = e; });
+
+// Riga «nome, valore di adesso»: un tocco apre il suo pannello. Con v booleano è un interruttore.
+export const setRow = (k, n, v, { note = '', cls = '' } = {}) => (typeof v === 'boolean'
+  ? `<label class="setr"><span class="n">${n}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" role="switch" class="sw" data-sw="${k}" ${v ? 'checked' : ''}></label>`
+  : `<button type="button" class="setr ${cls}" data-k="${k}"><span class="n">${n}${note ? `<small>${note}</small>` : ''}</span><span class="v">${v}</span></button>`);

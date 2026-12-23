@@ -35,7 +35,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     <div class="r3-bot"><small class="r3-cr">${esc(CREDIT)}</small>
       <div class="r3-num"><div><b id="r3spd">0</b><small>km/h</small></div>${leanGaugeSVG()}<div class="r"><b id="r3g">0,00</b><small>G</small></div></div>
       <div class="r3-line"><canvas id="r3tl"></canvas><i id="r3cur"></i><input type="range" id="r3rng" min="0" max="1000" step="1" value="0" aria-label="Punto del giro"></div>
-      <div class="r3-ctl"><button class="btn icon" id="r3prev" aria-label="Curva precedente">‹</button><button class="btn icon primary" id="r3play" aria-label="Avvia o ferma">${I.pause}</button><button class="btn icon" id="r3next" aria-label="Curva successiva">›</button><button class="btn" id="r3rate" aria-label="Velocità del replay">1×</button>${pick ? '<button class="btn grow" id="r3cmp">Affianca un giro</button>' : ''}</div>
+      <div class="r3-ctl"><button class="btn icon" id="r3prev" aria-label="Curva precedente">‹</button><button class="btn icon primary" id="r3play" aria-label="Avvia o ferma">${I.pause}</button><button class="btn icon" id="r3next" aria-label="Curva successiva">›</button><button class="btn" id="r3rate" aria-label="Velocità del replay">1×</button>${pick ? '<button class="btn grow" id="r3cmp" aria-label="Affianca un altro giro">Affianca</button>' : ''}</div>
     </div>`;
   box.prepend(canvas);
   document.body.appendChild(box);
@@ -90,6 +90,8 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   const speedColor = v => new T.Color(colorAt((v - lo) / ((hi - lo) || 1)));
   let told = false;
   const world = new World({ scene, A, cv, light: L, speedColor, signs, onReady: p => { dirty = true; if (p.err && !told && alive) { told = true; toast('Mappa non raggiungibile: la strada è quella del GPS.'); } } });
+  // da dove viene la strada che si sta vedendo: la mappa, o la traccia quando la mappa non è arrivata
+  const source = () => (world.parts[world.now]?.err ? 'Strada dalla traccia GPS, senza mappa' : CREDIT);
 
   const me = makeBike(look); scene.add(me.root);
   // nomi dei paesi, dei valichi e delle cime vicine, sospesi sopra il posto
@@ -116,7 +118,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     if (others.length === 2) { const o = others.pop(); scene.remove(o.bike.root); o.bike.dispose(); }
     const k = others.length, bike = makeBike(c.look, { ghost: OTHERS[k] }); scene.add(bike.root); others.push({ B, pair, bike, title: c.title });
     q('#r3gaps').innerHTML = others.map((o, i) => `<p><b data-g="${i}">0,0 s</b><span style="color:${CSS[i]}">${esc(o.title)}</span></p>`).join('');
-    const b = q('#r3cmp'); if (b) b.textContent = others.length === 1 ? 'Affianca un terzo' : 'Cambia il terzo';
+    const b = q('#r3cmp'); if (b) { b.textContent = others.length === 1 ? 'Aggiungi' : 'Cambia'; b.setAttribute('aria-label', others.length === 1 ? 'Aggiungi un terzo giro' : 'Cambia il terzo giro'); }
     timeline(); dirty = true;
   }
 
@@ -241,6 +243,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   function numbers(p, loc) {
     txt('#r3spd', fmtInt(p.s)); txt('#r3g', fmt2(Math.hypot(p.gx, p.gy))); setLeanGauge(box, p.lean);
     const nc = cv.findIndex(c => loc.i >= c.i0 && loc.i <= c.i1);
+    txt('.r3-cr', source());
     txt('#r3sub', `${fmtDur(A.t[loc.i] / 1000)} · ${fmt1(A.cum[loc.i] / 1000)} km${nc >= 0 ? ` · curva ${nc + 1} di ${cv.length}` : ''}`);
     q('#r3cur').style.left = T0 / END * 100 + '%';
     if (document.activeElement !== rng || playing) rng.value = T0 / END * 1000;
@@ -350,7 +353,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     for (let d = -50; d <= 50; d += 10) g.fillRect(X(d) - 1, y - 8, 2, 20);
     g.fillStyle = side; g.fillRect(Math.min(X(0), X(p.lean)), y - 5, Math.abs(X(p.lean) - X(0)), 14);
     if (T0 >= film.apex) { g.fillStyle = '#ff2a3d'; g.fillRect(X(c.dir * c.lean) - 3, y - 18, 6, 40); }
-    font(24, 500); g.fillStyle = '#a4a8b1'; g.textAlign = 'left'; g.fillText('Piega misurata dal giroscopio', 44, FH - 54); font(19, 500); g.fillText('Mappa ' + CREDIT, 44, FH - 26, FW - 230); font(40); g.fillStyle = '#eceef1'; g.textAlign = 'right'; g.fillText('PIEGA', FW - 44, FH - 42);
+    font(24, 500); g.fillStyle = '#a4a8b1'; g.textAlign = 'left'; g.fillText('Piega misurata dal giroscopio', 44, FH - 54); font(19, 500); g.fillText(source() === CREDIT ? 'Mappa ' + CREDIT : source(), 44, FH - 26, FW - 230); font(40); g.fillStyle = '#eceef1'; g.textAlign = 'right'; g.fillText('PIEGA', FW - 44, FH - 42);
     q('#r3rec i').style.width = Math.min(100, (T0 - film.t0) / (film.t1 - film.t0) * 100) + '%';
   }
   function videoSheet(blob, k, c) {
