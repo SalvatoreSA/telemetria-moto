@@ -91,6 +91,8 @@ Se nelle skill generiche c'è un consiglio che va contro le regole o le decision
 - La pagina ha una protezione (Content-Security-Policy in `index.html`): un servizio esterno nuovo, uno script scritto nell'HTML o un
   `onclick="…"` vengono bloccati **in silenzio**. Il servizio nuovo va aggiunto lì; `scripts/controlla.mjs` se ne accorge.
 - `js/ui.js` e `js/map.js` li legge anche Node (`npm test`): niente `document` o `L` fuori dalle funzioni.
+- La barra (`.nav`) sta fuori dalle pagine e resta la stessa per tutta la visita: un clic messo per sbaglio lì (`$$('[data-k]')`) la rompe ovunque.
+- Canali in tempo reale solo con `api.channel`, mai `sb.channel`: riaperto prima che il vecchio sia chiuso resta muto, senza errori.
 - `#app` è l'unico elemento che scorre (fix per iOS a schermo intero): non far scorrere `body`.
 - Il cruscotto (`.dash`) gira al contrario dello schermo per tenere fermo l'orientamento: le misure
   si prendono dal cruscotto, non dalla finestra.

@@ -62,7 +62,7 @@ export async function viewSettings(app, { params: [open] }) {
     alarm: () => crashAlarm({ test: true }),
     diag: diagSheet, data: dataSheet,
   };
-  $$('[data-k]').forEach(b => b.onclick = async () => { try { await PANEL[b.dataset.k](); } catch (e) { toast(api.errText(e)); } });
+  $$('.setr[data-k]').forEach(b => b.onclick = async () => { try { await PANEL[b.dataset.k](); } catch (e) { toast(api.errText(e)); } });
   const sw = $('[data-sw=push]');
   if (sw) sw.onchange = async () => {
     sw.disabled = true;

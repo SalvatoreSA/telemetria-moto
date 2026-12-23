@@ -54,6 +54,8 @@ const ROUTES = [
 
 // Barra in basso: una sola, fuori dalle pagine. Non si ricrea a ogni pagina e la scheda toccata si
 // accende subito, prima che arrivino i dati. Le pagine la chiedono con nav(scheda) nel loro HTML.
+// Resta la stessa per tutta la visita: un gestore messo per sbaglio da una pagina (con un selettore troppo largo) non se ne va
+// più. Perciò la sua etichetta (data-bar) non la usa nessun altro: lo controlla scripts/controlla.mjs.
 const navEl = document.createElement('nav');
 navEl.className = 'nav'; navEl.hidden = true;
 document.body.appendChild(navEl);
@@ -61,14 +63,14 @@ let navWant = null;
 function showNav(active) {
   if (active == null) { navEl.hidden = true; return; }
   if (!navEl.firstChild) {
-    const a = (h, k, icon, label) => `<a href="${h}" data-k="${k}">${icon}<span>${label}</span></a>`;
+    const a = (h, k, icon, label) => `<a href="${h}" data-bar="${k}">${icon}<span>${label}</span></a>`;
     navEl.innerHTML = `<a href="#/" class="nside nbrand" aria-label="Piega">${LOGO}<b>Piega</b></a>` + a('#/', 'home', I.home, 'Home') + a('#/giri', 'rides', I.rides, 'Giri') + a('#/esplora', 'explore', I.explore, 'Esplora') + a('#/gruppi', 'groups', I.group, 'Gruppi') + a('#/notifiche', 'bell', I.bell, 'Avvisi')
-      + `<a href="#/impostazioni" class="nside nset" data-k="settings">${I.gear}<span>Impostazioni</span></a>`;
+      + `<a href="#/impostazioni" class="nside nset" data-bar="settings">${I.gear}<span>Impostazioni</span></a>`;
     setUnread(unread);
   }
   navEl.hidden = false;
   for (const el of navEl.children) {
-    const on = el.dataset.k === active;
+    const on = el.dataset.bar === active;
     if (el.classList.contains('on') === on) continue;
     el.classList.toggle('on', on);
     if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
@@ -173,16 +175,16 @@ async function route(opts) {
 
 let realtime = null;
 function listen() {
-  if (realtime) { sb.removeChannel(realtime); realtime = null; }
+  realtime?.close(); realtime = null;
   if (!me.id) return;
-  realtime = sb.channel('me-' + me.id)
+  realtime = api.channel('me-' + me.id, {}, ch => ch
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${me.id}` }, p => {
       setUnread(unread + 1);
       const n = p.new;
       toast(n.title);
       if (n.kind === 'alert') { if (document.querySelector('.dash:not(.follow)')) dashNotice(n); else go(n.url || '#/notifiche'); }
     })
-    .subscribe();
+    .subscribe());
   api.unreadCount().then(setUnread).catch(() => {});
 }
 

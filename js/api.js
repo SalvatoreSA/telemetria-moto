@@ -22,12 +22,14 @@ const ERR = {
   last_admin: 'Sei l\'unico che entra nel backoffice: prima fai entrare qualcun altro.',
 };
 // la richiesta non è proprio partita: manca la rete («Load failed» è come lo dice Safari)
-export const noNet = e => /Failed to fetch|NetworkError|network|Load failed/i.test((e && e.message) || String(e));
+export const noNet = e => /Failed to fetch|NetworkError|network|Load failed|offline|timed out|hostname/i.test((e && e.message) || String(e));
 export function errText(e) {
   const m = (e && (e.message || e.error_description || e.error)) || String(e);
   for (const k in ERR) if (m.includes(k)) return ERR[k];
   if (noNet(e)) return 'Connessione assente: riprova quando hai rete.';
   if (/Password should be/i.test(m)) return 'La password deve avere almeno 6 caratteri.';
+  // un errore del codice, non del server: chi usa l'app deve sapere che non dipende da lui, e le prove devono accorgersene
+  if (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) { console.error(e); return `Errore dell'app, non tuo. Se torna, segnalalo: ${m.slice(0, 140)}`; }
   return m;
 }
 const chk = ({ data, error }) => { if (error) throw error; return data; };
@@ -458,7 +460,8 @@ export const myRoads = async () => sumRoads(await myRoadRides());
 // Strade riconosciute in un giro (roadsOf in js/roads.js): v = versione del catalogo con cui si è cercato
 export async function saveRoadRides(ride_id, found, v) {
   chk(await sb.from('road_rides').delete().eq('ride_id', ride_id));
-  if (found.length) chk(await sb.from('road_rides').insert(found.map(f => ({ ride_id, road_id: f.r.id, dir: f.dir, curves: f.curves, lean: f.lean, lean_max: f.lean_max, score: f.score }))));
+  // upsert: telefono e computer possono riconoscere le strade dello stesso giro nello stesso momento
+  if (found.length) chk(await sb.from('road_rides').upsert(found.map(f => ({ ride_id, road_id: f.r.id, dir: f.dir, curves: f.curves, lean: f.lean, lean_max: f.lean_max, score: f.score }))));
   chk(await sb.from('rides').update({ roads_v: v }).eq('id', ride_id));
   changed();
 }
@@ -582,35 +585,56 @@ export async function sessionAlerts(sid) {
 }
 export async function followPosition(token) { return (chk(await sb.rpc('get_follow_position', { token })) || [])[0] || null; }
 
+// Canali in tempo reale: si aprono e si chiudono solo da qui. sb.channel(nome) restituisce il canale di prima se non è ancora
+// chiuso, e la chiusura va e torna dal server: mettersi in ascolto su quello dà errore o, peggio, non fa niente e non lo dice.
+// Così, riaprendo la pagina di un'uscita, la mappa dal vivo restava ferma. Chi riapre un nome aspetta che l'altro sia chiuso.
+// setup(ch) mette i gestori e si iscrive; torna { ch, close() }, con ch vuoto finché si aspetta.
+const closing = new Map(), closed = new WeakSet();
+function closeChannel(ch) {
+  if (closed.has(ch)) return;                    // chiuderlo due volte toglierebbe anche quello nuovo con lo stesso nome
+  closed.add(ch);
+  const p = sb.removeChannel(ch).catch(() => {}).then(() => { if (closing.get(ch.topic) === p) closing.delete(ch.topic); });
+  closing.set(ch.topic, p);
+}
+export function channel(name, config, setup) {
+  let gone = false;
+  const topic = 'realtime:' + name, before = () => sb.getChannels().find(c => c.topic === topic);
+  const it = { ch: null, close() { gone = true; if (it.ch) closeChannel(it.ch); it.ch = null; } };
+  (async () => {
+    while (!gone && before()) { closeChannel(before()); if (!closing.has(topic)) break; await closing.get(topic); }
+    if (!gone) { it.ch = sb.channel(name, { config }); setup(it.ch); }
+  })();
+  return it;
+}
 // Cruscotto dal vivo per chi ha il link: canale Realtime di solo passaggio (broadcast, niente
 // tabelle né righe salvate), col token segreto del link nel nome. Chi guarda si annuncia con la
 // presenza e il pilota manda i dati solo se c'è qualcuno: senza spettatori non parte nulla.
 const cockpitTopic = token => 'cockpit:' + token;
 export function cockpitFeed(token) {
-  const ch = sb.channel(cockpitTopic(token), { config: { broadcast: { self: false, ack: false }, presence: { key: 'rider' } } });
   let watchers = 0;
-  ch.on('presence', { event: 'sync' }, () => { watchers = Object.keys(ch.presenceState()).filter(k => k !== 'rider').length; });
-  ch.subscribe();
+  const c = channel(cockpitTopic(token), { broadcast: { self: false, ack: false }, presence: { key: 'rider' } },
+    ch => ch.on('presence', { event: 'sync' }, () => { watchers = Object.keys(ch.presenceState()).filter(k => k !== 'rider').length; }).subscribe());
   return {
     get watchers() { return watchers; },
-    send(payload) { return ch.send({ type: 'broadcast', event: 'c', payload }).catch(() => {}); },
-    stop() { sb.removeChannel(ch); },
+    send(payload) { c.ch?.send({ type: 'broadcast', event: 'c', payload }).catch(() => {}); },
+    stop: c.close,
   };
 }
 export function cockpitWatch(token, onData) {
-  const ch = sb.channel(cockpitTopic(token), { config: { presence: { key: crypto.randomUUID() } } });
-  ch.on('broadcast', { event: 'c' }, m => onData(m.payload));
-  ch.subscribe(s => { if (s === 'SUBSCRIBED') ch.track({}); });
-  return () => sb.removeChannel(ch);
+  return channel(cockpitTopic(token), { presence: { key: crypto.randomUUID() } },
+    ch => ch.on('broadcast', { event: 'c' }, m => onData(m.payload)).subscribe(s => { if (s === 'SUBSCRIBED') ch.track({}); })).close;
 }
 // Canale della voce (js/radio.js). In un'uscita è privato: entra solo chi è nel gruppo, finché l'uscita è in
 // corso (regole nel database). Con chi segue il link è pubblico, col token segreto del link nel nome.
 export function voiceChannel({ session_id, token }) {
-  const ch = sb.channel(session_id ? 'voce:' + session_id : 'voce-link:' + token, { config: { private: !!session_id, broadcast: { self: false, ack: false } } });
+  let c = null;
   return {
-    join(onMsg, onReady) { ch.on('broadcast', { event: 'v' }, m => onMsg(m.payload)); ch.subscribe(s => { if (s === 'SUBSCRIBED') onReady(); }); },
-    send(payload) { if (ch.state === 'joined') ch.send({ type: 'broadcast', event: 'v', payload }).catch(() => {}); },
-    leave() { sb.removeChannel(ch); },
+    join(onMsg, onReady) {
+      c = channel(session_id ? 'voce:' + session_id : 'voce-link:' + token, { private: !!session_id, broadcast: { self: false, ack: false } },
+        ch => ch.on('broadcast', { event: 'v' }, m => onMsg(m.payload)).subscribe(s => { if (s === 'SUBSCRIBED') onReady(); }));
+    },
+    send(payload) { if (c?.ch?.state === 'joined') c.ch.send({ type: 'broadcast', event: 'v', payload }).catch(() => {}); },
+    leave() { c?.close(); },
   };
 }
 // persone dei miei gruppi: tra loro si scelgono gli amici da avvisare

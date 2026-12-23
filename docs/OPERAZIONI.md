@@ -32,10 +32,12 @@ Prima cosa da fare: leggere `CLAUDE.md`, poi `docs/STATO.md`, poi il documento d
 | `NODE_USE_ENV_PROXY=1 node test/valida-osm.mjs file.json.gz …` | piega nelle curve contro la fisica, col raggio delle strade di OpenStreetMap | se cambi la piega rifinita |
 
 E2E locale: prima `python3 -m http.server 8080 --bind 127.0.0.1` (in sottofondo), poi
-`SAFE=1 SHOTS=/percorso/cartella node test/e2e.cjs` e guarda le schermate (circa 6 minuti, due browser alla volta).
+`SAFE=1 SHOTS=/percorso/cartella node test/e2e.cjs` e guarda le schermate (circa 7 minuti, due browser alla volta).
 Sul sito vero: `SAFE=1 BASE=https://salvatoresa.github.io/telemetria-moto/ node test/e2e.cjs`.
 
-Le parti stanno in `test/e2e/` e non dipendono l'una dall'altra: `account`, `giro`, `replay`, `gruppo`, `strade`, `pc`, `senzarete`.
+Le parti stanno in `test/e2e/` e non dipendono l'una dall'altra: `account`, `giro`, `replay`, `gruppo`, `strade`, `pc`, `senzarete`, `tocca`.
+`tocca` prova ogni comando che si vede in ogni pagina, telefono e computer (circa 500): non guarda se fa la cosa giusta, solo che non dia
+un errore del codice né una pagina vuota. Le altre parti toccano solo ciò che serve loro, e certi errori non li vedono.
 Per una parte sola: `node test/e2e.cjs giro`. `PAR=1` ne lancia una alla volta (con poca memoria). `ADMIN_SQL=1` prova anche il
 backoffice: per qualche secondo dà il ruolo di amministratore a un utente di prova nel database vero, quindi si usa **solo con il
 permesso del proprietario** (dalle sessioni automatiche viene bloccata).

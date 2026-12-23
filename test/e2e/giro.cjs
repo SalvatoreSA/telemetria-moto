@@ -84,6 +84,7 @@ part(async browser => {
   await page.waitForSelector('#curves .item.curve'); await sleep(800);
   // le altre schede
   await page.click('[data-tab=guida]'); await page.waitForSelector('#gg canvas'); await sleep(700);
+  const gg = await page.$eval('#gg', e => { const r = e.getBoundingClientRect(); return { su: Math.round(r.top), giù: Math.round(r.bottom), barra: Math.round(document.querySelector('.nav').getBoundingClientRect().top) }; }); ok('guida: il cerchio G si vede tutto appena si apre la scheda', gg.su > 0 && gg.giù < gg.barra, JSON.stringify(gg));
   ok('guida: tempo a ogni piega, cerchio G, bordo della gomma', !!(await page.$('.ltime')) && /mm/.test(await t.text('#tyre')) && /con la 180 della CBR prova/.test(await t.text('#tyre')), await t.text('#tyre')); await t.shot('13c-guida', true);
   await page.click('[data-tab=strada]'); await page.waitForFunction(() => /catalogo/.test(document.querySelector('#roads')?.textContent || ''), null, { timeout: 15000 }); ok('strada: nessuna strada bella in un cerchio', /Nessuna strada/.test(await t.text('#roads')));
   // una foto senza ora né posto: finisce nel punto scelto, poi si sposta e si guarda

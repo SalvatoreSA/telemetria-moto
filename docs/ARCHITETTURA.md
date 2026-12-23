@@ -20,7 +20,7 @@ GitHub Pages serve i file così come sono (nessuna build).
 
 | File | Ruolo |
 |---|---|
-| `js/app.js` | Avvio, tabella `ROUTES` (hash `#/...`), barra di navigazione unica (`nav(tab)`), `topbar()`, ridisegno "soft" quando arrivano dati nuovi, ascolto realtime delle notifiche, ricarica quando il service worker ha una versione nuova (mai durante un giro). |
+| `js/app.js` | Avvio, tabella `ROUTES` (hash `#/...`), barra di navigazione unica (`nav(tab)`; resta la stessa per tutta la visita, etichette `data-bar`, solo sue), `topbar()`, ridisegno "soft" quando arrivano dati nuovi, ascolto realtime delle notifiche, ricarica quando il service worker ha una versione nuova (mai durante un giro). |
 | `js/api.js` | Tutto l'accesso a Supabase. `cached(name, fn)` = letture con cache in memoria + `localStorage` (`piega_cache`), la pagina si disegna subito coi dati vecchi e si ridisegna se cambiano (`onFresh`). **Ogni scrittura chiama `changed()`**. Anche upload dei giri in sospeso, diagnostica, funzioni admin. |
 | `js/ui.js` | `$`, `esc` (sempre per l'HTML!), toast, pannelli (`sheet`/`confirmBox`/`promptBox`: nome, fuoco, Tab ed Esc sono già a posto), campo password con «Mostra» (`pwField`), formati numerici italiani, icone `I`, `isComputer()`, il segno `LOGO` e la striscia della piega `leanStrip` (firma dell'identità). |
 | `js/views/home.js` | Home: cosa fare adesso, massimi e andamento degli ultimi 10 giri, inviti, scadenze della moto. |
@@ -135,7 +135,13 @@ GitHub Pages serve i file così come sono (nessuna build).
 
 - Niente framework né build: template string + `esc()` per ogni valore inserito nell'HTML.
 - Ogni vista è `async function viewX(app, { params })` e può restituire una funzione di pulizia
-  (timer, mappe, canali realtime). Il router la chiama quando si cambia pagina.
+  (timer, mappe, canali realtime). Il router la chiama quando si cambia pagina. Una funzione della pagina che aspetta la rete deve
+  controllare, dopo, di essere ancora la vista di adesso (`dead`, o un contatore come `turn` in `js/views/groups.js`): se no apre
+  canali e timer di una pagina già chiusa.
+- **Canali in tempo reale solo con `api.channel(nome, config, setup)`**, mai `sb.channel`: la libreria restituisce il canale vecchio se non è ancora
+  chiuso, e la pagina riaperta resta muta. `api.channel` aspetta che sia chiuso davvero.
+- I clic si mettono dentro il proprio riquadro (`$('#x').querySelectorAll(…)`) o con una classe (`.setr[data-k]`), mai su tutti i
+  `[data-k]` del documento: `$$` prende anche ciò che sta fuori dalla pagina.
 - Testi utente e commenti in italiano, frasi semplici. Numeri con i formattatori di `ui.js`.
 - Identità (`docs/DECISIONI.md`): colori e raggi solo dalle variabili in cima a `css/app.css`; `--max` (rosso)
   solo per il massimo raggiunto. Le pagine sono un foglio chiaro; `.dash` e `.alarm` ridefiniscono le stesse

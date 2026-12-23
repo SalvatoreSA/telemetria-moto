@@ -148,6 +148,12 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - **Pagina bianca alla prima visita (v42)**: nei minuti dopo la pubblicazione della v41 GitHub Pages ha rifiutato (503) due file su
   centinaia. Se capitava ad `app.js`, a Leaflet o allo stile, chi non aveva ancora l'app vedeva una pagina bianca, senza mappe o senza
   stile. Ora si ricarica da sola una volta e, se non basta, lo dice (`js/avvio.js`).
+- **Barra che dava un errore, uscita che restava ferma, cerchio G in vista (23/12/2026, v43)**: dopo Impostazioni o la pagina di un gruppo ogni
+  tocco sulla barra mostrava «PANEL[…] is not a function» (dalla v39: i clic andavano su ogni `[data-k]` del documento, barra compresa). L'ha
+  visto il proprietario: nessuna prova toccava la barra da lì. Ora `tocca` prova tutti i comandi di tutte le pagine; ha trovato anche la
+  pagina dell'uscita, che riaperta di corsa restava ferma alle prime posizioni e lasciava aperto il canale di prima (`api.channel`), lo stesso
+  giro letto da due apparecchi insieme (409 su `road_rides`) e un ridisegno di Leaflet su una mappa già chiusa. Un errore del codice ora si
+  presenta come tale («Errore dell'app, non tuo»). Il cerchio G, finito in fondo alla scheda «Guida» con la v39, è la prima cosa che si vede.
 
 ## Rimandato (deciso dal proprietario)
 

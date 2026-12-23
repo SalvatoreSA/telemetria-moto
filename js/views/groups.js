@@ -1,6 +1,6 @@
 // Gruppi, inviti, uscite di gruppo con posizione live e replay.
 import * as api from '../api.js';
-import { me, sb } from '../api.js';
+import { me } from '../api.js';
 import { $, $$, esc, go, toast, sheet, confirmBox, promptBox, share, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, ago, staleText, I, setRow, isComputer } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
 import { rideItem } from './rides.js';
@@ -114,7 +114,7 @@ export async function viewGroup(app, { params: [id] }) {
       };
       el.querySelector('#rm').onclick = async () => { close(); if (await confirmBox(`Togliere ${m.profiles?.display_name} dal gruppo? Cambia anche il codice d'invito: quello di prima non vale più per nessuno.`, 'Togli', true)) { await api.removeMember(id, m.user_id); refresh(); } };
     });
-  $$('[data-k]').forEach(b => b.onclick = async () => { try { await PANEL[b.dataset.k](); } catch (e) { toast(api.errText(e)); } });
+  $$('.setr[data-k]').forEach(b => b.onclick = async () => { try { await PANEL[b.dataset.k](); } catch (e) { toast(api.errText(e)); } });
   if ($('#startS')) $('#startS').onclick = async () => {
     const n = await promptBox('Nome dell\'uscita', { value: `Uscita del ${new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`, ok: 'Avvia' });
     if (!n) return;
@@ -150,7 +150,8 @@ export async function viewSession(app, { params: [sid] }) {
   const map = makeMap($('#map'));
   map.setView([42.5, 12.5], 6);
   const layer = L.layerGroup().addTo(map);
-  let channel = null, poll = null, timer = null;
+  // turn: chi si è fermato ad aspettare la rete controlla se la pagina è ancora la sua, o se intanto si è usciti o passati all'altra vista
+  let channel = null, poll = null, timer = null, turn = 0;
 
   // allarmi aperti di questa uscita
   const showAlerts = async () => {
@@ -161,9 +162,9 @@ export async function viewSession(app, { params: [sid] }) {
 
   async function watch() {
     stopAll(); layer.clearLayers(); $('#ctl').innerHTML = '';
-    const markers = {};
+    const markers = {}, my = turn;
     const draw = rows => {
-      if (!$('#who')) return;
+      if (my !== turn) return;
       for (const p of rows) {
         if (!p.active) { if (markers[p.user_id]) { layer.removeLayer(markers[p.user_id]); delete markers[p.user_id]; } continue; }
         const ll = [p.lat, p.lon], label = esc(nameOf(p.user_id));
@@ -179,11 +180,13 @@ export async function viewSession(app, { params: [sid] }) {
       $$('[data-fly]').forEach(b => b.onclick = () => map.flyTo(markers[b.dataset.fly].getLatLng(), 15));
       if (list.length && !draw.fitted) { map.fitBounds(L.latLngBounds(list.map(([, m]) => m.getLatLng())).pad(0.3), { maxZoom: 15 }); draw.fitted = true; }
     };
-    draw(await api.sessionPositions(sid));
-    channel = sb.channel('sess-' + sid)
+    const first = await api.sessionPositions(sid).catch(() => null);
+    if (my !== turn) return;
+    if (first) draw(first); else $('#who').innerHTML = '<p class="empty left">Manca la rete: riprovo fra poco.</p>';
+    channel = api.channel('sess-' + sid, {}, ch => ch
       .on('postgres_changes', { event: '*', schema: 'public', table: 'live_positions', filter: `session_id=eq.${sid}` }, p => draw([p.new]))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'alerts', filter: `session_id=eq.${sid}` }, () => showAlerts())
-      .subscribe();
+      .subscribe());
     // rete di sicurezza: rilegge ogni 15 s (chi esce dall'uscita non manda eventi con session_id)
     poll = setInterval(async () => {
       showAlerts().catch(() => {});
@@ -197,12 +200,12 @@ export async function viewSession(app, { params: [sid] }) {
   async function replay() {
     stopAll(); layer.clearLayers(); $('#who').innerHTML = '';
     if (!rides.length) { $('#who').innerHTML = '<p class="empty left">Nessuno ha salvato il giro di questa uscita.</p>'; return; }
-    $('#ctl').innerHTML = '<p class="small muted">Carico le tracce…</p>';
+    $('#ctl').innerHTML = '<p class="small muted">Carico le tracce…</p>'; const my = turn;
     const tracks = (await Promise.all(rides.map(r => api.readRide(r.id).catch(() => null)))).filter(Boolean).map(t => {
       const ss = decode(t.track), t0 = new Date(t.ride.started_at).getTime();
       return { ride: t.ride, s: ss.map(p => ({ ...p, T: t0 + p.t })), color: colorOf[t.ride.owner_id] || '#fff' };
     }).filter(t => t.s.length > 1);
-    if (!$('#ctl')) return;
+    if (my !== turn) return;
     if (!tracks.length) { $('#ctl').innerHTML = '<p class="empty left">Nessuna traccia disponibile.</p>'; return; }
     const T0 = Math.min(...tracks.map(t => t.s[0].T)), T1 = Math.max(...tracks.map(t => t.s[t.s.length - 1].T));
     const all = [];
@@ -250,7 +253,7 @@ export async function viewSession(app, { params: [sid] }) {
   }
 
   function stopAll() {
-    if (channel) { sb.removeChannel(channel); channel = null; }
+    turn++; channel?.close(); channel = null;
     clearInterval(poll); cancelAnimationFrame(timer);
   }
   $$('#mode button').forEach(b => b.onclick = () => {

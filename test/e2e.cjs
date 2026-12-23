@@ -1,5 +1,5 @@
 // Prove complete nel browser (Playwright), a parti: ognuna crea i suoi utenti e non dipende dalle altre.
-//   node test/e2e.cjs                  tutte, due alla volta (circa 6 minuti)
+//   node test/e2e.cjs                  tutte, due alla volta (circa 7 minuti)
 //   node test/e2e.cjs giro gruppo      solo quelle
 // BASE=http://localhost:8080/ (o il sito vero), SHOTS=cartella salva le schermate, SAFE=1 simula le zone riservate
 // di iPhone a tutto schermo, ADMIN_SQL=1 prova anche il backoffice (parte pc), PAR=1 una parte alla volta.
@@ -8,7 +8,7 @@
 const { spawn } = require('child_process'), path = require('path'), fs = require('fs');
 const DIR = path.join(__dirname, 'e2e');
 // le più lunghe per prime, così le due file finiscono insieme
-const ORDER = ['giro', 'gruppo', 'replay', 'strade', 'account', 'pc', 'senzarete'];
+const ORDER = ['giro', 'gruppo', 'tocca', 'replay', 'strade', 'account', 'pc', 'senzarete'];
 const all = fs.readdirSync(DIR).filter(f => f !== 'lib.cjs').map(f => f.replace('.cjs', '')).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
 const want = process.argv.slice(2), bad = want.filter(w => !all.includes(w));
 if (bad.length) { console.log(`Parti che non esistono: ${bad.join(', ')}. Ci sono: ${all.join(', ')}.`); process.exit(2); }

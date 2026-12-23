@@ -19,7 +19,7 @@ guarda il sito vero.
    | Cambiato | Comando |
    |---|---|
    | qualunque cosa | `npm test` |
-   | pagine, css, `js/api.js` | `SAFE=1 SHOTS=<cartella> node test/e2e.cjs` (7 parti, 6 minuti; `node test/e2e.cjs giro pc` per due) e **guardare** le schermate |
+   | pagine, css, `js/api.js` | `SAFE=1 SHOTS=<cartella> node test/e2e.cjs` (8 parti, 7 minuti; `node test/e2e.cjs giro pc` per due; `tocca`, che prova ogni comando di ogni pagina, sempre) e **guardare** le schermate |
    | database o `js/api.js` | `NODE_USE_ENV_PROXY=1 node test/backend.mjs` |
    | `js/recorder.js`, `js/track.js` | il ripasso dei giri veri (skill `diagnosi-giro`) |
 

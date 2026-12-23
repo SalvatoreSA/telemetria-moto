@@ -87,6 +87,14 @@ const MODEL = /\bclaude-(opus|sonnet|haiku|fable|instant|\d)|\b(opus|sonnet|haik
 check('nessun nome di modello nei file e nei commit nuovi', [...grep(MODEL), ...(base ? lines(git('log', '--format=%h %s %b', `${base}..HEAD`)).filter(l => MODEL.test(l)).map(l => `commit ${l.slice(0, 60)}`) : [])]);
 check('niente informazioni del dispositivo (user agent, piattaforma)', grep(/navigator\??\.(userAgent|userAgentData|platform|vendor|appVersion)\b/, [...JS, 'sw.js', 'index.html']));
 check('file di prova zz_ fuori da git', tracked.filter(temp));
+// due sbagli già fatti: la barra resta la stessa per tutta la visita (chi la prende per sbaglio la rompe ovunque), e un canale riaperto
+// a mano prima che il vecchio sia chiuso resta muto
+check('pagine: nessun clic messo su ogni [data-k] del documento (.setr[data-k] o dentro il proprio riquadro)', grep(/\$\$\('\[data-k\b[^)]*'\)/, JS));
+{
+  const bar = read('js/app.js').match(/<a href="\$\{h\}" data-(\w+)=/)?.[1];
+  check(`barra: la sua etichetta (data-${bar}) non la usa nessun altro`, bar ? grep(new RegExp(`data-${bar}\\b|dataset\\.${bar}\\b`), JS.filter(f => f !== 'js/app.js')) : ['non la trovo in js/app.js']);
+}
+check('canali in tempo reale: solo con api.channel', grep(/\bsb\.(channel|removeChannel)\(/, JS.filter(f => f !== 'js/api.js')));
 
 // ---- database
 const SQL = fs.readdirSync('supabase/migrations').filter(f => f.endsWith('.sql')).sort(), before = base ? new Set(lines(git('ls-tree', '-r', '--name-only', base, 'supabase/migrations')).map(f => path.basename(f))) : new Set(SQL);

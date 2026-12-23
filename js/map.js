@@ -17,7 +17,12 @@ export const BASEMAP = CARTO_KEY
 let hooked = false;
 export function makeMap(el, opts = {}) {
   // un segnaposto che non si può toccare non deve nemmeno prendere il fuoco della tastiera (Leaflet lo dichiara un pulsante)
-  if (!hooked) { hooked = true; L.Marker.addInitHook(function () { if (!this.options.interactive) this.options.keyboard = false; }); }
+  // e uscendo dalla pagina subito dopo uno spostamento Leaflet ha ancora un ridisegno in coda, per una tela che non c'è più
+  if (!hooked) {
+    hooked = true; const { _redraw } = L.Canvas.prototype;
+    L.Marker.addInitHook(function () { if (!this.options.interactive) this.options.keyboard = false; });
+    L.Canvas.include({ _redraw() { if (this._ctx) _redraw.call(this); } });
+  }
   const m = L.map(el, { zoomControl: false, attributionControl: true, preferCanvas: true, ...opts });
   L.tileLayer(BASEMAP.url, { crossOrigin: true, ...BASEMAP.opts }).addTo(m);
   if (m.attributionControl) m.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');

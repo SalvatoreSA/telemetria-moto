@@ -1,5 +1,5 @@
 // La pagina di un giro. In alto i massimi, poi la mappa con la piega di tutto il giro, sempre in vista; sotto,
-// quattro schede: Curve (una per una), Guida (voto, tempo in piega, gomma, G, analisi), Strada (foto, strade
+// quattro schede: Curve (una per una), Guida (cerchio G, voto, tempo in piega, gomma, analisi), Strada (foto, strade
 // belle, meteo), Confronto (fino a due altri giri). Vale per i propri giri, per quelli condivisi e per chi
 // apre un link senza account. Le schede si disegnano alla prima apertura.
 import * as api from '../api.js';
@@ -280,16 +280,17 @@ function renderRide(app, { ride, track, pending, shared }) {
     const box = $('#p-guida'), best = bestStretch(samples, cv), lt = leanTime(samples), body = bodyLean(samples);
     const sum = a => a.reduce((x, y) => x + y, 0), tot = sum(lt.left) + sum(lt.right), max = Math.max(...lt.left, ...lt.right, 1), rows = [0, 1, 2, 3, 4].filter(k => lt.left[k] + lt.right[k] >= 0.5);
     const sec = v => v < 0.5 ? '' : v < 90 ? `${Math.round(v)} s` : `${Math.round(v / 60)} min`;
-    box.innerHTML = `<div id="style">${sc.n >= 3 ? `<div class="vote-sum"><b>${fmt1(sc.avg)}</b><div><div class="t">Voto di guida pulita</div><div class="small muted">Media di ${sc.n} curve${sc.left != null && sc.right != null ? `: <span style="color:var(--left)">sinistra ${fmt1(sc.left)}</span>, <span style="color:var(--right)">destra ${fmt1(sc.right)}</span>` : ''}. Conta quanto sei fluido: andare più forte o piegare di più non lo alza.</div></div></div>
+    // il cerchio G per primo: in fondo, sotto a tutto il resto, non lo trovava nessuno
+    box.innerHTML = `<h3 class="first">Cerchio G</h3><div class="gg" id="gg"></div>
+      <div class="legend" style="justify-content:center"><span><i style="background:#ff2a3d"></i>G massima usata</span><span id="ggCmpLeg"></span></div>
+      <p class="small muted" style="text-align:center;margin:4px 0 0"><span id="ggNote"></span> G laterale calcolata (velocità × imbardata), longitudinale misurata.</p>
+      <h3>Voto di guida pulita</h3><div id="style">${sc.n >= 3 ? `<div class="vote-sum"><b>${fmt1(sc.avg)}</b><div><div class="small muted">Media di ${sc.n} curve${sc.left != null && sc.right != null ? `: <span style="color:var(--left)">sinistra ${fmt1(sc.left)}</span>, <span style="color:var(--right)">destra ${fmt1(sc.right)}</span>` : ''}. Conta quanto sei fluido: andare più forte o piegare di più non lo alza.</div></div></div>
         ${sc.focus ? `<p class="focus"><b>Da allenare: ${sc.focus.what}</b>, in ${sc.focus.n} curve su ${sc.n}. ${sc.focus.how}</p>` : '<p class="focus"><b>Nessun difetto che si ripete.</b></p>'}` : '<p class="muted">Troppo poche curve per un voto.</p>'}
       ${body != null ? `<p class="small muted body-note"><b class="${Math.abs(body) < 1.5 ? 'mid' : body > 0 ? 'in' : 'out'}">${body >= 0 ? '+' : '−'}${fmt1(Math.abs(body))}°</b> ${Math.abs(body) < 1.5 ? 'Nelle curve la moto ha piegato quanto richiesto dalla curva: corpo in linea con la moto.' : body > 0 ? 'Nelle curve la moto ha piegato meno di quanto richiesto dalla curva: il corpo stava dentro.' : 'Nelle curve la moto ha piegato più di quanto richiesto dalla curva: corpo fuori, o gomme larghe.'}</p>` : ''}
       ${best ? `<button class="item" id="best10"><div class="grow"><div class="t">I 10 km più guidati</div><div class="s">${best.curves} curve, dal km ${fmtInt(best.from / 1000)} al ${fmtInt((best.from + best.len) / 1000)}. Tocca per vederli sulla mappa.</div></div></button>` : ''}</div>
       ${mine && realRide(ride) ? '<div id="aiBox" style="margin:16px 0 0"></div>' : ''}
       ${rows.length && tot >= 20 ? `<h3>Tempo a ogni piega</h3><div class="ltime" role="table" aria-label="Tempo passato a ogni piega">${rows.map(k => `<div role="row"><span class="v" role="cell">${sec(lt.left[k])}</span><i class="l" style="--w:${lt.left[k] / max}"></i><b role="cell">${k === 4 ? '50°+' : `${(k + 1) * 10}-${(k + 2) * 10}°`}</b><i class="r" style="--w:${lt.right[k] / max}"></i><span class="v" role="cell">${sec(lt.right[k])}</span></div>`).join('')}</div>` : ''}
-      <div id="tyre"></div>
-      <h3>Cerchio G</h3><div class="gg" id="gg"></div>
-      <div class="legend" style="justify-content:center"><span><i style="background:#ff2a3d"></i>G massima usata</span><span id="ggCmpLeg"></span></div>
-      <p class="small muted" style="text-align:center;margin:4px 0 0"><span id="ggNote"></span> G laterale calcolata (velocità × imbardata), longitudinale misurata.</p>`;
+      <div id="tyre"></div>`;
     if (best) $('#best10').onclick = () => { setCursor(best.i0); fly(best.i0, best.i1, 30); toMap(); };
     gg = ggChart($('#gg'), samples); gg.set(samples[cursor]); refG();
     const il = gg.inLean;

@@ -169,9 +169,10 @@ export function ggChart(box, samples, max = 1.5) {
   const dot = document.createElement('i'); dot.className = 'cur-dot'; dot.hidden = true;
   box.innerHTML = ''; box.append(cv, dot);
   let cur = null, S = 0, alive = true;
+  const EDGE = 17;                               // spazio attorno al cerchio per le scritte, che non finiscano sul bordo
   const place = () => {
     if (!S || !cur) { dot.hidden = true; return; }
-    const r = S / 2 - 10;
+    const r = S / 2 - EDGE;
     dot.hidden = false;
     dot.style.transform = `translate(${(S / 2 + (cur.gx / max) * r).toFixed(1)}px, ${(S / 2 - (cur.gy / max) * r).toFixed(1)}px)`;
   };
@@ -192,17 +193,16 @@ export function ggChart(box, samples, max = 1.5) {
     S = w;
     cv.style.height = S + 'px';
     const c = fit(cv, S, S);
-    const r = S / 2 - 10, cx = S / 2, cy = S / 2;
+    const r = S / 2 - EDGE, cx = S / 2, cy = S / 2;
     c.strokeStyle = css('--line'); c.fillStyle = css('--muted'); c.font = '11px Archivo, system-ui'; c.textAlign = 'center';
-    for (let g = 0.5; g <= max; g += 0.5) { c.beginPath(); c.arc(cx, cy, (g / max) * r, 0, 7); c.stroke(); c.textAlign = 'right'; c.fillText(g.toFixed(1), cx + (g / max) * r - 3, cy + 12); c.textAlign = 'center'; }
+    for (let g = 0.5; g <= max; g += 0.5) { c.beginPath(); c.arc(cx, cy, (g / max) * r, 0, 7); c.stroke(); c.textAlign = 'right'; c.fillText(g.toFixed(1).replace('.', ','), cx + (g / max) * r - 3, cy + 12); c.textAlign = 'center'; }
     c.beginPath(); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.stroke();
-    c.fillText('accelera', cx, 12); c.fillText('frena', cx, S - 3);
-    c.textAlign = 'left'; c.fillText('sx', 2, cy - 4); c.textAlign = 'right'; c.fillText('dx', S - 2, cy - 4);
+    c.fillText('accelera', cx, EDGE - 6); c.fillText('frena', cx, S - 4);
+    c.textAlign = 'left'; c.fillText('sx', 0, cy + 4); c.textAlign = 'right'; c.fillText('dx', S, cy + 4);
     // quadranti: dove si combinano piega e freno/gas
-    c.font = '10px Archivo, system-ui'; c.textAlign = 'center';
-    const q = r * 0.78;
-    c.fillText('gas in piega', cx - q, cy - q); c.fillText('gas in piega', cx + q, cy - q);
-    c.fillText('freno in piega', cx - q, cy + q); c.fillText('freno in piega', cx + q, cy + q);
+    c.font = '10px Archivo, system-ui';
+    const q = r * 0.86;
+    for (const [t, y] of [['gas in piega', cy - q], ['freno in piega', cy + q + 7]]) { c.textAlign = 'left'; c.fillText(t, 0, y); c.textAlign = 'right'; c.fillText(t, S, y); }
     // densità: celle da ~0,05 G, trasparenza in scala logaritmica del numero di campioni
     const N = Math.max(20, Math.round(r / 5)), cell = r / N, cnt = new Map();
     let top = 1;

@@ -604,7 +604,6 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .trust i.mid { background: #c98a00; } .trust i.low, .trust i.none { background: var(--bad); }
 .vote-sum { display: flex; gap: 16px; align-items: center; margin-top: 6px; }
 .vote-sum > b { font: extra-condensed 800 64px/.9 var(--display); font-variant-numeric: tabular-nums; }
-.vote-sum .t { font-weight: 650; }
 .focus { margin: 10px 0 14px; }
 .cvote { display: flex; gap: 12px; align-items: center; margin: 0 0 10px; padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .cvote b { flex: none; min-width: 38px; font: extra-condensed 800 32px/1 var(--display); font-variant-numeric: tabular-nums; } .cvote span { font-size: 14px; }
@@ -733,7 +732,7 @@ button.setr:active { background: var(--raised); }
 .ribbon { position: relative; height: 74px; margin-top: 8px; border-bottom: 1px solid var(--line); } .ribbon canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ribbon i { position: absolute; top: 0; bottom: 14px; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; } .ribbon i::after { content: ""; position: absolute; left: -5px; bottom: -6px; border: 6px solid transparent; border-top: 0; border-bottom: 8px solid var(--text); }
 .ribbon input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; } .ribbon:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
-.tabs { margin-top: 12px; } .rcol2 [role=tabpanel] { padding-top: 14px; } .rcol2 [role=tabpanel] > :first-child, .rcol2 [role=tabpanel] > div:first-child > h3:first-child { margin-top: 0; }
+.tabs { margin-top: 12px; } .rcol2 [role=tabpanel] { padding-top: 14px; } .rcol2 [role=tabpanel] > h3.first { border-top: 0; padding-top: 0; } .rcol2 [role=tabpanel] > :first-child, .rcol2 [role=tabpanel] > div:first-child > h3:first-child { margin-top: 0; }
 .cvhead { display: flex; align-items: center; justify-content: space-between; gap: 6px; } .cvhead h3 { flex: 1; margin: 0; padding: 0; border: 0; text-align: center; min-width: 0; }
 /* la stessa curva nei giri a confronto */
 .cmpc { margin: 0 0 12px; font-size: 13px; } .cmpc > div { display: grid; grid-template-columns: minmax(0, 1fr) 44px 48px 44px 62px; gap: 4px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); }

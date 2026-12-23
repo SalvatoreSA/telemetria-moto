@@ -27,7 +27,7 @@ part(async browser => {
   await saveRide(page, { v: 15, n: 1500, title: 'Terzo giro', ago: 90000 });
 
   // ---------------------------------------------------------------- replay 3D
-  await page.click('#r3Btn'); await page.waitForSelector('.r3d', { timeout: 25000 }); await page.waitForFunction(() => document.querySelector('#r3load')?.hidden, null, { timeout: 60000 }).catch(() => {}); await sleep(3000);
+  await page.click('#r3Btn'); await page.waitForSelector('.r3d', { timeout: 25000 }); await page.waitForFunction(() => document.querySelector('#r3load')?.hidden, null, { timeout: 60000 }).catch(() => {}); await sleep(3000); await page.waitForFunction(() => !document.querySelector('#r3gap').hidden, null, { timeout: 15000 }).catch(() => {});
   const r3 = await page.evaluate(() => ({ spd: +document.querySelector('#r3spd').textContent, gap: !document.querySelector('#r3gap').hidden, gaps: document.querySelector('#r3gaps').textContent, sub: document.querySelector('#r3sub').textContent, map: document.querySelector('#r3map').width, cr: document.querySelector('.r3-cr')?.textContent || '' }));
   ok('replay 3D: si muove, con le due moto e la mappa', r3.spd > 40 && r3.gap && r3.map > 50, JSON.stringify(r3)); ok('replay 3D: dice da dove viene la strada', /OpenStreetMap|traccia GPS/.test(r3.cr), r3.cr);
   await page.click('#r3play'); await t.shot('24-replay'); const seen = []; for (let k = 0; k < 5; k++) { seen.push(await t.text('#r3view')); await page.click('#r3view'); await sleep(700); await t.shot(`24-replay-vista${k + 1}`); }
