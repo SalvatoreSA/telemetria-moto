@@ -34,7 +34,7 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
 
 ## Funzioni SQL (RPC) principali
 
-- Gruppi: `group_preview(code)`, `join_group(code)`, `answer_invite(invite, accept)`, `is_group_member`, `is_group_owner`, `session_group`.
+- Gruppi: `group_preview(code)`, `join_group(code)`, `answer_invite(invite, accept)`, `is_group_member`, `is_group_owner`, `session_group`, `open_session_group` (il gruppo di un'uscita, solo se è ancora aperta).
 - Gruppi: `my_invites()` dà i propri inviti in attesa col nome del gruppo e di chi invita. Serve perché chi è invitato non è ancora
   membro e non può leggere `groups`; il codice del gruppo non esce mai da qui.
 - Giri: `can_view_ride(rid)`, `get_shared_ride(token)` (con aspetto della moto e foto), `search_public_rides(...)` (Esplora: con `sketch`, curve e voto;
@@ -54,10 +54,16 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
 - **Foto**: contenitore privato `foto` (`utente/giro/id.jpg`, solo JPEG fino a 1,5 MB). `can_view_photo(file)`: chi vede il giro vede le sue foto; con
   il solo link si apre una foto di cui si conosce il nome, ma non si può chiedere l'elenco. L'app rifà l'immagine prima di caricarla
   (`js/photos.js`): dentro non restano posizione, data né modello del telefono.
+- **Accessi che finiscono davvero** (`20261223200000`): quando il proprietario toglie qualcuno da un gruppo un trigger cambia il codice d'invito e
+  cancella gli inviti fatti o ricevuti da quella persona; quando un giro smette di essere raggiungibile dal link (tolta la spunta, o non più
+  pubblico) il suo `share_token` cambia, quindi **l'app lo rilegge** prima di mandare il link (`api.rideLink`); i compagni leggono le posizioni solo
+  finché l'uscita è aperta (`open_session_group`) e nessuno le vede dopo 12 ore dall'ultimo punto, nemmeno col link «Segui».
 - Account: `username_taken`, `has_recovery_code`, `recovery_check`, `claim_push_subscription`.
-- **Cancellarsi**: `delete_my_account()` toglie l'utente e, a cascata, tutto il suo. I gruppi che ha creato passano a chi c'è da più tempo (che riceve
-  un avviso), quelli dove è solo spariscono; i giri degli altri restano. Si ferma con `photos_left` se ci sono ancora sue foto (i file si tolgono
-  con l'API dell'archivio, lo fa prima `api.deleteAccount`, che chiede anche la password) e con `last_admin` se è l'ultimo amministratore.
+- **Cancellarsi**: `delete_my_account(prova)` toglie l'utente e, a cascata, tutto il suo. I gruppi che ha creato passano a chi c'è da più tempo (che
+  riceve un avviso), quelli dove è solo spariscono; i giri degli altri restano. Il permesso di reimpostare la password (`allow_reset`) era per chi
+  aveva creato il gruppo e **non passa al nuovo proprietario**: si toglie a tutti e chi l'aveva dato riceve un avviso. Si ferma con `last_admin` se è
+  l'ultimo amministratore e con `photos_left` se ci sono ancora sue foto: i file si tolgono con l'API dell'archivio, lo fa prima `api.deleteAccount`,
+  che chiede la password e poi con `prova = true` si accerta che il server non rifiuterebbe (altrimenti si perderebbero le foto e non l'account).
 - Diagnostica: trigger `diag_keep_last`.
 - **Admin** (tutte `security definer`, controllano `is_admin()` e altrimenti errore `not_admin`):
   `is_admin()`, `admin_overview()` (conteggi, 30 giorni, spazio per tabella), `admin_users(q, lim)`,

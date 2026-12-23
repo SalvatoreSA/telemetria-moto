@@ -48,6 +48,8 @@ export function sheet(html, onMount, { modal = false, onClose } = {}) {
   if (!w.contains(document.activeElement)) box.focus({ preventScroll: true });
   return close;
 }
+// Linguette fra pagine sorelle (Giri, Esplora): collegamenti veri. L: [[chiave, nome, indirizzo]…]
+export const segNav = (label, on, L) => `<nav class="seg" aria-label="${label}">${L.map(([k, t, h]) => `<a ${k === on ? 'class="on" aria-current="page"' : ''} href="${h}">${t}</a>`).join('')}</nav>`;
 export function confirmBox(text, okLabel = 'Conferma', danger = false) {
   return new Promise(res => {
     sheet(`<p style="font-size:17px">${esc(text)}</p><div class="row" style="margin-top:16px"><button class="btn grow" data-close>Annulla</button><button class="btn grow ${danger ? 'danger' : 'primary'}" id="ok">${esc(okLabel)}</button></div>`,

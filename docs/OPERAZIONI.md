@@ -78,4 +78,5 @@ con l'API dell'archivio, poi gli utenti `zz_…`) e scrive chi resta: solo le pe
 4. Ricalcolo di un giro salvato quando migliora la fusione: `node scripts/ricalcola.mjs file.json.gz --sql giro.sql`
    (stampa cosa cambia; l'SQL copia prima traccia e riga in `ride_tracks_backup`), poi si applica con il comando
    "SQL molto lungo" qui sopra. Per rifare un ricalcolo già fatto: `--senza-copia` (la copia buona resta quella di prima).
-   La registrazione deve essere collegata al giro (`meta.rideId`).
+   La registrazione deve essere collegata al giro (`meta.rideId`) e mandata dal suo proprietario: lo script lo controlla dal nome del file
+   (`diag-<id>.json.gz`, come lo scarica `scripts/diag.sh`); per un file avuto a mano dal proprietario, `--di-fiducia`.

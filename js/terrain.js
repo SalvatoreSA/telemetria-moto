@@ -42,9 +42,10 @@ export async function terrainFor(box, { z = 12, max = 12 } = {}) {
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) jobs.push(terrainTile(z, x, y).then(t => { if (t) T.set(x + '/' + y, t); }));
   await Promise.all(jobs);
   if (!T.size) return null;
-  // quota nel punto intero (px, py) della griglia mondiale di riquadri, anche a cavallo di due
-  const at = (gx, gy, n) => { const tx = Math.floor(gx / n), ty = Math.floor(gy / n), t = T.get(tx + '/' + ty); return t ? t.h[(gy - ty * n) * n + gx - tx * n] : NaN; };
-  const n = [...T.values()][0].n;
+  // quota nel punto intero (px, py) della griglia mondiale di riquadri, anche a cavallo di due (che possono venire da
+  // servizi diversi e avere lati diversi: 512 punti Mapterhorn, 256 AWS)
+  const at = (gx, gy, n) => { const tx = Math.floor(gx / n), ty = Math.floor(gy / n), t = T.get(tx + '/' + ty); if (!t) return NaN; const k = t.n / n; return t.h[Math.floor((gy - ty * n + 0.5) * k) * t.n + Math.floor((gx - tx * n + 0.5) * k)]; };
+  const n = Math.max(...[...T.values()].map(t => t.n));
   const fn = (lat, lon) => {
     const X = lonToX(lon, z) * n - 0.5, Y = latToY(lat, z) * n - 0.5, i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j;
     const a = at(i, j, n), b = at(i + 1, j, n), c = at(i, j + 1, n), d = at(i + 1, j + 1, n), v = [a, b, c, d].filter(isFinite);

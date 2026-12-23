@@ -7,7 +7,7 @@ part(async browser => {
   // ---------------------------------------------------------------- pagina di accesso
   await t.go('', '#af'); await t.shot('01-accesso', true);
   ok('accesso: dice che cosa fa Piega', (await t.texts('.pitch dt')).length === 5 && !!(await page.$('.pitch video[poster]')));
-  await page.click('[data-m=signup]'); await page.click('#what'); ok('prima di iscriversi si legge che cosa si salva', (await t.texts('.sheet .say dt')).length === 5);
+  await page.click('[data-m=signup]'); await page.click('#what'); ok('prima di iscriversi si legge che cosa si salva', (await t.texts('.sheet .say dt')).length === 6);
   ok('pannello: ha un nome e il fuoco è dentro', await page.evaluate(() => { const d = document.querySelector('[role=dialog]'); return d.getAttribute('aria-label') === 'I tuoi dati' && d.contains(document.activeElement); }));
   for (let i = 0; i < 4; i++) await page.keyboard.press('Tab'); ok('col tasto Tab non si esce dal pannello', await page.evaluate(() => !!document.activeElement.closest('[role=dialog]')));
   await page.keyboard.press('Escape'); await page.waitForSelector('.sheet', { state: 'detached', timeout: 5000 }); ok('Esc lo chiude e si torna sul comando toccato', await page.evaluate(() => document.activeElement.id === 'what'));
@@ -55,7 +55,11 @@ part(async browser => {
   await page.fill('#pv', PASS); await page.click('#pf button.primary'); await page.waitForFunction(() => /Password cambiata/.test(document.body.textContent), null, { timeout: 15000 });
   await page.click('[data-k=alarm]'); await page.waitForSelector('.alarm'); await sleep(900); ok('allarme di prova', true); await t.shot('05-allarme'); await t.shotLand('05b-allarme-orizzontale'); await page.click('.alarm #ok'); await sleep(300);
   await page.click('[data-k=diag]'); ok('registrazioni diagnostiche: nessuna, e dice dove si accendono', /riga Sensori/.test(await t.text('.sheet'))); await t.close();
-  await page.click('#out'); await page.click('.sheet #ok'); await page.waitForSelector('#af', { timeout: 15000 });
+  await page.evaluate(async () => { await (await import('./js/route.js')).setRoute({ name: 'Da casa', kind: 'loop', line: [[45, 9], [45.01, 9.01]] }); });
+  // si esce anche senza rete: la sessione non deve restare sul telefono
+  await t.ctx.setOffline(true); await page.click('#out'); await page.click('.sheet #ok'); await page.waitForSelector('#af', { timeout: 20000 });
+  ok('si esce davvero anche senza rete', await page.evaluate(() => !localStorage.getItem('piega_auth') && !localStorage.getItem('piega_me') && !localStorage.getItem('piega_cache'))); await t.ctx.setOffline(false);
+  ok('uscendo il percorso scelto se ne va dal telefono', await page.evaluate(async () => !(await (await import('./js/route.js')).getRoute())));
   await page.fill('#u', user); await page.fill('#p', 'nuovapass1'); await page.click('#af button.primary'); await page.waitForFunction(() => document.querySelector('#ae')?.textContent, null, { timeout: 15000 });
   ok('la password vecchia non vale più', /sbagliati/.test(await t.text('#ae')));
   await page.fill('#p', PASS); await page.click('#af button.primary'); await page.waitForSelector('.hero', { timeout: 25000 }); ok('si entra con la nuova', true);

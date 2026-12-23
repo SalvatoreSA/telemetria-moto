@@ -14,7 +14,7 @@ part(async browser => {
   await page.keyboard.press('Escape'); await page.fill('#place', 'Firenze'); await page.keyboard.press('Enter'); await sleep(900);
 
   // ---------------------------------------------------------------- giro ad anello
-  await page.click('[data-tab="/anello"]'); await page.waitForSelector('.loop', { timeout: 25000 }); ok('anello: tre o quattro giri che partono e tornano qui', (await page.$$('.loop')).length >= 3, (await t.texts('.loop .t')).join(' | ')); await page.waitForSelector('[data-gpx]:not([disabled])', { timeout: 60000 }); await sleep(800); await t.shot('52-anello', true);
+  await page.click('.seg a[href="#/esplora/anello"]'); await page.waitForSelector('.loop', { timeout: 25000 }); ok('anello: tre o quattro giri che partono e tornano qui', (await page.$$('.loop')).length >= 3, (await t.texts('.loop .t')).join(' | ')); await page.waitForSelector('[data-gpx]:not([disabled])', { timeout: 60000 }); await sleep(800); await t.shot('52-anello', true);
   const g = await t.download(() => page.click('[data-gpx]')), gpx = fs.readFileSync(g.path, 'utf8'); ok('anello: GPX con la strada intera', (gpx.match(/<(trk|rte)pt /g) || []).length > 200, `${(gpx.match(/<(trk|rte)pt /g) || []).length} punti`);
   await page.click('[data-go]'); await page.waitForSelector('[data-nav]'); const navs = await page.$$eval('[data-nav]', e => e.map(a => a.href)); ok('anello: si apre col navigatore che si vuole', navs.length >= 3 && navs.every(u => /^(https|maps|geo|waze)/.test(u)), navs.map(u => new URL(u).host).join(', ')); await t.shot('52b-navigatori'); await page.click('.sheet [data-close]').catch(() => page.mouse.click(195, 30)); await sleep(400);
 

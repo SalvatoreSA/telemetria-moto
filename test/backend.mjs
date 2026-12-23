@@ -55,6 +55,16 @@ ok('nome visibile modificabile', !(await A.from('profiles').update({ display_nam
 ok('B manda la posizione nell\'uscita', !(await B.from('live_positions').upsert({ user_id: b.id, session_id: sid, lat: 45, lon: 9 })).error);
 ok('A vede la posizione di B', rows(await A.from('live_positions').select().eq('user_id', b.id)) === 1);
 ok('chi non ha accesso non vede posizioni', rows(await anon.from('live_positions').select()) === 0);
+{
+  // un accesso tolto finisce davvero: uscita chiusa, punto vecchio
+  const pos = async () => rows(await A.from('live_positions').select().eq('user_id', b.id)), ft = crypto.randomUUID(), follow = async () => rows(await anon.rpc('get_follow_position', { token: ft }));
+  await B.from('group_sessions').update({ ended_at: now }).eq('id', sid); ok('uscita chiusa: A non vede più dov\'è B', await pos() === 0);
+  await B.from('group_sessions').update({ ended_at: null }).eq('id', sid);
+  await B.from('live_positions').update({ follow_token: ft, updated_at: new Date(Date.now() - 13 * 3600e3).toISOString() }).eq('user_id', b.id);
+  ok('dopo 12 ore l\'ultimo punto non si vede più, nemmeno col link «Segui»', await pos() === 0 && await follow() === 0);
+  await B.from('live_positions').update({ updated_at: now }).eq('user_id', b.id); ok('un punto recente sì', await pos() === 1 && await follow() === 1);
+  await B.from('live_positions').update({ follow_token: null }).eq('user_id', b.id);
+}
 ok('i membri usano le funzioni delle regole', (await B.rpc('session_group', { sid })).data === gid);
 ok('chi non ha accesso non le usa', !!(await anon.rpc('session_group', { sid })).error);
 { const t = await anon.rpc('username_taken', { u: a.username }); ok('chi si registra controlla i nomi usati', !t.error && t.data === true); }
@@ -114,6 +124,19 @@ ok('l\'iscrizione ora è di A', rows(await A2.from('push_subscriptions').select(
 ok('B non la vede più', rows(await B.from('push_subscriptions').select().eq('endpoint', ep)) === 0);
 ok('senza accesso non si iscrive', !!(await anon.rpc('claim_push_subscription', sub)).error);
 await A2.from('push_subscriptions').delete().eq('endpoint', ep);
+
+// ---------------------------------------------------------------- tolto dal gruppo: non si rientra da soli
+{
+  const mine = crypto.randomUUID(); await B.from('group_invites').insert({ id: mine, group_id: gid, inviter_id: b.id, invitee_id: b.id });     // B se lo prepara prima
+  await A2.from('group_members').delete().eq('group_id', gid).eq('user_id', b.id);
+  const code2 = (await A2.from('groups').select('invite_code').eq('id', gid).single()).data?.invite_code;
+  ok('A toglie B: il codice d\'invito cambia', /^[0-9A-F]{8}$/.test(code2 || '') && code2 !== code);
+  ok('B non rientra col codice di prima', /invalid_code/.test((await B.rpc('join_group', { code })).error?.message));
+  ok('né con un invito preparato prima di essere tolto', /invite_not_found/.test((await B.rpc('answer_invite', { invite: mine, accept: true })).error?.message));
+  ok('invitato di nuovo da A, B rientra', !(await B.rpc('join_group', { code: code2 })).error);
+  await B.from('group_members').delete().eq('group_id', gid).eq('user_id', b.id);
+  ok('se è B a uscire, il codice resta quello', (await A2.from('groups').select('invite_code').eq('id', gid).single()).data?.invite_code === code2);
+}
 
 // ---------------------------------------------------------------- eliminazione del gruppo con giri dentro
 ok('A elimina il gruppo con giri nelle uscite', !(await A2.from('groups').delete().eq('id', gid)).error);
@@ -194,6 +217,10 @@ await A2.from('rides').delete().eq('id', rb); await B.from('rides').delete().eq(
   ok('ma nessuno può chiedere l\'elenco dei file', ls.every(x => !(x.data || []).length), ls.map(x => (x.data || []).length).join(','));
   await A2.from('rides').update({ link_shared: false }).eq('id', rid);
   ok('tolto il link, la foto si richiude', !(await see(anon)));
+  await A2.from('rides').update({ link_shared: true }).eq('id', rid);
+  const tok2 = (await A2.from('rides').select('share_token').eq('id', rid).single()).data.share_token, opens = async t => rows(await anon.rpc('get_shared_ride', { token: t })) === 1;
+  ok('rimesso il link, quello mandato prima non torna valido', tok2 !== tok && await opens(tok2) && !(await opens(tok)));
+  await A2.from('rides').update({ link_shared: false }).eq('id', rid);
   const at = async () => (await A2.from('ride_photos').select('id, t_ms, lat').eq('path', path).single()).data, ph = await at();
   ok('A sposta la foto in un altro punto del giro', !(await A2.from('ride_photos').update({ t_ms: 5000, lat: 44, lon: 11 }).eq('id', ph.id)).error && (await at()).t_ms === 5000);
   await B.from('ride_photos').update({ t_ms: 9000 }).eq('id', ph.id); ok('B non sposta la foto di A', (await at()).t_ms === 5000);
@@ -234,17 +261,23 @@ await A2.from('rides').delete().eq('id', rb); await B.from('rides').delete().eq(
   const c = await user('c'), C = c.c, g3 = crypto.randomUUID(), s3 = crypto.randomUUID(), solo = crypto.randomUUID(), rc = crypto.randomUUID(), rb = crypto.randomUUID();
   await C.from('groups').insert([{ id: g3, name: 'Comune' }, { id: solo, name: 'Solo mio' }]); await C.from('group_sessions').insert({ id: s3, group_id: g3, name: 'Uscita' });
   const cd = (await C.from('groups').select('invite_code').eq('id', g3).single()).data?.invite_code; await B.rpc('join_group', { code: cd }); await A2.rpc('join_group', { code: cd });
+  await A2.from('group_members').update({ allow_reset: true }).eq('group_id', g3).eq('user_id', a.id);      // si fida di C, non di chi verrà dopo
   await B.from('rides').insert({ id: rb, title: 'di B', group_id: g3, session_id: s3, started_at: now, ended_at: now });
   await C.from('rides').insert({ id: rc, title: 'di C', visibility: 'public', started_at: now, ended_at: now });
   const file = `${c.id}/${rc}/a.jpg`; await C.storage.from('foto').upload(file, new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' }), { contentType: 'image/jpeg' });
   ok('senza account non si cancella niente', !!(await anon.rpc('delete_my_account')).error);
   ok('con una foto ancora lì ci si ferma', /photos_left/.test((await C.rpc('delete_my_account')).error?.message || ''));
+  ok('la prova a vuoto dice di sì e non cancella niente', !(await C.rpc('delete_my_account', { prova: true })).error && rows(await C.from('groups').select('id').eq('id', g3)) === 1);
   await C.storage.from('foto').remove([file]);
   const del = await C.rpc('delete_my_account'); ok('C si cancella', !del.error, del.error?.message);
   ok('non rientra', !!(await client().auth.signInWithPassword({ email: `${c.username}@${LOGIN_DOMAIN}`, password: 'provaprova1' })).error);
   ok('profilo e giro pubblico spariti', rows(await B.from('profiles').select('id').eq('id', c.id)) === 0 && rows(await B.from('rides').select('id').eq('id', rc)) === 0);
-  const g = (await B.from('groups').select('owner_id, group_members(user_id, role)').eq('id', g3).maybeSingle()).data;
+  const g = (await B.from('groups').select('owner_id, group_members(user_id, role, allow_reset)').eq('id', g3).maybeSingle()).data;
   ok('il gruppo passa a chi c\'è da più tempo', g?.owner_id === b.id && g.group_members.length === 2 && g.group_members.find(m => m.user_id === b.id)?.role === 'owner', JSON.stringify(g));
+  ok('il permesso di reimpostare la password non passa al nuovo proprietario', g?.group_members.every(m => !m.allow_reset), JSON.stringify(g));
+  const B2 = client(); await B2.auth.signInWithPassword({ email: `${b.username}@${LOGIN_DOMAIN}`, password: 'nuovapass1' });      // (la sua sessione di prima l'ha chiusa il cambio di password)
+  const rp = await B2.functions.invoke('reset-password', { body: { user_id: a.id, password: 'nuovapass1' } }); ok('che infatti non può cambiarla', rp.error?.context?.status === 403, String(rp.error?.context?.status));
+  ok('e chi l\'aveva dato riceve un avviso', rows(await A2.from('notifications').select('id').like('title', 'Se perdi la password%')) === 1);
   ok('con l\'uscita e i giri degli altri', (await B.from('rides').select('session_id').eq('id', rb).single()).data?.session_id === s3);
   ok('e chi lo riceve lo sa', rows(await B.from('notifications').select('id').eq('url', `#/gruppo/${g3}`).like('title', '%adesso è tuo')) === 1);
   await B.from('groups').delete().eq('id', g3); await B.from('rides').delete().eq('id', rb);

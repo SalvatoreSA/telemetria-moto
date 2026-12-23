@@ -112,7 +112,7 @@ export async function viewGroup(app, { params: [id] }) {
         if (p.length < 6) return toast('Almeno 6 caratteri.');
         try { await api.resetMemberPassword(m.user_id, p); toast('Password cambiata'); } catch (e) { toast(api.errText(e)); }
       };
-      el.querySelector('#rm').onclick = async () => { close(); if (await confirmBox(`Togliere ${m.profiles?.display_name} dal gruppo?`, 'Togli', true)) { await api.removeMember(id, m.user_id); refresh(); } };
+      el.querySelector('#rm').onclick = async () => { close(); if (await confirmBox(`Togliere ${m.profiles?.display_name} dal gruppo? Cambia anche il codice d'invito: quello di prima non vale più per nessuno.`, 'Togli', true)) { await api.removeMember(id, m.user_id); refresh(); } };
     });
   $$('[data-k]').forEach(b => b.onclick = async () => { try { await PANEL[b.dataset.k](); } catch (e) { toast(api.errText(e)); } });
   if ($('#startS')) $('#startS').onclick = async () => {
@@ -198,7 +198,7 @@ export async function viewSession(app, { params: [sid] }) {
     stopAll(); layer.clearLayers(); $('#who').innerHTML = '';
     if (!rides.length) { $('#who').innerHTML = '<p class="empty left">Nessuno ha salvato il giro di questa uscita.</p>'; return; }
     $('#ctl').innerHTML = '<p class="small muted">Carico le tracce…</p>';
-    const tracks = (await Promise.all(rides.map(r => api.getRide(r.id).catch(() => null)))).filter(Boolean).map(t => {
+    const tracks = (await Promise.all(rides.map(r => api.readRide(r.id).catch(() => null)))).filter(Boolean).map(t => {
       const ss = decode(t.track), t0 = new Date(t.ride.started_at).getTime();
       return { ride: t.ride, s: ss.map(p => ({ ...p, T: t0 + p.t })), color: colorOf[t.ride.owner_id] || '#fff' };
     }).filter(t => t.s.length > 1);
@@ -268,7 +268,7 @@ export async function viewSession(app, { params: [sid] }) {
     onPeople: (list, r) => { if ($('#vlist')) $('#vlist').innerHTML = list.map(voiceItem).join('') || (r?.state === 'on' ? '<span class="small muted">In linea ci sei solo tu.</span>' : ''); },
   }) : null;
   if ($('#end')) $('#end').onclick = async () => {
-    if (!(await confirmBox('Chiudere l\'uscita per tutti? Chi sta registrando potrà comunque salvare il proprio giro.', 'Chiudi'))) return;
+    if (!(await confirmBox('Chiudere l\'uscita per tutti? Chi è ancora in giro non si vedrà più sulla mappa, ma potrà salvare il proprio giro.', 'Chiudi'))) return;
     await api.endSession(sid); toast('Uscita chiusa'); refresh();
   };
   live ? watch() : replay();

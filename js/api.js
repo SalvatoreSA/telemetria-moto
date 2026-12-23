@@ -61,10 +61,12 @@ export function changed() { gen++; memo.clear(); saveSoon(); }
 // Uscita o cambio di account: via anche quanto salvato sul telefono.
 export function forget() {
   gen++; memo.clear(); clearTimeout(saveT);
-  try { localStorage.removeItem(STORE); localStorage.removeItem(ME); } catch {}
-  dropRides();
+  // piega_esplora: il punto da cui si cercano le strade, spesso casa propria
+  try { for (const k of [STORE, ME, 'piega_esplora']) localStorage.removeItem(k); } catch {}
+  return dropRides();
 }
-function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify } = {}) {
+// late: fn può rispondere subito con una copia e dare la risposta vera dopo (ultimo argomento): se è diversa la pagina si ridisegna.
+function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify, late = false } = {}) {
   return (...args) => {
     if (!me.id) return fn(...args);
     const k = `${me.id}|${name}|${JSON.stringify(args)}`;
@@ -72,16 +74,17 @@ function cached(name, fn, { keep = true, max = 0, sig = JSON.stringify } = {}) {
     const c = memo.get(k);
     if (c && Date.now() - c.at < FRESH_MS) return Promise.resolve(c.d);
     const g = gen, f = flying.get(k);
-    const p = f && f.g === g ? f.p : fn(...args).then(d => {
+    const put = d => {
       // nel frattempo l'app ha cambiato qualcosa: questa risposta può essere già vecchia
       if (g !== gen) return d;
-      const s = sig(d);
+      const s = sig(d), was = memo.get(k) || c;
       memo.delete(k); memo.set(k, { d, s, at: Date.now(), keep, name });
       if (max) { const mine = [...memo].filter(([, e]) => e.name === name); for (const [kk] of mine.slice(0, -max)) memo.delete(kk); }
       if (keep) saveSoon();
-      if (c && c.s !== s && freshCb) freshCb(k);
+      if (was && was.s !== s && freshCb) freshCb(k);
       return d;
-    }).finally(() => { if (flying.get(k)?.p === p) flying.delete(k); });
+    };
+    const p = f && f.g === g ? f.p : (late ? fn(...args, put) : fn(...args)).then(put).finally(() => { if (flying.get(k)?.p === p) flying.delete(k); });
     if (p !== f?.p) flying.set(k, { g, p });
     if (!c) return p;
     p.catch(() => {});
@@ -109,10 +112,10 @@ export async function signIn(username, password) {
 export async function signOut() {
   // le notifiche di questo account non devono più arrivare su questo telefono
   await unsubscribePush().catch(() => {});
-  await idb.delMeta('ghosts').catch(() => {});
   me.id = null; me.profile = null; me.hasCode = null;
-  forget();
-  await sb.auth.signOut().catch(() => {});
+  await forget();
+  // solo da qui, come dice la domanda; e così la sessione se ne va dal telefono anche se la rete manca
+  await sb.auth.signOut({ scope: 'local' }).catch(() => {});
 }
 export async function loadMe() {
   const { data } = await sb.auth.getSession();
@@ -153,17 +156,20 @@ export async function exportMine(onProgress) {
   }
   return new Blob([JSON.stringify({ app: 'Piega', creato: new Date().toISOString(), profilo: me.profile, moto: bikes, strade: reviews, giri: out })], { type: 'application/json' });
 }
-// Si richiede la password (un telefono lasciato in mano a un altro non deve bastare), poi si tolgono i file delle foto,
-// che il database non può cancellare da sé, poi tutto il resto in un colpo solo, e infine ciò che è sul telefono.
+// Si richiede la password (ferma un tocco di troppo e gli scherzi; chi è già dentro può comunque cambiarla, vedi
+// docs/DECISIONI.md), poi si tolgono i file delle foto, che il database non può cancellare da sé, poi tutto il resto in
+// un colpo solo, e infine ciò che è sul telefono.
 export async function deleteAccount(password) {
   const { data: { session } } = await sb.auth.getSession(), box = sb.storage.from('foto'), id = me.id;
   chk(await sb.auth.signInWithPassword({ email: session.user.email, password }));
+  chk(await sb.rpc('delete_my_account', { prova: true }));              // se verrebbe rifiutato, meglio saperlo con le foto ancora lì
   const all = async dir => (await whole(100, i => box.list(dir, { limit: 100, offset: i }))).map(f => `${dir}/${f.name}`);
   for (const dir of await all(id)) { const files = await all(dir); if (files.length) chk(await box.remove(files)); }
   chk(await sb.rpc('delete_my_account'));
   for (const p of await idb.allPending().catch(() => [])) if (!p.owner || p.owner === id) await idb.delPending(p.id).catch(() => {});
-  for (const d of await idb.allDiagMeta().catch(() => [])) await idb.delDiag(d.id).catch(() => {});
-  await idb.clearChunks().catch(() => {}); await idb.delMeta('rec').catch(() => {});
+  for (const d of await idb.allDiagMeta().catch(() => [])) if (!d.owner || d.owner === id) await idb.delDiag(d.id).catch(() => {});
+  const rec = await idb.getMeta('rec').catch(() => null);
+  if (rec && (!rec.owner || rec.owner === id)) { await idb.clearChunks().catch(() => {}); await idb.delMeta('rec').catch(() => {}); }
   await signOut();
   // preferenze e riquadri di mappa: dicono dove si è stati
   for (const s of [localStorage, sessionStorage]) for (const k of Object.keys(s)) if (k.startsWith('piega')) s.removeItem(k);
@@ -230,11 +236,11 @@ const keepRide = d => { const owner = me.id, id = d.ride.id; return keptJob(asyn
   await idb.setMeta('rides', ids);
 }); };
 const dropRide = id => keptJob(async () => { await idb.delMeta('ride:' + id); await idb.setMeta('rides', ((await idb.getMeta('rides')) || []).filter(x => x !== id)); });
-const dropRides = () => keptJob(async () => { for (const x of (await idb.getMeta('rides')) || []) await idb.delMeta('ride:' + x); await idb.delMeta('rides'); await idb.delMeta('ghosts'); });
-// la traccia resta in memoria (le ultime 3): per ridisegnare conta solo la riga del giro
-export const getRide = cached('getRide', async id => {
+const dropRides = () => keptJob(async () => { for (const x of (await idb.getMeta('rides')) || []) await idb.delMeta('ride:' + x); for (const k of ['rides', 'ghosts', 'route']) await idb.delMeta(k); });      // (il percorso scelto può partire da casa)
+// Giro e traccia insieme (una attesa di rete invece di due). In memoria restano gli ultimi max: per ridisegnare conta
+// solo la riga del giro.
+const rideReader = (name, max, store) => cached(name, async (id, put) => {
   const ask = async () => {
-    // giro e traccia insieme (una attesa di rete invece di due)
     const [r, t] = await Promise.all([
       sb.from('rides').select('*, bike_look, profiles!rides_owner_id_fkey(display_name), groups(name)').eq('id', id).maybeSingle(),
       sb.from('ride_tracks').select('data').eq('ride_id', id).maybeSingle(),
@@ -242,14 +248,18 @@ export const getRide = cached('getRide', async id => {
     const ride = chk(r);
     if (!ride) { dropRide(id); return null; }
     const got = { ride, track: chk(t)?.data || null };
-    if (me.id && got.track) keepRide(got);
+    if (store && me.id && got.track) keepRide(got);
     return got;
   };
   const kept = me.id ? await keptRide(id) : null, net = ask();
   if (!kept) return net;
-  net.catch(() => {});
-  return Promise.race([net, new Promise(w => setTimeout(w, SLOW_MS, kept))]).catch(e => { if (noNet(e)) return kept; throw e; });
-}, { keep: false, max: 3, sig: d => JSON.stringify(d && d.ride) });
+  let slow = false;
+  net.then(d => { if (slow) put(d); }, () => {});
+  return Promise.race([net, new Promise(w => setTimeout(() => { slow = true; w(kept); }, SLOW_MS))]).catch(e => { if (noNet(e)) return kept; throw e; });
+}, { keep: false, max, late: true, sig: d => JSON.stringify(d && d.ride) });
+export const getRide = rideReader('getRide', 3, true);
+// Per le letture in serie (diario, replay di un'uscita): non prendono il posto dei giri aperti di recente nell'archivio.
+export const readRide = rideReader('readRide', 8, false);
 // Giri per il fantasma, tenuti anche sul telefono (in moto la rete può mancare): quelli chiesti si
 // scaricano se non ci sono o se il giro è cambiato (ricalcolo), poi restano gli ultimi GHOST_KEEP.
 const GHOST_KEEP = 8;
@@ -281,10 +291,14 @@ export async function getSharedRide(token) {
   return { ride: { ...r[0].ride, profiles: { display_name: r[0].owner_name } }, track: r[0].track };
 }
 export async function updateRide(id, patch) { chk(await sb.from('rides').update(patch).eq('id', id)); changed(); }
+// Il codice del link: letto quando serve, perché cambia ogni volta che il giro smette di essere raggiungibile dal link
+export async function rideLink(id) { return chk(await sb.from('rides').select('share_token, link_shared').eq('id', id).single()); }
 // Piega sbagliata in un tratto: si segna nella traccia (skip, tempi in ms; i dati restano e si può
-// tornare indietro) e si rifanno i massimi del giro. skip = [] rimette tutto.
-export async function skipLean(id, track, skip) {
-  const data = { ...track, skip }; if (!skip.length) delete data.skip;
+// tornare indietro) e si rifanno i massimi del giro. span = [da, a]; senza, si rimette tutto. La traccia si rilegge: quella
+// a schermo può essere la copia tenuta sul telefono, e riscrivendola si perderebbero le correzioni fatte dopo.
+export async function skipLean(id, span) {
+  const { data: track } = chk(await sb.from('ride_tracks').select('data').eq('ride_id', id).single()), { skip = [], ...rest } = track;
+  const data = span ? { ...rest, skip: [...skip, span] } : rest;
   const samples = decode(data), st = stats(samples); delete st.cum;
   chk(await sb.from('ride_tracks').update({ data }).eq('ride_id', id));
   // roads_v a zero: anche la piega sulle strade belle si ricalcola alla prossima apertura
@@ -456,13 +470,13 @@ export async function reviewRoad(r, patch) {
 
 // ------------------------------------------------------------ garage
 export const garage = cached('garage', async () => chk(await sb.rpc('my_garage')) || []);
-export async function addBike(b, allRides = false) {
+export async function addBike(b) {
   const { id } = chk(await sb.from('bikes').insert({ ...b, owner_id: me.id }).select('id').single());
-  // i giri già fatti: si collegano, ma il contachilometri scritto adesso li comprende già (odo_at = ora)
-  if (allRides) chk(await sb.from('rides').update({ bike_id: id }).eq('owner_id', me.id).is('bike_id', null));
   changed();
   return id;
 }
+// I giri già fatti diventano di questa moto; il contachilometri scritto adesso li comprende già (odo_at = ora).
+export async function linkRides(id) { chk(await sb.from('rides').update({ bike_id: id }).eq('owner_id', me.id).is('bike_id', null)); changed(); }
 export async function updateBike(id, patch) { chk(await sb.from('bikes').update(patch).eq('id', id)); changed(); }
 export async function deleteBike(id) { chk(await sb.from('bikes').delete().eq('id', id)); changed(); }
 export async function saveService(bike_id, id, row) {

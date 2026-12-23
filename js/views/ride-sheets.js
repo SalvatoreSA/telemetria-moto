@@ -63,7 +63,7 @@ export function moreSheet(ride, { own, samples, track }) {
     if (!own) return;
     if (q('#unskip')) q('#unskip').onclick = async () => {
       close();
-      try { await api.skipLean(ride.id, track, []); toast('Rimesse: ho rifatto i massimi'); refresh(); } catch (e) { toast(api.errText(e)); }
+      try { await api.skipLean(ride.id); toast('Rimesse: ho rifatto i massimi'); refresh(); } catch (e) { toast(api.errText(e)); }
     };
     api.garage().then(bikes => {
       if (!bikes.length || !q('#bikeBox')) return;
@@ -93,22 +93,21 @@ export function moreSheet(ride, { own, samples, track }) {
 }
 
 export async function shareSheet(ride) {
-  const link = location.origin + location.pathname + '#/s/' + ride.share_token;
   const render = async (el) => {
-    const shares = await api.rideShares(ride.id);
+    const [shares] = await Promise.all([api.rideShares(ride.id), api.rideLink(ride.id).then(r => Object.assign(ride, r))]);
     el.innerHTML = `<h2>Condividi</h2>
       <h3>Con un link</h3>
-      <label class="check"><input type="checkbox" id="ls" ${ride.link_shared ? 'checked' : ''}><span><b>Chi ha il link può vederlo</b><span class="small muted">Anche senza account.</span></span></label>
+      <label class="check"><input type="checkbox" id="ls" ${ride.link_shared ? 'checked' : ''}><span><b>Chi ha il link può vederlo</b><span class="small muted">Anche senza account. Se lo togli, i link già mandati non valgono più.</span></span></label>
       <button class="btn block" id="sl" style="margin-top:8px" ${ride.link_shared ? '' : 'disabled'}>${I.share} Manda il link</button>
       <h3>Con persone di Piega</h3>
       <form id="sf" class="row"><input type="text" id="su" placeholder="Nome utente" autocomplete="off" autocapitalize="none" class="grow" style="flex:1"><button class="btn primary">Condividi</button></form>
       <div class="list" style="margin-top:8px">${shares.map(s => `<div class="item"><div class="grow"><div class="t">${esc(s.profiles?.display_name)}</div><div class="s">@${esc(s.profiles?.username)}</div></div><button class="btn sm danger" data-un="${s.user_id}">Togli</button></div>`).join('') || '<p class="small muted">Non condiviso con nessuno.</p>'}</div>
       <button class="btn block" data-close style="margin-top:16px">Chiudi</button>`;
     el.querySelector('#ls').onchange = async e => {
-      await api.updateRide(ride.id, { link_shared: e.target.checked }); ride.link_shared = e.target.checked;
-      el.querySelector('#sl').disabled = !ride.link_shared;
+      try { await api.updateRide(ride.id, { link_shared: e.target.checked }); Object.assign(ride, await api.rideLink(ride.id)); } catch (er) { toast(api.errText(er)); }
+      e.target.checked = ride.link_shared; el.querySelector('#sl').disabled = !ride.link_shared;
     };
-    el.querySelector('#sl').onclick = () => share({ title: ride.title, text: `Il mio giro «${ride.title}» su Piega`, url: link });
+    el.querySelector('#sl').onclick = () => share({ title: ride.title, text: `Il mio giro «${ride.title}» su Piega`, url: location.origin + location.pathname + '#/s/' + ride.share_token });
     el.querySelector('#sf').onsubmit = async e => {
       e.preventDefault();
       const u = el.querySelector('#su').value.trim(); if (!u) return;

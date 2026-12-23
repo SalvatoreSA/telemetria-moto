@@ -149,12 +149,13 @@ Video di presentazione (76 secondi): [`media/piega.mp4`](media/piega.mp4)
   manca e, se esci, da che parte sta. Niente indicazioni di svolta: per quelle c'è il navigatore.
 - **Mappa delle tue strade e riepilogo**: tutte le strade fatte colorate per piega, e per ogni mese o anno chilometri, strade nuove, curve,
   piega tipica e voto, con un'immagine da condividere. La velocità non c'è, apposta.
-- **Gruppi**: si creano liberamente, si invita con codice, link o nome utente (notifica).
+- **Gruppi**: si creano liberamente, si invita con codice, link o nome utente (notifica). Togliendo qualcuno il codice cambia, così non rientra da solo.
 - **Uscite di gruppo**: posizione live dei compagni, giri condivisi col gruppo, replay di tutti insieme.
 - **Voce fra piloti** (a scelta): nell'uscita di gruppo ci si parla nel casco, e chi ti segue da casa può parlare con te. Il microfono si
   apre quando parli e si chiude su vento e motore. L'audio va da telefono a telefono; se la rete non lo permette passa dal server.
   Niente si registra.
-- **Condivisione**: giri privati, condivisi con persone o con un link, oppure pubblici e cercabili in Esplora.
+- **Condivisione**: giri privati, condivisi con persone o con un link, oppure pubblici e cercabili in Esplora. Tolto il link, quelli già mandati
+  non valgono più, nemmeno se poi lo rimetti.
 - **Posizione live in solitaria**: link «seguimi» a scelta. Chi apre il link vede **il tuo cruscotto dal
   vivo** (piega, velocità, G, massimi, mappa), come se fosse in moto con te, con circa un secondo e mezzo
   di ritardo; se la diretta non arriva resta la posizione aggiornata ogni 10-15 s.

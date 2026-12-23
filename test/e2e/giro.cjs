@@ -112,14 +112,16 @@ part(async browser => {
   const drow = await t.texts('[data-diag]'); ok('diagnostica: legata al giro', drow.length === 1 && /Giro del/.test(drow[0]), drow[0]); await t.shot('14-diagnostica');
   const dd = await t.download(() => page.click('[data-diag] [data-dfile]')), { readDiag, replay, report } = await import('../replay.mjs'), rep = replay(readDiag(dd.path)), fid = (report(rep).match(/scarto medio ([\d.]+)°, massimo ([\d.]+)°/) || []).slice(1).map(Number);
   ok('diagnostica: il file del browser si ripassa nel registratore, uguale', dd.name.endsWith('.json.gz') && fid.length === 2 && fid[1] < 1 && rep.samples.length > 300, `${dd.name} · ${(fs.statSync(dd.path).size / 1024).toFixed(0)} kB · ${rep.samples.length} campioni · scarto massimo ${fid[1]}°`);
+  ok('diagnostica: chi entra con un altro account su questo telefono non la vede', await page.evaluate(async () => { const { listDiag } = await import('./js/diag.js'), { me } = await import('./js/api.js'); return (await listDiag(me.id)).length === 1 && !(await listDiag(crypto.randomUUID())).length; }));
   ok('diagnostica: l\'interruzione è nel file', rep.events.some(e => e.kind === 'gap') && rep.events.filter(e => e.kind === 'vis').length === 2);
   await page.click('[data-diag] [data-dup]'); ok('diagnostica: invio per l\'analisi', await page.waitForFunction(() => /inviata/.test(document.querySelector('[data-diag]')?.textContent || ''), null, { timeout: 30000 }).then(() => true).catch(() => false)); await t.close();
 
   // ---------------------------------------------------------------- link: chi non ha account, poi il proprietario
   await t.go('#/giro/' + rid, '#shareBtn'); await page.click('#shareBtn'); await page.waitForSelector('#ls'); await page.check('#ls'); await sleep(900);
-  const link = await page.evaluate(() => { let u = null; navigator.share = x => { u = x.url; return Promise.resolve(); }; document.querySelector('#sl').click(); return new Promise(r => setTimeout(() => r(u), 300)); });
-  ok('il link di condivisione è valido', /#\/s\/[0-9a-f-]{36}$/.test(link || ''), link); await t.close();
-  const o = await open(browser, { who: 'ospite' }); await o.page.goto(link); await o.page.waitForSelector('#curves .item.curve', { timeout: 25000 }); await sleep(1500);
+  const getLink = () => page.evaluate(() => { let u = null; navigator.share = x => { u = x.url; return Promise.resolve(); }; document.querySelector('#sl').click(); return new Promise(r => setTimeout(() => r(u), 300)); }), link0 = await getLink();
+  await page.uncheck('#ls'); await sleep(1000); await page.check('#ls'); await sleep(1000); const link = await getLink();
+  ok('il link di condivisione è valido', /#\/s\/[0-9a-f-]{36}$/.test(link || ''), link); ok('tolto e rimesso, il link è un altro', /#\/s\//.test(link0 || '') && link0 !== link); await t.close();
+  const o = await open(browser, { who: 'ospite' }); await o.page.goto(link); await o.page.waitForSelector('#curves .item.curve', { timeout: 25000 }); await o.page.waitForSelector('.shotpin img', { timeout: 15000 }).catch(() => {}); await sleep(1500);
   ok('ospite senza account: vede giro, curve e foto', /Giro del/.test(await o.text('#ttl')) && !!(await o.page.$('.shotpin img')) && !!(await o.page.$('#r3Btn')) && !(await o.page.$('#shareBtn')) && !(await o.page.$('[data-tab=confronto]')) && /Crea un account/.test(await o.text('.page'))); await o.shot('15-ospite', true); await o.ctx.close();
   await page.goto(link); await page.waitForFunction(u => location.href === u, rideUrl, { timeout: 15000 }).catch(() => {}); ok('il proprietario che apre il link va alla pagina del giro', page.url() === rideUrl, page.url());
   // pubblico: compare in Esplora, poi si richiude subito (è il database vero)

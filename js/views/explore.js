@@ -2,7 +2,7 @@
 // degli altri. Una mappa sola in alto e una partenza sola («Da dove parti») per tutte e tre le schede.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, shareFile, sheet, fmtInt, fmt1, I, shape, afterPaint, isComputer } from '../ui.js';
+import { $, $$, esc, go, toast, shareFile, sheet, segNav, fmtInt, fmt1, I, shape, afterPaint, isComputer } from '../ui.js';
 import { nav, topbar } from '../app.js';
 import { makeMap, colorAt, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { loadRoads, roadLines, roadName, roadSub, inBox, near, loops, linkLoop, loopLine, loopPoints, NAVS } from '../roads.js';
@@ -154,7 +154,7 @@ function placeField(form, { roads, near, onPlace, onRoad }) {
 }
 
 // ------------------------------------------------------------------ la pagina
-const TABS = [['strade', 'Strade belle', ''], ['anello', 'Giro ad anello', '/anello'], ['giri', 'Giri dei piloti', '/giri']];
+const TABS = [['strade', 'Strade belle', '#/esplora'], ['anello', 'Giro ad anello', '#/esplora/anello'], ['giri', 'Giri dei piloti', '#/esplora/giri']];
 export async function viewExplore(app, { params: [tab0] }) {
   const tab = TABS.some(t => t[0] === tab0) ? tab0 : 'strade', S = load();
   const [{ list }, rides, my] = await Promise.all([loadRoads(), api.myRides().catch(() => []), api.myRoads().catch(() => ({}))]);
@@ -162,7 +162,7 @@ export async function viewExplore(app, { params: [tab0] }) {
   let at = homeBase(rides, S);
   let dead = false, map = null, layer = null, over = null, atMk = null, seq = 0;
   app.innerHTML = `<div class="page xp">${topbar('Esplora')}
-    <nav class="seg" aria-label="Esplora">${TABS.map(([k, t, h]) => `<a ${k === tab ? 'class="on" aria-current="page"' : ''} href="#/esplora${h}" data-tab="${h}">${t}</a>`).join('')}</nav>
+    ${segNav('Esplora', tab, TABS)}
     <div class="xgrid">
       <form id="from" class="from" role="search"><label for="place">Da dove</label><input type="search" id="place" autocomplete="off" enterkeyhint="search" placeholder="Paese, città o passo" value="${esc(at?.name || '')}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugg"><button type="button" class="btn icon" id="here" aria-label="Usa la mia posizione">${I.target}</button><div class="sugg" id="sugg" role="listbox" hidden></div></form>
       <div class="xmap"><div class="map" id="map"></div><button class="btn sm primary" id="hereMap" hidden>Cerca in questa zona</button><div id="pick" class="mcard" hidden></div></div>

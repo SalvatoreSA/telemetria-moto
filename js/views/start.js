@@ -32,7 +32,7 @@ export async function viewStart(app, { params: [sid] }) {
     </div>${nav('home')}`;
     return;
   }
-  const p = prefs();
+  const p = prefs(), told = !p.who || p.who === me.id ? p.notify || [] : [];     // chi avvisare: non le scelte di un altro account
   const [friendsQ, past, bikes, route0] = await Promise.all([session ? [] : api.friends().catch(() => null), api.myRides().catch(() => []).then(l => l.filter(realRide)), api.garage().catch(() => null), getRoute()]);
   const friends = friendsQ || [];
   const lastBike = localStorage.getItem('piega_bike');
@@ -40,11 +40,11 @@ export async function viewStart(app, { params: [sid] }) {
     cal: loadCalibration(), route: route0, bike: lastBike === 'none' ? null : bikes?.find(b => b.id === lastBike) || bikes?.[0] || null,
     ghost: p.ghost === 'off' || past.some(r => r.id === p.ghost) ? p.ghost : 'auto',
     voice: p.voice || 'off', limit: p.limit || 0, voiceGhost: !!p.voiceGhost, radio: !!(session ? p.radio : p.radioLink), shareLive: !!p.shareLive, crash: p.crash !== false, diag: p.diag !== false,
-    // solo chi compare nell'elenco: niente persone di gruppi lasciati o scelte da un altro account
-    // su questo telefono (senza rete l'elenco non si carica e si tengono le scelte salvate)
-    notify: new Set(friendsQ ? (p.notify || []).filter(id => friends.some(f => f.id === id)) : (p.notify || [])),
+    // solo chi compare nell'elenco: niente persone di gruppi lasciati (senza rete l'elenco non si carica e si
+    // tengono le scelte salvate)
+    notify: new Set(friendsQ ? told.filter(id => friends.some(f => f.id === id)) : told),
   };
-  const keep = () => savePrefs({ voice: S.voice, limit: S.limit, voiceGhost: S.voiceGhost, crash: S.crash, diag: S.diag, ghost: S.ghost, [session ? 'radio' : 'radioLink']: S.radio, ...(session ? {} : { shareLive: S.shareLive, notify: [...S.notify] }) });
+  const keep = () => savePrefs({ voice: S.voice, limit: S.limit, voiceGhost: S.voiceGhost, crash: S.crash, diag: S.diag, ghost: S.ghost, [session ? 'radio' : 'radioLink']: S.radio, ...(session ? {} : { shareLive: S.shareLive, notify: [...S.notify], who: me.id }) });
   const geoOk = 'geolocation' in navigator, canTalk = radioSupported();
   // fantasma: si preparano sul telefono i giri più recenti (in moto la rete può mancare)
   if (past.length && S.ghost !== 'off') setTimeout(() => api.ghostTracks(S.ghost === 'auto' ? past.slice(0, GHOSTS) : past.filter(r => r.id === S.ghost)).catch(() => {}), 1200);

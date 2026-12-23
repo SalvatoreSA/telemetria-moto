@@ -28,4 +28,10 @@ part(async browser => {
 
   await ctx.setOffline(false); await page.waitForFunction(async () => !(await (await import('./js/api.js')).myPending()).length, null, { timeout: 40000, polling: 1000 }).catch(() => {}); await sleep(1500);
   const up = await page.evaluate(async () => { const { sb, me } = await import('./js/api.js'); return (await sb.from('rides').select('title').eq('owner_id', me.id)).data.map(x => x.title); }); ok('tornata la rete, il giro è partito da solo', up.includes('Fatto senza rete'), up.join(', '));
+
+  // rete che c'è ma è lentissima: dopo 5 secondi si apre la copia del telefono, e quando la risposta arriva la pagina si aggiorna
+  await page.evaluate(async id => { const { sb } = await import('./js/api.js'); await sb.from('rides').update({ title: 'Titolo cambiato altrove' }).eq('id', id); }, r.id);
+  await page.goto('about:blank'); await page.route(u => /\/rest\/v1\/rides/.test(u.pathname) && u.searchParams.get('id') === 'eq.' + r.id, async q => { await sleep(9000); await q.continue().catch(() => {}); });
+  await t.go('#/giro/' + r.id, '#ttl'); const old = await t.text('#ttl'); await page.waitForFunction(() => document.querySelector('#ttl')?.textContent === 'Titolo cambiato altrove', null, { timeout: 15000 }).catch(() => {});
+  ok('rete lenta: prima la copia, poi la versione vera', old === 'Giro già visto' && (await t.text('#ttl')) === 'Titolo cambiato altrove', `${old} → ${await t.text('#ttl')}`);
 });

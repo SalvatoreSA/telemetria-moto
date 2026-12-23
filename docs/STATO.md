@@ -130,6 +130,12 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
     la velocità veniva tagliata. Ora si stringono mappa, arco e numeri secondari, mai velocità e pulsante (`test/cruscotto.cjs`, 65 casi).
   - **Meno dipendenze**: il carattere sta nel sito invece che da Google; la pagina carica codice solo da sé stessa (Content-Security-Policy);
     i moduli dell'avvio si chiedono tutti insieme.
+  - **Difetti trovati rileggendo il codice** (tredici, tutti corretti). I più seri: chi ereditava un gruppo da un account cancellato avrebbe ereditato
+    anche il permesso di reimpostare le password; il microfono restava acceso uscendo dalla voce mentre il telefono chiedeva il permesso; cancellando
+    l'account le foto sparivano anche se poi il server rifiutava; con rete lenta una correzione della piega poteva riscrivere una traccia vecchia.
+  - **Revisione di sicurezza** (cinque correzioni, migrazione `20261223200000`): gli script di diagnosi mettevano nell'SQL un codice preso dal file
+    caricato da chiunque (nessuno l'aveva sfruttato); chi viene tolto da un gruppo non rientra col codice vecchio; un link tolto e rimesso è nuovo; la
+    posizione dal vivo finisce con l'uscita e comunque dopo 12 ore; «Esci» vale anche senza rete, e le registrazioni dei sensori restano di chi le ha fatte.
   - **Attrezzi**: sette skill in `.claude/skills/`, `scripts/controlla.mjs`, `consigli-db.mjs`, `pulizia.mjs`, `online.sh`, `diagnosi.sh`, `test/guarda.cjs`,
     `test/cruscotto.cjs`.
 

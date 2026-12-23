@@ -50,7 +50,7 @@ Confronta con [valori-normali.md](valori-normali.md) (cinque giri veri). Nell'or
 
 ## 4. Ricalcolare i giri salvati
 
-`node scripts/ricalcola.mjs <file> --sql giro.sql` mostra cosa cambia; l'SQL fa prima la copia in `ride_tracks_backup` e si applica col comando «SQL molto lungo» di `docs/OPERAZIONI.md`. Poi si apre il giro nell'app
+`node scripts/ricalcola.mjs <file> --sql giro.sql` mostra cosa cambia (scrive l'SQL solo se il file l'ha mandato il proprietario del giro: il contenuto lo decide chi lo carica, quindi non va mai messo in un comando o in una query a mano); l'SQL fa prima la copia in `ride_tracks_backup` e si applica col comando «SQL molto lungo» di `docs/OPERAZIONI.md`. Poi si apre il giro nell'app
 e si riassume al proprietario **quali numeri sono cambiati e di quanto**: un suo massimo può scendere, e deve sapere perché.
 
 ## 5. Come dirlo

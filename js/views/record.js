@@ -182,7 +182,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   }
   // registrazione diagnostica: copia dei dati grezzi (calibrazione letta adesso, prima che il
   // registratore la aggiorni)
-  const diagLog = diag ? await startDiag({ crash, resumed: !!resume, group: !!session, cal: loadCalibration(), gyro: loadGyroOrder() }).catch(() => null) : null;
+  const diagLog = diag ? await startDiag({ owner: me.id, crash, resumed: !!resume, group: !!session, cal: loadCalibration(), gyro: loadGyroOrder() }).catch(() => null) : null;
   const rec = new Recorder({
     diag: diagLog,
     crashDetection: crash,
@@ -272,7 +272,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     const quiet = rec.lastFix ? performance.now() - rec.lastFix.t : 0;
     if (quiet > 6000) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = `GPS perso da ${quiet < 90000 ? Math.round(quiet / 1000) + ' s' : Math.round(quiet / 60000) + ' min'}`; }
   }, 1000);
-  await idb.setMeta('rec', { t0: rec.t0, active: true, session_id: session?.id || null, shareLive, crash, diag: !!diag, notifyIds, followToken, ghost, voice, radio, route: !!route });
+  await idb.setMeta('rec', { t0: rec.t0, active: true, owner: me.id, session_id: session?.id || null, shareLive, crash, diag: !!diag, notifyIds, followToken, ghost, voice, radio, route: !!route });
 
   if (followToken) el('shareLink').onclick = () => share({ title: 'Dove sono', text: `Segui il mio giro in moto su Piega`, url: location.origin + location.pathname + '#/segui/' + followToken });
 
@@ -311,7 +311,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
 // con distanza e freccia rispetto a dove stai andando.
 function groupTracker(dash, session, road, inVoice) {
   const q = sel => dash.querySelector(sel);
-  let members = [], rows = [], alerts = [], mine = null, heading = null, lastDraw = 0;
+  let members = [], rows = [], alerts = [], mine = null, heading = null, lastDraw = 0, closed = false;
   const colorOf = {}, warned = new Set(), quiet = new Set();
   api.groupMembers(session.group_id).then(m => {
     members = m; m.forEach((x, i) => { colorOf[x.user_id] = RIDER_COLORS[i % RIDER_COLORS.length]; }); draw();
@@ -363,14 +363,20 @@ function groupTracker(dash, session, road, inVoice) {
         <span class="marker-dot" style="background:${colorOf[p.user_id] || '#fff'}"></span><b>${esc(nameOf(p))}</b>${of(p.user_id) ? (of(p.user_id).muted ? I.micoff : I.mic) : ''}
         <span class="gd">${rel != null ? arrow(rel) : ''}${d != null ? kmTxt(d) : '–'}</span></div>`).join('')
       + (list.length > 3 ? `<div class="gitem more">+${list.length - 3}</div>` : '')
-      + (!list.length ? '<div class="gitem none">Nessun compagno in giro</div>' : '')
+      + (!list.length ? `<div class="gitem none">${closed ? 'Uscita chiusa' : 'Nessun compagno in giro'}</div>` : '')
       + vo.filter(v => !top.some(t => t.p.user_id === v.uid)).slice(0, 4).map(voiceItem).join('');
     road.others(list.map(({ p, age }) => ({ id: p.user_id, lat: p.lat, lon: p.lon, color: colorOf[p.user_id] || '#fff', name: nameOf(p), stale: age > STALE_S })));
   }
 
   const load = async () => {
     const [pos, al] = await Promise.all([api.sessionPositions(session.id).catch(() => null), api.sessionAlerts(session.id).catch(() => null)]);
+    const had = rows.length > 0;
     if (pos) rows = pos.filter(p => p.user_id !== me.id);
+    // spariti tutti insieme: qualcuno può aver chiuso l'uscita, e da lì in poi le posizioni non si vedono più. Un messaggio
+    // breve, e la scritta resta al posto dei compagni (il riquadro sulla mappa è degli allarmi)
+    if (had && !rows.length && !closed && (await api.getSession(session.id).catch(() => null))?.ended_at) {
+      closed = true; toast('L\'uscita è stata chiusa: non vi vedete più sulla mappa. Il tuo giro continua.', 8000);
+    }
     if (al) alerts = al.filter(a => a.user_id !== me.id);
     draw();
   };
@@ -481,7 +487,7 @@ async function saveDialog({ t0, samples, session, quality = null, ghost = null }
 export async function checkInterrupted() {
   if (document.querySelector('.dash:not(.follow)')) return true;
   const meta = await idb.getMeta('rec').catch(() => null);
-  if (!meta || !meta.active) return false;
+  if (!meta || !meta.active || (meta.owner && meta.owner !== me.id)) return false;       // il giro di un altro account non si tocca
   const chunks = await idb.allChunks();
   const n = chunks.reduce((s, c) => s + c.length, 0);
   if (!n) { await idb.delMeta('rec'); return false; }

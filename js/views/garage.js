@@ -37,14 +37,16 @@ export async function viewGarage(app) {
   });
 }
 
+let working = false;                     // un doppio tocco su «Salva» non deve salvare due volte
 const run = async (fn, close, msg) => {
-  try { await fn(); close(); toast(msg); refresh(); } catch (e) { toast(api.errText(e)); }
+  if (working) return; working = true;
+  try { await fn(); close(); toast(msg); refresh(); } catch (e) { toast(api.errText(e)); } finally { working = false; }
 };
 
 // Larghezze di gomma posteriore più comuni (mm): il primo numero sul fianco
 const TYRES = [100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 240];
 function bikeSheet(b, others = 0) {
-  let look = b ? lookOf(b) : { ...DEFAULT_LOOK };
+  let look = b ? lookOf(b) : { ...DEFAULT_LOOK }, made = null;        // made: moto già inserita, se si è fermato il resto
   sheet(`<form id="bf" class="stack"><h2>${b ? 'Modifica la moto' : 'La tua moto'}</h2>
     <label class="f">Nome<input type="text" id="bn" maxlength="60" required value="${esc(b?.name || '')}" placeholder="Per esempio CBR 600RR"></label>
     <div class="f grp" role="radiogroup" aria-label="Che tipo è">Che tipo è<div class="kinds" id="bt"></div></div>
@@ -70,7 +72,7 @@ function bikeSheet(b, others = 0) {
       if (b) return run(() => api.updateBike(b.id, row), close, 'Salvato');
       const k = parseKm(q('#bk').value);
       if (k == null || k < 0 || k > 999999) return toast('Scrivi i chilometri, per esempio 12500.');
-      run(() => api.addBike({ ...row, odo_km: k }, q('#bp')?.checked), close, 'Moto aggiunta');
+      run(async () => { if (made) await api.updateBike(made, { ...row, odo_km: k }); else made = await api.addBike({ ...row, odo_km: k }); if (q('#bp')?.checked) await api.linkRides(made); }, close, 'Moto aggiunta');
     };
     if (b) q('#bd').onclick = async () => {
       close();

@@ -14,8 +14,9 @@ part(async browser => {
 
   // ---------------------------------------------------------------- contro il fantasma
   await page.click('#startBtn'); await page.waitForSelector('.dash #ghost'); await page.evaluate(() => { window.__sim.yaw = -0.2 * 180 / Math.PI; });
-  const at = circle(100, 20); let on = 0, txt = '';
-  for (let k = 0; k < 28; k++) { await ctx.setGeolocation(at(k)); await sleep(1000); if (await page.$('#ghost:not(.off)')) { on++; txt = await t.text('#ghost'); } if (k === 20) await t.shot('21-cruscotto-fantasma'); if (k === 22) await t.shotLand('21b-cruscotto-fantasma-orizzontale'); }
+  // la posizione segue l'orologio e non il numero del passo: con la macchina carica i passi si allungano e si andrebbe più piano del fantasma
+  const at = circle(100, 20), t0 = Date.now(); let on = 0, txt = '';
+  for (let k = 0; k < 28; k++) { await ctx.setGeolocation(at((Date.now() - t0) / 1000)); await sleep(1000); if (await page.$('#ghost:not(.off)')) { on++; txt = await t.text('#ghost'); } if (k === 20) await t.shot('21-cruscotto-fantasma'); if (k === 22) await t.shotLand('21b-cruscotto-fantasma-orizzontale'); }
   const gap = parseFloat((await t.text('#ghGap')).replace(',', '.').replace('−', '-')); ok('fantasma: agganciato, in vantaggio', on >= 10 && gap > 0.4 && gap < 4, `${on} s, ${txt}`);
   ok('fantasma: la sua piega sull\'arco', await page.$eval('#lgGh', e => e.getAttribute('visibility') === 'visible' && /rotate\((1[789]|2[01])/.test(e.style.transform)), await page.$eval('#lgGh', e => e.style.transform));
   await hold(page, '#stop'); await page.waitForSelector('#sv', { timeout: 10000 }); const sum = await t.text('.sheet');

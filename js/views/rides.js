@@ -1,6 +1,6 @@
 // Giri: l'elenco dei propri e di quelli condivisi (la pagina di un giro è in ride.js).
 import * as api from '../api.js';
-import { $, $$, esc, toast, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, leanStrip } from '../ui.js';
+import { $, $$, esc, toast, segNav, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, leanStrip } from '../ui.js';
 import { nav, topbar, refresh } from '../app.js';
 import { keyOf, periodName } from '../recap.js';
 
@@ -13,7 +13,7 @@ export function rideItem(r, { showOwner, extra = '' } = {}) {
   return `<a class="item ride" href="#/giro/${r.id}"><div class="grow"><div class="rt"><span class="t">${esc(r.title)}${r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</span></div><div class="s">${sub}</div><div class="s">${info}</div>${L || R ? `<div class="rl" role="img" aria-label="Piega massima ${fmtInt(L)}° a sinistra, ${fmtInt(R)}° a destra"><b class="l">${fmtInt(L)}°</b>${leanStrip(L, R)}<b class="r">${fmtInt(R)}°</b></div>` : ''}</div></a>`;
 }
 
-export const rideTabs = on => `<nav class="seg" aria-label="Giri">${[['elenco', 'Elenco', ''], ['mappa', 'Mappa', '/mappa'], ['riepilogo', 'Riepilogo', '/riepilogo']].map(([k, t, h]) => `<a ${k === on ? 'class="on" aria-current="page"' : ''} href="#/giri${h}">${t}</a>`).join('')}</nav>`;
+export const rideTabs = on => segNav('Giri', on, [['elenco', 'Elenco', '#/giri'], ['mappa', 'Mappa', '#/giri/mappa'], ['riepilogo', 'Riepilogo', '#/giri/riepilogo']]);
 
 export async function viewRides(app, { params: [tab, key] }) {
   // le viste d'insieme pesano: si caricano quando si aprono

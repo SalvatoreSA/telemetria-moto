@@ -118,8 +118,9 @@ export async function startDiag(info) {
   return d;
 }
 
-export async function listDiag() {
-  try { return (await idb.allDiagMeta()).sort((a, b) => b.startedAt - a.startedAt); } catch { return []; }
+// owner: solo quelle di chi sta usando l'app (dentro c'è tutta la strada fatta); quelle vecchie non dicono di chi sono
+export async function listDiag(owner) {
+  try { return (await idb.allDiagMeta()).filter(m => !owner || !m.owner || m.owner === owner).sort((a, b) => b.startedAt - a.startedAt); } catch { return []; }
 }
 export const deleteDiag = id => idb.delDiag(id);
 // collega le registrazioni diagnostiche al giro salvato (anche quelle di una registrazione ripresa)

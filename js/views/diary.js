@@ -72,24 +72,25 @@ export async function viewMyMap(app) {
     other = roadsLayer(map, cat.list.filter(r => !my[r.id]), { onPick: r => go('#/strada/' + r.id) });
   }
   // giri di prima delle strade belle: si completano da soli se sono pochi, altrimenti lo decide chi guarda
-  let busy = '';
+  let busy = '', failed = false;
   const todo = () => all.filter(x => missing(x.r));
   function offer() {
     const n = todo().length, el = $('#fill'); if (!n || !cat || !navigator.onLine) return;
-    if (n <= 10) return complete();
-    el.hidden = false; el.innerHTML = `In ${n} giri non ho ancora cercato le strade belle: va riletta la traccia di ognuno (circa ${fmtInt(n * 0.4) || 1} MB). <button class="lnk" id="go">Cercale adesso</button>`; $('#go').onclick = complete;
+    if (n <= 10 && !failed) return complete();
+    // andata male una volta (rete finta, server fermo) si riprova solo se lo chiede chi guarda
+    el.hidden = false; el.innerHTML = (failed ? `Le strade belle di ${n === 1 ? 'un giro' : n + ' giri'} non sono ancora complete. ` : `In ${n} giri non ho ancora cercato le strade belle: va riletta la traccia di ognuno (circa ${fmtInt(n * 0.4) || 1} MB). `) + `<button class="lnk" id="go">${failed ? 'Riprova' : 'Cercale adesso'}</button>`; $('#go').onclick = complete;
   }
   async function complete() {
-    if (busy) return; const L2 = todo(), say = t => { busy = t; const el = $('#fill'); if (el) { el.hidden = !t; el.innerHTML = t; } };
+    if (busy) return; failed = false; const L2 = todo(), say = t => { busy = t; const el = $('#fill'); if (el) { el.hidden = !t; el.innerHTML = t; } };
     for (const [k, x] of L2.entries()) {
       if (dead) return; say(`Cerco le strade belle nei giri di prima: ${k + 1} di ${L2.length}…`);
       try {
-        const S = decode((await api.getRide(x.r.id))?.track); if (S.length < 2) { x.r.roads_v = CATALOG_V; x.r.sketch ||= '-'; continue; }
+        const S = decode((await api.readRide(x.r.id))?.track); if (S.length < 2) { x.r.roads_v = CATALOG_V; x.r.sketch ||= '-'; continue; }
         if (!x.r.sketch) { Object.assign(x.r, await api.fillSummary(x.r.id, S)); x.sk = readSketch(x.r.sketch); }
         const found = await roadsOf(S, cat.list); await api.saveRoadRides(x.r.id, found, CATALOG_V); x.r.roads_v = CATALOG_V;
         for (let i = passes.length - 1; i >= 0; i--) if (passes[i].ride_id === x.r.id) passes.splice(i, 1);
         passes.push(...found.map(f => ({ road_id: f.r.id, ride_id: x.r.id, curves: f.curves, lean: f.lean, lean_max: f.lean_max, score: f.score, at: x.r.started_at })));
-      } catch (e) { console.warn('strade del giro', e); break; }
+      } catch (e) { console.warn('strade del giro', e); failed = true; break; }
       await new Promise(r => setTimeout(r, 30));
     }
     say(''); if (!dead) { lines(); list(); }

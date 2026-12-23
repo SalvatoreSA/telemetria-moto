@@ -235,7 +235,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     $('#cvFilm').onclick = e => replay(e.currentTarget, true);
     if ($('#cvBad')) $('#cvBad').onclick = async () => {
       if (!(await confirmBox(`Togliere questa curva (${fmtInt(c.lean)}°) dal conto? Serve se il telefono ha preso un colpo o il supporto si è girato. La piega di quel tratto non entra più nei massimi; il giro resta e puoi rimetterla da «Altre azioni».`, 'Toglila'))) return;
-      try { await api.skipLean(ride.id, track, [...(track.skip || []), [samples[c.i0].t - 1000, samples[c.i1].t + 1000]]); toast('Tolta: ho rifatto i massimi'); refresh(); } catch (er) { toast(api.errText(er)); }
+      try { await api.skipLean(ride.id, [samples[c.i0].t - 1000, samples[c.i1].t + 1000]); toast('Tolta: ho rifatto i massimi'); refresh(); } catch (er) { toast(api.errText(er)); }
     };
     detail.forEach(d => d.destroy()); dOff = i0;
     const band = [samples[c.i0].t - win[0].t, samples[c.i1].t - win[0].t], of = (o, f) => win.map((_, i) => { const j = o.at[i0 + i]; return j < 0 ? null : f(o.samples[j]); });
@@ -376,15 +376,20 @@ function renderRide(app, { ride, track, pending, shared }) {
     const inp = el.querySelector('#addShot input'); if (inp) inp.onchange = () => addShots([...inp.files]);
   }
   async function addShots(files) {
-    const btn = $('#addShot'), list = files.slice(0, PHOTO_MAX - photos.length); let ok = 0, lost = 0, err = '';
+    const btn = $('#addShot'), list = files.slice(0, PHOTO_MAX - photos.length); let ok = 0, lost = 0, bad = 0, err = '';
     btn.classList.add('busy');
     for (const [n, f] of list.entries()) {
       btn.querySelector('span').textContent = `Carico ${n + 1} di ${list.length}…`;
-      try { const info = await shotInfo(f), small = await shrink(f); let i = placeShot(info, samples, t0); if (i == null) { i = cursor; lost++; } const p = samples[i]; await api.addPhoto(ride.id, small, { t: Math.round(p.t), la: p.la, lo: p.lo }); ok++; } catch (e) { err = api.errText(e); }
+      try { const info = await shotInfo(f), small = await shrink(f); let i = placeShot(info, samples, t0); if (i == null) { i = cursor; lost++; } const p = samples[i]; await api.addPhoto(ride.id, small, { t: Math.round(p.t), la: p.la, lo: p.lo }); ok++; } catch (e) { err = api.errText(e); bad++; }
     }
     await loadPhotos();
+    // ciò che manca si dice per primo: chi crede di averle tutte qui potrebbe cancellarle dal telefono
+    const over = files.length - list.length, some = ok === 1 ? 'Foto aggiunta' : `${ok} foto aggiunte`, miss = [];
+    if (bad) miss.push(bad === 1 ? 'una non si è caricata: riprova con quella' : `${bad} non si sono caricate: riprova con quelle`);
+    if (over) miss.push(`${over === 1 ? 'una lasciata' : over + ' lasciate'} fuori, perché un giro ne tiene ${PHOTO_MAX}`);
+    if (ok && miss.length) return toast(`${some}, ${miss.join('; ')}.`, 7000);
     // chi non porta scritta né l'ora né il posto va nel punto scelto: si può spostare dal pannello della foto
-    toast(err && !ok ? err : lost ? `${lost === 1 ? 'Una foto non porta scritto dove è stata scattata: l\'ho messa' : lost + ' foto non portano scritto dove sono state scattate: le ho messe'} nel punto scelto sulla mappa.` : ok === 1 ? 'Foto aggiunta' : `${ok} foto aggiunte`, lost ? 5500 : 2800);
+    toast(err && !ok ? err : lost ? `${lost === 1 ? 'Una foto non porta scritto dove è stata scattata: l\'ho messa' : lost + ' foto non portano scritto dove sono state scattate: le ho messe'} nel punto scelto sulla mappa.` : some, lost ? 5500 : 2800);
   }
   function viewer(k) {
     sheet('<div id="vw"></div>', (el, close) => {

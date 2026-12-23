@@ -20,9 +20,10 @@ const say = L => `<dl class="say">${L.map(([t, d]) => `<div><dt>${t}</dt><dd>${d
 // Se cambia una regola di accesso o un servizio esterno, cambia anche qui.
 export const dataNotes = () => say([
   ['I giri sono privati', 'Gli altri piloti non li vedono finché non ne rendi pubblico uno, lo condividi o ne mandi il link. Quelli fatti in un\'uscita li vede il gruppo.'],
-  ['La posizione dal vivo', 'La vedono il gruppo mentre l\'uscita è in corso, chi ha il tuo link «Segui» e chi hai scelto di avvisare se cadi. A fine giro si spegne.'],
+  ['La posizione dal vivo', 'La vedono il gruppo finché l\'uscita è aperta, chi ha il tuo link «Segui» e chi hai scelto di avvisare se cadi. A fine giro si spegne; se in quel momento manca la rete resta l\'ultimo punto, per dodici ore al massimo.'],
+  ['Il tuo nome', 'Nome utente e nome visibile li può vedere chiunque sia iscritto: servono per invitarti in un gruppo o mandarti un giro.'],
   ['Chi gestisce Piega', 'Nel suo pannello vede nomi utente e ultimo accesso, numeri e titoli dei giri, gli allarmi di caduta col punto, e le registrazioni dei sensori che mandi tu. Ha le chiavi del database: potrebbe leggere anche il resto.'],
-  ['Servizi esterni', 'Mappe, paesi, rilievo e meteo arrivano da OpenStreetMap, OpenFreeMap, Mapterhorn, Amazon e Open-Meteo: ricevono la zona, mai il tuo nome. Il coach AI, quando lo chiedi, manda i numeri del giro a OpenRouter, senza nome né posizione. La voce non si registra; per collegare i telefoni usa anche server di Cloudflare e Google.'],
+  ['Servizi esterni', 'Mappe, paesi, rilievo e meteo arrivano da OpenStreetMap, OpenFreeMap, Mapterhorn, Amazon e Open-Meteo: ricevono la zona, mai il tuo nome. Il coach AI, quando lo chiedi, manda i numeri del giro a OpenRouter, senza nome né posizione. La voce non si registra: va da un telefono all\'altro, quindi chi parla con te può risalire al tuo indirizzo di rete; per trovarsi usano server di Cloudflare e Google.'],
   ['Dove stanno', 'In un database in Irlanda, su Supabase. Niente pubblicità, niente statistiche su chi visita.'],
 ]);
 export async function viewAuth(app) {
@@ -186,7 +187,7 @@ export async function viewFollow(app, { params: [token] }) {
       if (p.la != null) { road.me(p.la, p.lo, p.hd, p.b.length ? p.b[p.b.length - 1][2] : 0); where(p.la, p.lo); }
     }, DELAY);
     clock = { t: end, at: now + DELAY };
-    if (talk) dash.querySelector('#talk').hidden = !p.vo && !talk.people.length;
+    if (talk) dash.querySelector('#talk').hidden = !p.vo && (talk.radio?.state || 'off') === 'off';      // finché sono in linea resta: serve a uscire
     status();
   });
   const frame = () => {

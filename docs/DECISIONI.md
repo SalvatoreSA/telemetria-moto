@@ -10,7 +10,9 @@ Le più recenti in fondo.
 | App web (PWA), niente store, niente build native | iPhone senza App Store; si installa da Safari "Aggiungi alla Home". |
 | Accesso con **nome utente + password**, nome visibile libero | Niente email per l'utente. Email tecnica `nome@users.piega.app` senza conferma. |
 | Password dimenticata: codice di recupero personale + reset dal creatore del gruppo (se permesso) | Non c'è email per recuperare. |
-| Gruppi creati da chiunque; inviti con codice, link o notifica | — |
+| Chi è già entrato cambia la password e rifà il codice senza la password di prima | Senza email è l'unica strada per chi l'ha dimenticata ma ha ancora l'app aperta. In cambio, chi ha in mano il telefono sbloccato può fare lo stesso. |
+| Gruppi creati da chiunque; inviti con codice, link o notifica | Togliere qualcuno cambia il codice: altrimenti rientrerebbe da solo. |
+| L'ultima posizione dal vivo resta visibile fino a 12 ore se il telefono tace | Serve a trovare chi non risponde più; oltre, sarebbe solo una posizione dimenticata accesa. |
 | Giri: privati, condivisi con persone o link, pubblici e cercabili (filtri e ordinamento) | I giri di un'uscita di gruppo sono già condivisi col gruppo. |
 | L'utente decide quando registrare | Nessun avvio automatico. |
 | Posizione live: sempre attiva nelle uscite di gruppo, facoltativa (link "seguimi") da soli | Sicurezza del gruppo. |

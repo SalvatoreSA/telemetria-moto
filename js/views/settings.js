@@ -16,7 +16,7 @@ const mb = b => { const v = (b || 0) / 1048576 * 0.4; return (v < 0.05 ? 'meno d
 const recording = () => idb.getMeta('rec').catch(() => null);
 
 export async function viewSettings(app, { params: [open] }) {
-  const [diags, ps, hasCode, admin, bikes] = await Promise.all([listDiag(), api.pushState().catch(() => 'unsupported'), api.hasRecoveryCode().catch(() => true), api.isAdmin().catch(() => false), api.garage().catch(() => [])]);
+  const [diags, ps, hasCode, admin, bikes] = await Promise.all([listDiag(me.id), api.pushState().catch(() => 'unsupported'), api.hasRecoveryCode().catch(() => true), api.isAdmin().catch(() => false), api.garage().catch(() => [])]);
   const cal = loadCalibration(), pc = isComputer();
   app.innerHTML = `<div class="page narrow">${topbar('Impostazioni', '#/')}
     <h3>Chi sei</h3><div class="setl">
@@ -103,7 +103,7 @@ async function diagSheet() {
   const rec = await recording();
   sheet('', async (el, close) => {
     const draw = async () => {
-      const L = await listDiag();
+      const L = await listDiag(me.id);
       el.innerHTML = `<h2>Registrazioni diagnostiche</h2><p class="small muted">I dati grezzi di sensori e GPS degli ultimi giri, tenuti sul telefono. Inviandoli, un giro si può ricalcolare e la misura di piega e cadute migliora. Meglio col Wi-Fi: circa 6 MB per ora.</p>
         ${L.length ? `<div class="list one">${L.map(d => `<div class="item" data-diag="${esc(d.id)}"><div class="grow"><div class="t">${esc(d.title || 'Giro non salvato')}</div><div class="s wrap">${when(d.startedAt)} · ${fmtDur((d.durationMs || 0) / 1000)} · ${mb(d.bytes)}${d.uploadedAt ? ' · <b style="color:var(--ok)">inviata</b>' : ''}</div></div>
           ${rec?.active && d.rideT0 === rec.t0 && !d.ended ? '<span class="pill live">In corso</span>' : `<div class="row" style="flex-wrap:nowrap;gap:6px"><button class="btn sm ${d.uploadedAt ? '' : 'primary'}" data-dup>${d.uploadedAt ? 'Reinvia' : 'Invia'}</button><button class="btn sm icon" data-dfile aria-label="Salva il file">${I.share}</button><button class="btn sm icon danger" data-ddel aria-label="Elimina">${I.trash}</button></div>`}</div>`).join('')}</div>`

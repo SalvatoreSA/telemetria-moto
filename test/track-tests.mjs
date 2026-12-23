@@ -397,6 +397,15 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('meteo: le parole del cielo', skyText(0) === 'sereno' && skyText(3) === 'coperto' && skyText(61) === 'pioggia' && skyText(95) === 'temporale');
 }
 
+// chi esce dalla voce mentre il telefono sta ancora chiedendo il permesso: il microfono, arrivato dopo, si restituisce
+{
+  const { Radio } = await import('../js/radio.js'); let give, freed = 0;
+  globalThis.addEventListener ??= () => {}; globalThis.removeEventListener ??= () => {};                // Node non le ha
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => new Promise(r => { give = r; }) } });
+  const r = new Radio({ channel: { join() {}, send() {}, leave() {} } }), started = r.start(); r.stop(); give({ getTracks: () => [{ stop: () => { freed++; } }] }); await started;
+  check('voce: uscire durante la richiesta del permesso non lascia il microfono acceso', r.state === 'off' && freed === 1, `${r.state}, ${freed}`);
+}
+
 const fails = results.filter(r => !r.ok).length;
 console.log(`\n${results.length - fails}/${results.length} controlli superati`);
 process.exit(fails ? 1 : 0);

@@ -40,6 +40,12 @@ part(async browser => {
   await A.page.waitForSelector('#dalert:not([hidden])', { timeout: 25000 }); ok('cruscotto: allarme del compagno ben visibile', /potrebbe essere caduto/.test(await A.text('#dalert')), await A.text('#dalert')); await sleep(2500); ok('l\'allarme compare una volta sola', await A.page.isHidden('#dnote')); await A.shot('37-allarme-compagno');
   await B.go('#/uscita/' + sid, '#alerts .alert'); ok('l\'allarme è anche nella pagina dell\'uscita', /Possibile caduta: Tu/.test(await B.text('#alerts')), await B.text('#alerts')); await B.page.click('#alerts .alert'); await B.page.waitForSelector('#res', { timeout: 15000 }); await sleep(800); await B.shot('38-allarme', true); await B.page.click('#res'); await sleep(1200);
 
+  // Bruno chiude l'uscita mentre Anna è ancora in giro: non ci si vede più, e il cruscotto lo dice (poi si riapre)
+  await B.page.evaluate(async sid => { await (await import('./js/api.js')).endSession(sid); }, sid);
+  const seen = A.page.waitForFunction(() => /uscita è stata chiusa/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 25000, polling: 200 }).then(() => A.shot('38b-uscita-chiusa-in-giro')).then(() => true).catch(() => false);
+  await ride(12); const told = await seen, near = await A.text('#glist'); ok('uscita chiusa da un altro: il cruscotto lo dice, e il giro continua', told && /Uscita chiusa/.test(near) && !/\d (m|km)/.test(near), near);
+  await B.page.evaluate(async sid => { const { sb } = await import('./js/api.js'); await sb.from('group_sessions').update({ ended_at: null }).eq('id', sid); }, sid);
+
   // ---------------------------------------------------------------- fine uscita, replay di tutti, confronto
   await ride(6); await hold(A.page, '#stop'); await A.page.waitForSelector('#sv', { timeout: 10000 }); ok('salvataggio: il giro va al gruppo', /visibile a tutto il gruppo/.test(await A.text('#sv'))); await A.page.click('#sv button.primary'); await A.page.waitForSelector('#shareBtn', { timeout: 40000 });
   await B.page.evaluate(async sid => {

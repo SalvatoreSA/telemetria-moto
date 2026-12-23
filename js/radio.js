@@ -34,7 +34,7 @@ export class Radio {
     this.state = 'wait'; this.onChange();
     session('play-and-record');
     try { this.mic = await navigator.mediaDevices.getUserMedia({ audio: AUDIO }); } catch (e) { session('auto'); this.state = 'off'; this.onChange(); throw micError(e); }
-    if (this.state !== 'wait') { this.stop(); return; }
+    if (this.state !== 'wait') return this.release();
     this.ctx = new (AC())({ latencyHint: 'interactive' }); this.ctx.resume?.();
     const src = this.ctx.createMediaStreamSource(this.mic);
     try {
@@ -45,7 +45,7 @@ export class Radio {
     } catch (e) { console.warn('filtro del microfono', e); this.out = this.mic; }      // senza filtro si parla lo stesso, sempre aperti
     // chiamata in arrivo o cuffie staccate: il telefono si riprende il microfono
     this.mic.getAudioTracks()[0].addEventListener('ended', () => { if (this.state === 'on') { this.lost = true; this.stop(); } });
-    if (this.state !== 'wait') { this.stop(); return; }
+    if (this.state !== 'wait') return this.release();
     this.state = 'on'; this.setMuted(this.muted);
     this.channel.join(m => this.hear(m), () => this.hello());
     this.timer = setInterval(() => this.tick(), 1000); this.bye = () => this.stop(); addEventListener('pagehide', this.bye);
@@ -57,9 +57,10 @@ export class Radio {
     try { this.channel.send({ k: 'ciao', f: this.id }); } catch {}
     for (const p of this.peers.values()) this.drop(p); this.peers.clear();
     setTimeout(() => this.channel.leave(), 150);
-    this.gate?.port.postMessage({ stop: true }); this.mic?.getTracks().forEach(t => t.stop()); this.ctx?.close().catch(() => {});
-    session('auto'); this.onChange();
+    this.release(); this.onChange();
   }
+  // microfono e audio. Anche per chi esce mentre il telefono sta ancora chiedendo il permesso: arrivato dopo, si restituisce
+  release() { this.gate?.port.postMessage({ stop: true }); this.mic?.getTracks().forEach(t => t.stop()); if (this.ctx?.state !== 'closed') this.ctx?.close().catch(() => {}); session('auto'); }
   setMuted(v) {
     this.muted = v; this.mic?.getAudioTracks().forEach(t => { t.enabled = !v; }); this.gate?.port.postMessage({ muted: v }); if (v) this.open = false;
     if (this.state === 'on') this.hello(); this.onChange();

@@ -74,8 +74,9 @@ GitHub Pages serve i file così come sono (nessuna build).
   gomme c'è un'ombra di contatto disegnata (`touch` in `bike3d.js`): resta anche quando il telefono spegne le ombre vere.
 - **Letture**: `api.cached` unisce le richieste uguali in corso (`flying`) e, durante il disegno di una pagina, `app.js` segna ciò che ha letto
   (`loadingReads`): se intanto arriva un dato più fresco la pagina si ridisegna una volta sola, alla fine.
-- **Senza rete**: `api.getRide` tiene in IndexedDB gli ultimi 12 giri aperti (`KEPT`) e li usa se la rete manca o non risponde entro 5 s;
-  `api.noNet(e)` riconosce l'errore di rete dagli altri. Strade belle e riquadri di mappa già visti restano nelle cache del service worker.
+- **Senza rete**: `api.getRide` tiene in IndexedDB gli ultimi 12 giri aperti (`KEPT`) e li usa se la rete manca o non risponde entro 5 s (se poi
+  la risposta arriva ed è diversa, la pagina si ridisegna). Chi legge tanti giri in fila (mappa dei giri, replay di un'uscita) usa `api.readRide`,
+  che non li mette in quell'archivio: scaccerebbero quelli aperti davvero. `api.noNet(e)` riconosce l'errore di rete dagli altri. Strade belle e riquadri di mappa già visti restano nelle cache del service worker.
 - **Uscita di gruppo**: `group_sessions`; durante il giro `live_positions` ogni pochi secondi; la vista
   gruppo legge le posizioni dei compagni; il giro salvato porta `group_id`/`session_id`.
 - **Allarme caduta**: `Recorder` rileva urto + moto a terra + ferma → schermata `.alarm` 30 s → riga
@@ -87,7 +88,8 @@ GitHub Pages serve i file così come sono (nessuna build).
   attorno alla corda. Il pulsante c'è solo se il browser sa registrare.
 - **Fine giro**: `trimStill` (`js/track.js`) toglie i minuti fermi in testa e in coda e sposta `t0`; la diagnostica resta legata
   all'istante originale (`linkDiag(recT0…)`), e `scripts/ricalcola.mjs` rifà lo stesso taglio.
-- **Piega sbagliata**: `api.skipLean` scrive `skip` (intervalli in ms) nella traccia; `decode` azzera la piega lì, i dati restano.
+- **Piega sbagliata**: `api.skipLean` scrive `skip` (intervalli in ms) nella traccia; `decode` azzera la piega lì, i dati restano. Prima rilegge la
+  traccia dal server: quella a schermo può essere la copia vecchia tenuta sul telefono.
 
 ## Prima apertura e protezione della pagina
 

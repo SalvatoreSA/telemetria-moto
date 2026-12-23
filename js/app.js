@@ -158,7 +158,7 @@ async function route(opts) {
       if (late) redrawSoon();
     } catch (e) {
       if (seq !== routeSeq) return;  // errore di una pagina già lasciata: non va mostrato
-      loading(false); api.trackReads(null); setQuiet(false);
+      loading(false); api.trackReads(null); setQuiet(false); loadingReads = null;
       // dati nuovi non arrivati (rete assente): resta la pagina che c'era
       if (soft) return;
       drawnSeq = seq;

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 
 const REF = 'cipomofjapihjneruiqg';
 // funzioni security definer chiamabili da chi è entrato: controllano loro chi chiama (auth.uid(), is_admin(), codice o token)
-const SIGNED = 'answer_invite bike_look can_join_voice can_view_photo can_view_ride claim_push_subscription delete_my_account get_follow_position get_shared_ride group_preview has_recovery_code is_admin is_group_member is_group_owner join_group my_invites roads_info search_public_rides session_group username_taken admin_alerts admin_diag admin_diag_part admin_overview admin_rides admin_users'.split(' ');
+const SIGNED = 'answer_invite bike_look can_join_voice can_view_photo can_view_ride claim_push_subscription delete_my_account get_follow_position get_shared_ride group_preview has_recovery_code is_admin is_group_member is_group_owner join_group my_invites open_session_group roads_info search_public_rides session_group username_taken admin_alerts admin_diag admin_diag_part admin_overview admin_rides admin_users'.split(' ');
 // anche senza account: registrazione, giro condiviso col link (moto e foto comprese), «segui», pagina di una strada
 const GUEST = 'username_taken get_shared_ride get_follow_position can_view_photo bike_look roads_info'.split(' ');
 const KNOWN = {
