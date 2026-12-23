@@ -14,12 +14,12 @@ import { coachCard, rideCurveSummary, realRide } from '../coach.js';
 // Da 0,35 G in su è quasi sicuramente freno (non si sa se anteriore o posteriore).
 const BRAKE_G = 0.35;
 
-export function rideItem(r, { showOwner } = {}) {
+export function rideItem(r, { showOwner, extra = '' } = {}) {
   const sub = [fmtDate(r.started_at), r.place, showOwner && (r.profiles?.display_name || r.owner_name), r.groups?.name].filter(Boolean).map(esc).join(' · ');
   // i due massimi del giro sulla scala della piega (firma dell'identità, leanStrip in ui.js)
   // riga da tabella: titolo e data, poi i due massimi ai lati della scala della piega
   const L = r.max_lean_left || 0, R = r.max_lean_right || 0, lean = Math.max(L, R, r.max_lean || 0);
-  const info = `${fmtKm(r.distance_m)} km · ${fmtDur(r.duration_s)} · max ${fmtInt(r.max_speed)} km/h${L || R ? '' : ` · piega ${fmtInt(lean)}°`}`;
+  const info = [`${fmtKm(r.distance_m)} km`, fmtDur(r.duration_s), r.curves ? `${fmtInt(r.curves)} curve` : '', r.score != null ? `voto ${fmt1(r.score)}` : '', L || R ? '' : `piega ${fmtInt(lean)}°`, extra].filter(Boolean).join(' · ');
   return `<a class="item ride" href="#/giro/${r.id}"><div class="grow"><div class="rt"><span class="t">${esc(r.title)}${r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</span></div><div class="s">${sub}</div><div class="s">${info}</div>${L || R ? `<div class="rl" role="img" aria-label="Piega massima ${fmtInt(L)}° a sinistra, ${fmtInt(R)}° a destra"><b class="l">${fmtInt(L)}°</b>${leanStrip(L, R)}<b class="r">${fmtInt(R)}°</b></div>` : ''}</div></a>`;
 }
 
@@ -481,57 +481,4 @@ async function shareSheet(ride) {
     el.querySelectorAll('[data-un]').forEach(b => b.onclick = async () => { await api.unshareRide(ride.id, b.dataset.un); render(el); });
   };
   sheet('<p class="muted">Carico…</p>', el => render(el));
-}
-
-// --------------------------------------------------------------- esplora
-export async function viewExplore(app) {
-  const st = JSON.parse(sessionStorage.getItem('piega_explore') || '{}');
-  const f = { q: '', sort: 'recent', near: false, radius: 50, period: 'all', min: '', ...st };
-  app.innerHTML = `<div class="page">${topbar('Esplora')}
-    <p class="muted small" style="margin-top:-4px">I giri che i piloti hanno reso pubblici.</p>
-    <form id="ff" class="stack">
-      <input type="search" id="q" placeholder="Cerca per titolo, luogo o pilota" value="${esc(f.q)}">
-      <div class="row">
-        <select id="sort" class="grow" style="flex:1"><option value="recent">Più recenti</option><option value="speed">Più veloci</option><option value="lean">Più piega</option><option value="distance">Più lunghi</option><option value="near">Più vicini a me</option></select>
-        <select id="period" class="grow" style="flex:1"><option value="all">Sempre</option><option value="7">Ultima settimana</option><option value="30">Ultimo mese</option><option value="365">Ultimo anno</option></select>
-      </div>
-      <div class="row">
-        <label class="check grow" style="flex:1;padding:8px 10px"><input type="checkbox" id="near" ${f.near ? 'checked' : ''}><span style="white-space:nowrap"><b>Vicino a me</b></span></label>
-        <select id="radius" style="width:auto"><option value="10">10 km</option><option value="25">25 km</option><option value="50">50 km</option><option value="100">100 km</option><option value="250">250 km</option></select>
-        <input type="number" id="min" placeholder="Min km" min="0" value="${esc(f.min)}" style="flex:1 1 84px;min-width:84px">
-      </div>
-      <button class="btn primary">Cerca</button>
-    </form>
-    <div class="list" id="res" style="margin-top:14px"><p class="empty">Carico…</p></div>
-    <button class="btn block" id="more" hidden style="margin-top:10px">Altri risultati</button>
-  </div>${nav('explore')}`;
-  $('#sort').value = f.sort; $('#period').value = f.period; $('#radius').value = String(f.radius);
-  let pos = null, off = 0;
-  const run = async (append) => {
-    f.q = $('#q').value.trim(); f.sort = $('#sort').value; f.period = $('#period').value;
-    f.near = $('#near').checked; f.radius = +$('#radius').value; f.min = $('#min').value;
-    sessionStorage.setItem('piega_explore', JSON.stringify(f));
-    if ((f.near || f.sort === 'near') && !pos) {
-      try { pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(p => res(p.coords), rej, { timeout: 10000, maximumAge: 600000 })); }
-      catch { toast('Posizione non disponibile: cerco senza filtro di distanza.'); }
-    }
-    if (!append) off = 0;
-    const params = {
-      q: f.q || null, sort: f.sort, lim: 30, off,
-      near_lat: pos ? pos.latitude : null, near_lon: pos ? pos.longitude : null,
-      radius_km: f.near && pos ? f.radius : null,
-      min_km: f.min ? +f.min : null,
-      since: f.period === 'all' ? null : new Date(Date.now() - (+f.period) * 864e5).toISOString(),
-    };
-    const rows = await api.searchPublic(params);
-    const html = rows.map(r => rideItem(r, { showOwner: true }).replace('</div></div><div class="k">', `${r.km_away != null ? ` · a ${fmtInt(r.km_away)} km` : ''}</div></div><div class="k">`)).join('');
-    if (append) $('#res').insertAdjacentHTML('beforeend', html);
-    else $('#res').innerHTML = html || '<p class="empty">Nessun giro pubblico con questi filtri.</p>';
-    $('#more').hidden = rows.length < 30;
-    off += rows.length;
-  };
-  $('#ff').onsubmit = e => { e.preventDefault(); run(false).catch(er => toast(api.errText(er))); };
-  $('#sort').onchange = () => run(false); $('#period').onchange = () => run(false);
-  $('#more').onclick = () => run(true);
-  run(false).catch(er => { $('#res').innerHTML = `<p class="err">${esc(api.errText(er))}</p>`; });
 }

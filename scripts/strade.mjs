@@ -96,7 +96,9 @@ function clean(p) {
 
 async function read(tx, ty) {
   const L = decodeTile(await get(Z, tx, ty), ['transportation', 'transportation_name', 'landuse', 'place', 'mountain_peak']);
-  const X0 = tx * E, Y0 = ty * E;
+  const X0 = tx * E, Y0 = ty * E, first = pieces.length;
+  // il passo si raggiunge in moto? (una strada asfaltata del riquadro a meno di circa 150 m)
+  const reached = (x, y) => { for (let k = first; k < pieces.length; k++) { const p = pieces[k].p; for (let i = 0; i + 3 < p.length; i += 2) { const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - p[i]) * dx + (y - p[i + 1]) * dy) / l)) : 0; if (Math.hypot(p[i] + dx * t - x, p[i + 1] + dy * t - y) < 90) return true; } } return false; };
   for (const f of L.transportation?.feats || []) {
     if (f.type !== 2 || f.p.access === 'no' || f.p.access === 'private' || f.p.ramp) continue;
     // comunali asfaltate: diversi passi alpini lo sono (Sampeyre, Vivione); valgono meno, vedi CLASSF
@@ -128,7 +130,7 @@ async function read(tx, ty) {
     }
   }
   for (const f of L.place?.feats || []) if (PLACE[f.p.class] != null && f.p.name) for (const g of f.g) if (g[0] >= 0 && g[0] <= E && g[1] >= 0 && g[1] <= E) places.push({ x: g[0] + X0, y: g[1] + Y0, n: clean(f.p), k: PLACE[f.p.class] });
-  for (const f of L.mountain_peak?.feats || []) { const n = f.p.name && clean(f.p); if (n && (f.p.class === 'saddle' || PASS.test(n))) for (const g of f.g) if (g[0] >= 0 && g[0] <= E && g[1] >= 0 && g[1] <= E) peaks.push({ x: g[0] + X0, y: g[1] + Y0, n, e: +f.p.ele || 0, s: f.p.class === 'saddle' }); }
+  for (const f of L.mountain_peak?.feats || []) { const n = f.p.name && clean(f.p); if (n && (f.p.class === 'saddle' || PASS.test(n))) for (const g of f.g) if (g[0] >= 0 && g[0] <= E && g[1] >= 0 && g[1] <= E) peaks.push({ x: g[0] + X0, y: g[1] + Y0, n, e: +f.p.ele || 0, s: f.p.class === 'saddle', road: reached(g[0] + X0, g[1] + Y0) }); }
 }
 const isUrban = (x, y) => {
   let m = 0; const k = ck(x, y);
@@ -408,8 +410,22 @@ function write(sel, day) {
   let b = 0; for (const [k, v] of Object.entries(cells)) { const j = JSON.stringify(v); b += j.length; fs.writeFileSync(path.join(OUT, k + '.json'), j); }
   log('scritti', S.length, 'tratti in', Object.keys(cells).length, 'celle,', (b / 1e6).toFixed(2), 'MB di linee, indice', (fs.statSync(path.join(OUT, 'indice.json')).size / 1e6).toFixed(2), 'MB');
 }
+// Città, paesi e passi per il campo «Da dove» di Esplora (js/places.js): nomi e posizioni a circa 100 m,
+// prima le città, poi le cittadine, i paesi e i passi con una strada (quelli che non sono già una strada del
+// catalogo); dentro ogni gruppo vicini fra loro, così le differenze sono piccole.
+function writePlaces(sel) {
+  const own = p => sel.some(t => t.pass && t.pass.toLowerCase() === p.n.toLowerCase() && Math.abs(lonToX(t.mid[1], Z) * E - p.x) < 5000 && Math.abs(latToY(t.mid[0], Z) * E - p.y) < 5000);
+  const from = [...places.filter(p => p.k < 3), ...peaks.filter(p => p.road && PASS.test(p.n) && !own(p)).map(p => ({ ...p, n: p.n[0].toUpperCase() + p.n.slice(1), k: 3 }))];
+  const seen = new Set(), P = from.map(p => ({ n: p.n, k: p.k, a: yToLat(p.y / E, Z), o: xToLon(p.x / E, Z) }))
+    .filter(p => { const k = p.n + '|' + p.a.toFixed(2) + '|' + p.o.toFixed(2); return inArea(p.o, p.a) && !seen.has(k) && seen.add(k); })
+    .sort((p, q) => p.k - q.k || Math.floor(p.a * 5) - Math.floor(q.a * 5) || p.o - q.o);
+  // encodeLine tiene 5 decimali: qui ne bastano 3, quindi si scrive un centesimo del valore
+  fs.writeFileSync(path.join(OUT, 'luoghi.json'), JSON.stringify({ v: 1, fonte: 'OpenStreetMap (ODbL) tramite OpenFreeMap © OpenMapTiles', gruppi: [0, 1, 2, 3].map(k => P.filter(p => p.k === k).length), nomi: P.map(p => p.n).join('\n'), punti: encodeLine(P.map(p => [p.a / 100, p.o / 100])) }));
+  log('luoghi', P.length, (fs.statSync(path.join(OUT, 'luoghi.json')).size / 1e3).toFixed(0), 'kB');
+}
 if (process.argv[1] === new URL(import.meta.url).pathname) {
   const { sel } = await main();
-  write(sel, new Date().toISOString().slice(0, 10));
+  write(sel, JSON.parse(fs.existsSync(path.join(OUT, 'indice.json')) && process.argv[3] === '--stessa-data' ? fs.readFileSync(path.join(OUT, 'indice.json')) : '{}').data || new Date().toISOString().slice(0, 10));
+  writePlaces(sel);
 }
 export { main, write, choose, ll, lonToX, latToY, xToLon, yToLat, peaks, Z, E };

@@ -1,6 +1,7 @@
 // Accesso a Supabase: login, giri, gruppi, posizione live, notifiche.
 import { SUPABASE_URL, SUPABASE_KEY, LOGIN_DOMAIN, VAPID_PUBLIC_KEY } from './config.js';
 import { encode, decode, stats } from './track.js';
+import { rideSummary } from './sketch.js';
 import { idb } from './idb.js';
 
 export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -164,7 +165,7 @@ export async function setAllowReset(gid, allow) {
 }
 
 // ------------------------------------------------------------ giri
-const RIDE_LIST = 'id, owner_id, group_id, session_id, bike_id, title, place, visibility, link_shared, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel, start_lat, start_lon, min_lat, max_lat, min_lon, max_lon, profiles!rides_owner_id_fkey(display_name), groups(name)';
+const RIDE_LIST = 'id, owner_id, group_id, session_id, bike_id, title, place, visibility, link_shared, started_at, duration_s, moving_s, distance_m, max_speed, avg_speed, max_lean_left, max_lean_right, max_g_lat, max_g_brake, max_g_accel, start_lat, start_lon, min_lat, max_lat, min_lon, max_lon, curves, score, lean_typ, profiles!rides_owner_id_fkey(display_name), groups(name)';
 
 export const myRides = cached('myRides', async () =>
   chk(await sb.from('rides').select(RIDE_LIST).eq('owner_id', me.id).order('started_at', { ascending: false }).limit(200)));
@@ -181,7 +182,7 @@ export const sessionRides = cached('sessionRides', async sid =>
 export const getRide = cached('getRide', async id => {
   // giro e traccia insieme (una attesa di rete invece di due)
   const [r, t] = await Promise.all([
-    sb.from('rides').select('*, profiles!rides_owner_id_fkey(display_name), groups(name)').eq('id', id).maybeSingle(),
+    sb.from('rides').select('*, bike_look, profiles!rides_owner_id_fkey(display_name), groups(name)').eq('id', id).maybeSingle(),
     sb.from('ride_tracks').select('data').eq('ride_id', id).maybeSingle(),
   ]);
   const ride = chk(r);
@@ -223,11 +224,23 @@ export async function updateRide(id, patch) { chk(await sb.from('rides').update(
 // tornare indietro) e si rifanno i massimi del giro. skip = [] rimette tutto.
 export async function skipLean(id, track, skip) {
   const data = { ...track, skip }; if (!skip.length) delete data.skip;
-  const st = stats(decode(data)); delete st.cum;
+  const samples = decode(data), st = stats(samples); delete st.cum;
   chk(await sb.from('ride_tracks').update({ data }).eq('ride_id', id));
-  chk(await sb.from('rides').update(st).eq('id', id));
+  // roads_v a zero: anche la piega sulle strade belle si ricalcola alla prossima apertura
+  chk(await sb.from('rides').update({ ...st, ...rideSummary(samples), roads_v: null }).eq('id', id));
   changed();
 }
+// Ciò che manca nella riga di un proprio giro (giri di prima del 23/12/2026): traccia leggera, curve, voto.
+export async function fillSummary(id, samples) {
+  const sum = rideSummary(samples);
+  chk(await sb.from('rides').update(sum).eq('id', id));
+  changed();
+  return sum;
+}
+// Tutti i propri giri con la traccia leggera (non in localStorage: pesano)
+export const mySketches = cached('mySketches', async () =>
+  chk(await sb.from('rides').select('id, title, place, started_at, distance_m, moving_s, max_lean_left, max_lean_right, curves, score, lean_typ, bike_id, sketch').eq('owner_id', me.id).order('started_at', { ascending: false }).limit(1000)),
+  { keep: false, max: 1, sig: d => String(d.length) + (d[0]?.id || '') + d.filter(r => r.sketch).length });
 export async function deleteRide(id) { chk(await sb.from('rides').delete().eq('id', id)); changed(); }
 export async function rideShares(id) {
   return chk(await sb.from('ride_shares').select('user_id, profiles(username, display_name)').eq('ride_id', id));
@@ -254,7 +267,7 @@ export async function saveRide({ id, t0, samples, title, visibility, group_id, s
     group_id: group_id || null, session_id: session_id || null, bike_id: bike_id || null,
     started_at: new Date(t0).toISOString(),
     ended_at: new Date(t0 + (samples.length ? samples[samples.length - 1].t : 0)).toISOString(),
-    ...st,
+    ...st, ...rideSummary(samples),
   };
   const track = encode(samples, t0, quality || null);
   // owner: sullo stesso telefono può poi accedere un altro account, che non deve caricarlo come suo
@@ -265,6 +278,16 @@ export async function saveRide({ id, t0, samples, title, visibility, group_id, s
 // Giri in attesa di caricamento dell'account attuale.
 export async function myPending() {
   return (await idb.allPending()).filter(p => !p.owner || p.owner === me.id);
+}
+// Cerca un posto per nome (un solo invio alla volta, quando si preme Cerca: lo chiede Nominatim)
+export async function findPlace(q) {
+  const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=it,sm,va,fr,ch,at,si&accept-language=it&addressdetails=1&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error('La ricerca dei posti non risponde: riprova tra poco.');
+  const seen = new Set();
+  return (await r.json()).map(j => {
+    const a = j.address || {}, name = j.name || a.village || a.town || a.city || String(j.display_name).split(',')[0];
+    return { name, sub: [a.county || a.province, a.state].filter(v => v && v !== name).join(', '), lat: +j.lat, lon: +j.lon };
+  }).filter(p => { const k = p.name + '|' + p.sub; return !seen.has(k) && seen.add(k); });
 }
 async function placeName(lat, lon) {
   try {
@@ -309,6 +332,34 @@ export function uploadPending() {
   return uploading;
 }
 window.addEventListener('online', () => uploadPending());
+
+// ------------------------------------------------------------ strade belle (catalogo in js/roads.js)
+// Numeri delle strade: chi ci è passato (giri pubblici), giudizi, i propri passaggi. Al massimo 100 per volta.
+export const roadsInfo = cached('roadsInfo', async ids => (ids.length ? chk(await sb.rpc('roads_info', { ids: ids.slice(0, 100) })) : []), { keep: false, max: 12 });
+export async function roadInfo(id) { return (me.id ? await roadsInfo([id]) : chk(await sb.rpc('roads_info', { ids: [id] })))[0] || null; }
+// Le strade fatte da me: { id: { n, lean, lean_max, score, last } }
+export const myRoads = cached('myRoads', async () => {
+  const rows = chk(await sb.from('road_rides').select('road_id, curves, lean, lean_max, score, rides!inner(owner_id, started_at)').eq('rides.owner_id', me.id).limit(5000)), out = {};
+  for (const r of rows) {
+    const o = out[r.road_id] ||= { n: 0, lean: 0, lean_max: 0, score: null, last: '' };
+    o.n++; o.lean = Math.max(o.lean, +r.lean); o.lean_max = Math.max(o.lean_max, +r.lean_max);
+    if (r.score != null) o.score = Math.max(o.score ?? 0, +r.score);
+    if (r.rides.started_at > o.last) o.last = r.rides.started_at;
+  }
+  return out;
+});
+// Strade riconosciute in un giro (roadsOf in js/roads.js): v = versione del catalogo con cui si è cercato
+export async function saveRoadRides(ride_id, found, v) {
+  chk(await sb.from('road_rides').delete().eq('ride_id', ride_id));
+  if (found.length) chk(await sb.from('road_rides').insert(found.map(f => ({ ride_id, road_id: f.r.id, dir: f.dir, curves: f.curves, lean: f.lean, lean_max: f.lean_max, score: f.score }))));
+  chk(await sb.from('rides').update({ roads_v: v }).eq('id', ride_id));
+  changed();
+}
+// Giudizio su una strada: patch { asphalt } o { traffic }, da 1 (peggio) a 3 (meglio)
+export async function reviewRoad(r, patch) {
+  chk(await sb.from('road_reviews').upsert({ road_id: r.id, user_id: me.id, name: r.name.slice(0, 120), lat: r.lat, lon: r.lon, updated_at: new Date().toISOString(), ...patch }));
+  changed();
+}
 
 // ------------------------------------------------------------ garage
 export const garage = cached('garage', async () => chk(await sb.rpc('my_garage')) || []);

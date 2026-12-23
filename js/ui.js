@@ -161,6 +161,9 @@ export const I = {
   plus: P('<path d="M12 5v14M5 12h14"/>'),
   pin: P('<path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>'),
   more: P('<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>'),
+  target: P('<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'),
+  close: P('<path d="M6 6l12 12M18 6L6 18"/>'),
+  swap: P('<path d="M7 4v14M3 14l4 4 4-4M17 20V6M13 10l4-4 4 4"/>'),
   trash: P('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'),
 };
 // Segno di Piega: scala graduata, ago e tacca rossa del massimo (generato da scripts/icone.mjs)
@@ -188,6 +191,15 @@ export function leanStrip(l, r, { label = '' } = {}) {
   if (L) s += `<rect x="${x(-L)}" y="11" width="${x(0) - x(-L)}" height="3" fill="var(--left)"/><line x1="${x(-L)}" x2="${x(-L)}" y1="1" y2="${H - 1}" stroke="var(--max)" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
   if (Rr) s += `<rect x="${x(0)}" y="11" width="${x(Rr) - x(0)}" height="3" fill="var(--right)"/><line x1="${x(Rr)}" x2="${x(Rr)}" y1="1" y2="${H - 1}" stroke="var(--max)" stroke-width="3" vector-effect="non-scaling-stroke"/>`;
   return `<svg class="strip" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${s}</svg>`;
+}
+
+// Forma di una strada o di un giro in piccolo: nord in alto, proporzioni vere (come la vedrebbe un drone).
+export function shape(line, { color = 'var(--text)', size = 56, w = 2.4 } = {}) {
+  if (!line?.length) return `<svg class="shape" viewBox="0 0 ${size} ${size}" aria-hidden="true"></svg>`;
+  const k = Math.cos(line[0][0] * Math.PI / 180), step = Math.max(1, Math.floor(line.length / 140)), P = line.filter((_, i) => i % step === 0 || i === line.length - 1).map(p => [p[1] * k, -p[0]]);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const m = 4, s = (size - 2 * m) / Math.max(x1 - x0, y1 - y0, 1e-9), ox = (size - (x1 - x0) * s) / 2, oy = (size - (y1 - y0) * s) / 2;
+  return `<svg class="shape" viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="M${P.map(([x, y]) => `${((x - x0) * s + ox).toFixed(1)} ${((y - y0) * s + oy).toFixed(1)}`).join('L')}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 
 // Computer: nessun puntatore "a dito" e nessun punto di tocco. Si guardano le capacità dello

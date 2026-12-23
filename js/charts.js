@@ -60,7 +60,8 @@ function picker(el, x, geo, onCursor) {
 }
 
 // xLabel: testo in basso a destra (predefinito: distanza in km); band: [x0, x1] zona evidenziata.
-export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel, band }) {
+// min: valore da cui parte la scala (predefinito: zero o il minimo, se è sotto zero).
+export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel, band, min }) {
   const cv = document.createElement('canvas');
   const line = document.createElement('i'); line.className = 'cur'; line.hidden = true;
   box.innerHTML = ''; box.append(cv, line);
@@ -84,7 +85,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel,
     for (const s of series) for (let i = 0; i < s.y.length; i++) { const v = s.y[i]; if (v == null || !isFinite(v)) continue; if (v < ymin) ymin = v; if (v > ymax) ymax = v; }
     if (!isFinite(ymin)) { ymin = 0; ymax = 1; }
     if (symmetric) { const m = Math.max(Math.abs(ymin), Math.abs(ymax), 1); ymin = -m; ymax = m; }
-    else { ymin = Math.min(0, ymin); }
+    else ymin = min ?? Math.min(0, ymin);
     if (ymax - ymin < 1e-6) ymax = ymin + 1;
     const X = v => L + (v / xmax) * pw, Y = v => T + ph - ((v - ymin) / (ymax - ymin)) * ph;
     const muted = css('--muted');

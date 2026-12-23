@@ -4,7 +4,9 @@ import { sb, me } from './api.js';
 import { $, esc, go, toast, I, LOGO, ago, setQuiet } from './ui.js';
 import { idb } from './idb.js';
 import { viewRecord, checkInterrupted, dashNotice } from './views/record.js';
-import { viewRides, viewRide, viewShared, viewExplore } from './views/rides.js';
+import { viewRides, viewRide, viewShared } from './views/rides.js';
+import { viewExplore } from './views/explore.js';
+import { viewRoad } from './views/road.js';
 import { viewGroups, viewGroup, viewJoin, viewSession } from './views/groups.js';
 import { viewHome, viewAuth, viewNotifications, viewSettings, viewAlert, viewFollow } from './views/misc.js';
 import { viewAdmin } from './views/admin.js';
@@ -32,7 +34,8 @@ const ROUTES = [
   [/^#\/giri$/, viewRides, 'rides'],
   [/^#\/giro\/([\w-]+)$/, viewRide, 'rides'],
   [/^#\/s\/([\w-]+)$/, viewShared, null, true],
-  [/^#\/esplora$/, viewExplore, 'explore'],
+  [/^#\/esplora(?:\/(anello|giri))?$/, viewExplore, 'explore'],
+  [/^#\/strada\/(\w+)$/, viewRoad, 'explore', true],
   [/^#\/gruppi$/, viewGroups, 'groups'],
   [/^#\/gruppo\/([\w-]+)$/, viewGroup, 'groups'],
   [/^#\/entra\/([\w-]+)$/, viewJoin, 'groups'],

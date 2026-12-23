@@ -3,6 +3,7 @@
 import { decodeLine } from './polyline.js';
 import { dist, bearing, curves as curvesOf } from './track.js';
 import { rideScore } from './score.js';
+import { connect } from './roadnet.js';
 
 const BASE = 'data/strade/';
 export const CATALOG_V = 1;             // cambia quando si rifà il catalogo: i giri si ricontrollano
@@ -46,8 +47,9 @@ export function near(list, lat, lon, km, sort = 'best') {
 
 // ------------------------------------------------------------------ «Portami a curvare»: giro ad anello
 // Mette in fila da una a quattro strade belle partendo e tornando al punto, restando attorno ai km
-// chiesti. I collegamenti sono stime: linea d'aria × 1,35 (la strada vera la sceglie il navigatore).
-export const LINK = 1.35;
+// chiesti. I collegamenti qui sono stime (linea d'aria × 1,55, la media vista sulle strade vere fra monti e
+// pianura): i conti giusti li fa linkLoop con le strade.
+export const LINK = 1.55;
 export async function loops(list, lat, lon, km, { max = 3 } = {}) {
   const reach = km / 2 / LINK, cand = near(list, lat, lon, reach).slice(0, 60);
   await roadLines(cand.map(c => c.r));
@@ -87,7 +89,30 @@ export function roadPoints(r, rev = false, mid = 1) {
   for (let k = 1; k <= mid; k++) out.push(L[Math.round((L.length - 1) * k / (mid + 1))]);
   return [...out, L[L.length - 1]];
 }
-export const loopLine = l => l.stops.flatMap(s => (s.rev ? s.r.line.slice().reverse() : s.r.line));
+const lineOf = s => (s.rev ? s.r.line.slice().reverse() : s.r.line);
+const lenOf = L => { let m = 0; for (let i = 1; i < L.length; i++) m += dist(L[i - 1][0], L[i - 1][1], L[i][0], L[i][1]); return m; };
+// Anello con i collegamenti sulla strada vera (js/roadnet.js; load carica un riquadro di mappa). Aggiunge
+// a l: legs = [{ line, road: indice della tappa oppure null se è un collegamento, est: true se in linea
+// d'aria }], km e ore di guida (stima: velocità tipiche per tipo di strada, soste escluse).
+export async function linkLoop(l, home, load) {
+  const L = l.stops.map(lineOf), pairs = [];
+  let at = home; for (const s of L) { pairs.push([at, s[0]]); at = s[s.length - 1]; } pairs.push([at, home]);
+  const got = await connect(pairs, load), legs = []; let m = 0, sec = 0;
+  pairs.forEach(([a, b], i) => {
+    const r = got[i]; if (r) { m += r.m; sec += r.s; legs.push({ line: r.line, road: null }); }
+    else { const d = dist(a[0], a[1], b[0], b[1]) * LINK; m += d; sec += d / 13; legs.push({ line: [a, b], road: null, est: true }); }
+    if (i < L.length) { const d = l.stops[i].r.km * 1000; m += d; sec += d / 12.5; legs.push({ line: L[i], road: i }); }
+  });
+  return Object.assign(l, { legs, km: Math.round(m / 1000), hours: sec / 3600, exact: legs.every(q => !q.est) });
+}
+export const loopLine = l => (l.legs ? l.legs.flatMap(q => q.line) : l.stops.flatMap(lineOf));
+// Punti per il navigatore lungo tutto l'anello: ingresso, metà e uscita di ogni strada (al massimo 9), poi casa
+export function loopPoints(l, home) {
+  const per = l.stops.length > 3 ? 2 : 3, out = [];
+  for (const s of l.stops) { const q = lineOf(s); out.push(q[0]); if (per === 3) out.push(q[q.length >> 1]); out.push(q[q.length - 1]); }
+  return [...out.slice(0, 9), home];
+}
+export { lenOf };
 
 // ------------------------------------------------------------------ navigatore
 // Indirizzi universali: aprono l'app se c'è, altrimenti il sito. Nessuna informazione sul telefono.
