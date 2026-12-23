@@ -264,7 +264,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     const lag = snap || reducedMotion() ? 1 : 1 - Math.exp(-dt * speed() * 3.2); cy += (p.hd - cy) * lag;
     cam.up.set(0, 1, 0); me.rider.head.visible = k !== 'helmet' || film_; if (me.screen) me.screen.visible = me.rider.head.visible;
     if (k === 'helmet' && !film_) {
-      scale.root.visible = axis.root.visible = false; me.root.updateMatrixWorld(true); v3.set(0, 0.06, 0.03); me.rider.head.localToWorld(v3);
+      scale.fade(0); axis.fade(0); me.root.updateMatrixWorld(true); v3.set(0, 0.06, 0.03); me.rider.head.localToWorld(v3);
       const g = gaze(A, p.i, 0, p.hd) * 0.5, h = p.hd + orb.yaw + g, [fx, fz] = fwd(h), [rx, rz] = right(h), r = p.lean * RAD * 0.5;
       aim.set(v3.x + fx * 10, v3.y - 5.6 + Math.tan(grade) * 10 - orb.pitch * 8, v3.z + fz * 10); wide(cam.aspect < 1.15 ? 88 : 78, 0.1);      // in basso si vedono strumento, manubrio e braccia
       cam.up.set(rx * Math.sin(r), Math.cos(r), rz * Math.sin(r)); cam.position.copy(v3); cam.lookAt(aim); snap = false; return;
@@ -274,7 +274,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     const [yaw, el, high, across, fov, lk] = film_ ? filmShot() : SHOT[k], frame = Math.max(high, across / cam.aspect) * (duo && k !== 'drone' ? 1.1 + duo * 0.12 : 1), dist = frame / 2 / Math.tan(fov * RAD / 2); wide(fov, Math.min(3, dist * 0.2));
     const h = cy + yaw + orb.yaw, off = Math.abs(yaw + orb.yaw), flat = Math.max(0, 1 - off / 0.9), e = Math.max(-0.05, Math.min(1.5, el + orb.pitch - (dist < 20 ? grade * 0.7 * flat : 0))), d = dist * orb.zoom, [fx, fz] = fwd(h), [ax, az] = fwd(cy);
     const ahead = lk * flat;      // girando attorno si guarda la moto, non la strada davanti
-    const front = Math.cos(yaw + orb.yaw) < 0; scale.root.visible = dist * orb.zoom < 40 && Math.abs(Math.cos(yaw + orb.yaw)) > 0.4; scale.root.children[0].scale.x = front ? -1 : 1; axis.root.visible = scale.root.visible;      // di fronte i numeri si leggerebbero allo specchio
+    const front = Math.cos(yaw + orb.yaw), seen = dist * orb.zoom < 40 ? Math.max(0, Math.min(1, (Math.abs(front) - 0.4) / 0.25)) : 0; scale.fade(seen); axis.fade(seen); scale.root.children[0].scale.x = front < 0 ? -1 : 1;      // di fronte i numeri si leggerebbero allo specchio
     const [sx, sz] = right(p.hd), lean = Math.sin(p.lean * RAD) * (k === 'drone' && !film_ ? 0 : 0.4), cx = at.x + sx * lean, cz = at.z + sz * lean;      // in piega il pilota sta tutto da una parte: al centro c'è lui, non le gomme
     aim.set(cx + ax * ahead, at.y + 0.86 + Math.tan(grade) * ahead, cz + az * ahead);
     eye.set(cx - fx * Math.cos(e) * d, at.y + 0.6 + Math.sin(e) * d, cz - fz * Math.cos(e) * d);

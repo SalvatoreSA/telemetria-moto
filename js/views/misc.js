@@ -32,7 +32,7 @@ export async function viewAuth(app) {
   let mode = 'login';
   app.innerHTML = `<div class="auth"><div class="aform"><div class="logo">${LOGO}</div><h1>Piega</h1>
       <p class="lead">Quanto pieghi, misurato dal telefono sul manubrio. Gratis.</p><div id="abox"></div></div>
-    <section class="pitch" aria-label="Che cosa fa Piega"><video src="media/piega.mp4" poster="media/piega.jpg" preload="none" controls playsinline aria-label="Piega in un minuto"></video>
+    <section class="pitch" aria-label="Che cosa fa Piega"><video src="media/piega.mp4" poster="media/piega.jpg" preload="none" controls playsinline aria-label="Piega in 39 secondi"></video>
       ${say(PITCH)}</section></div>`;
   const draw = () => {
     $('#abox').innerHTML = `<div class="seg" role="group" aria-label="Accesso">${[['login', 'Accedi'], ['signup', 'Crea account']].map(([k, t]) => `<button data-m="${k}" class="${mode === k ? 'on' : ''}" aria-pressed="${mode === k}">${t}</button>`).join('')}</div>

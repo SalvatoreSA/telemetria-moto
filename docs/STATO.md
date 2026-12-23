@@ -118,7 +118,7 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
     luce dell'ora del giro.
   - **Revisione dell'interfaccia**: navigazione, preparazione del giro, pagina del giro e impostazioni rifatte per un'app più grande.
   - **Senza rete**: gli ultimi 12 giri aperti si rivedono; l'app non resta in attesa più di 5 secondi.
-  - **Video di presentazione** (76 s, `media/piega.mp4`), anche nella pagina di accesso.
+  - **Video di presentazione** (`media/piega.mp4`), anche nella pagina di accesso; rifatto da capo con la v44.
   **Mai provati su un telefono vero o in moto**: fantasma, replay 3D (fluidità), voce fra piloti (consumo, interfono, rete mobile), video della curva su
   iPhone, calibrazione automatica, foto dalla galleria. La prova del backoffice nel browser non è stata rifatta (vedi `docs/OPERAZIONI.md`).
 
@@ -162,7 +162,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
     e se non si riesce il cruscotto lo dice (`js/awake.js`). **Da confermare su un iPhone vero**: lo dice la riga «schermo» di `test/replay.mjs` sulla prossima registrazione.
   - **Replay 3D come foglio di misura**: via case, alberi, cielo e sole; carta, strada larga il giusto, quadretti, tacche e curve di livello, obiettivo lungo, colori e
     caratteri dell'app (`js/world3d.js`). **Moto e pilota rifatti come una tavola d'officina** (`js/ink3d.js`, `js/bike3d.js`, `js/rider3d.js`): telaio, motore, sospensioni e ruote
-    veri, contorno a inchiostro, una linea ogni 10 cm, asse della moto e baricentro del pilota segnati. Le icone del garage sono lo stesso disegno.
+    veri, contorno a inchiostro, una linea ogni 10 cm, asse della moto e baricentro del pilota segnati. Le icone del garage sono lo stesso disegno. Fra un braccio di
+    tornante e l'altro il terreno scende lungo una scarpata: prima saltava, e lungo i muri restavano dei denti. I muri sono di carta, con una riga a ogni metro.
   - **Quanto ti sporgi**: centimetri del corpo all'interno della curva, dall'accelerometro (`js/body.js`, `docs/SENSORI.md`): nella scheda «Guida», nella frase di ogni
     curva, nel replay (il pilota si sposta di quei centimetri), nell'analisi AI. Sui tre giri veri con diagnostica: +1,5, +1,2 e +5,5 cm, ±4. **Mai confrontato con un video.**
   - **Come ci si muove**: Indietro riporta alla pagina di prima, nello stesso punto, con la stessa scheda e gli stessi filtri; durante il giro non lo chiude più; la scheda
@@ -178,8 +179,9 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   - **Prove nuove**: parte `flusso` dell'e2e, 8 controlli nel simulatore, 10 nelle tracce sul corpo del pilota e 4 sullo schermo acceso con un telefono finto.
     `test/perf.cjs` si fermava a metà da alcune versioni (cercava comandi spostati): rifatto sulle pagine di adesso. `scripts/controlla.mjs` trova anche una funzione usata senza
     importarla: il file si carica lo stesso, e si rompe solo quando qualcuno ci passa.
-  - **Video di presentazione** rifatto dove c'era il 3D (inizio, replay, fine): scene girate dal replay di adesso, con in più «E quanto ti sporgi». Musica e resto sono
-    quelli di prima.
+  - **Video di presentazione rifatto da capo** (39 s invece di 76): una frase semplice per scena, il 3D di adesso, cruscotto e pagine veri, musica nuova scritta apposta
+    (nessun diritto di altri). Orizzontale 1920×1080 e verticale 1080×1920 per la pubblicità; nel repository c'è solo l'orizzontale leggero. I giri che si vedono sono
+    simulati su strade vere (Muraglione e Stelvio), ed è scritto nel video.
 
 ## Rimandato (deciso dal proprietario)
 

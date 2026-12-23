@@ -14,7 +14,7 @@ const E = 4096, LEN = 2500, MARGIN = 500, SIDE = 320, RAD = Math.PI / 180;
 const LAYERS = ['transportation', 'water', 'place', 'mountain_peak'];
 export const CREDIT = '© OpenStreetMap, OpenFreeMap, Mapterhorn';
 // i colori della carta (css/app.css, :root): il 3D non legge le variabili
-export const INK = { paper: '#f7f7f4', text: '#111214', muted: '#66686d', grid: '#e0e0da', tick: '#c4c4be', tick2: '#8f9196', left: '#1c66d0', right: '#a85200', max: '#ff2a3d', road: '#b9bbb9', other: '#e3e3de', side: '#ecece7', wall: '#d3d3cd', line: '#ffffff', water: '#dfe5ea' };
+export const INK = { paper: '#f7f7f4', text: '#111214', muted: '#66686d', grid: '#e0e0da', tick: '#c4c4be', tick2: '#8f9196', left: '#1c66d0', right: '#a85200', max: '#ff2a3d', road: '#b9bbb9', other: '#e3e3de', side: '#ecece7', line: '#ffffff', water: '#dfe5ea' };
 const ROADS = /^(motorway|trunk|primary|secondary|tertiary|minor|service|track|raceway|busway)$/;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 
@@ -33,7 +33,7 @@ export class World {
   mats() {
     const lam = (color, o = {}) => new T.MeshLambertMaterial({ color, side: T.DoubleSide, ...o }), flat = (color, o = {}) => new T.MeshBasicMaterial({ color, side: T.DoubleSide, ...o }), over = k => ({ polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -2 * k });
     this.M = {
-      road: lam(INK.road), other: lam(INK.other, over(1)), side: lam(INK.side), wall: lam(INK.wall), line: flat(INK.line, over(2)), edge: flat(INK.tick2, over(1)), tick: flat(INK.text, over(1)),
+      road: lam(INK.road), other: lam(INK.other, over(1)), side: lam(INK.side), line: flat(INK.line, over(2)), edge: flat(INK.tick2, over(1)), tick: flat(INK.text, over(1)),
       vc: flat('#fff', { vertexColors: true, ...over(3) }), fan: flat('#fff', { vertexColors: true, transparent: true, opacity: 0.95 }), veil: flat('#fff', { vertexColors: true, transparent: true, opacity: 0.13, depthWrite: false }),
       text: flat(INK.muted, { map: digits(), transparent: true, depthWrite: false, ...over(2) }),
     };
@@ -59,14 +59,21 @@ export class World {
     let h = this.dem(x, z); if (isNaN(h)) h = this.dem(x, z, 9); h = isNaN(h) ? null : h - this.base;
     const r = far ? null : this.nearRoad(x, z);
     if (h == null) return r ? r.y - 0.3 - 0.02 * r.d : this.lastY ?? 0;
-    if (!r || r.lv) return r?.lv < 0 ? h : r?.lv > 0 && r.d < 9 ? Math.min(h, r.y - 1.2) : h;
-    // fra due bracci di tornante vince il più basso: quello sopra sta sul suo muro
-    return Math.min(r.low - 0.3, r.y - 0.3 + (h - r.y + 0.3) * ease((r.d - r.hw - 6) / 24));
+    if (!r) return h;
+    h = Math.min(r.top, Math.max(r.bed, h)); return r.lv > 0 && r.d < 9 ? Math.min(h, r.y - 1.2) : h;
   }
+  // Scavo e riporto: ogni strada tiene il terreno a filo per qualche metro, poi lo lascia tornare al suo posto lungo una scarpata sempre
+  // più ripida. Fra due bracci di tornante vince quello sotto, e quello sopra sta sul suo muro. Prima lì il terreno saltava da un braccio
+  // all'altro, e lungo i muri restavano dei denti.
   nearRoad(x, z) {
-    const C = 24, cx = Math.floor(x / C), cz = Math.floor(z / C); let b = null, bd = 48 * 48, low = Infinity;
-    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const l = this.hash.get((cx + i) * 1e6 + cz + j); if (l) for (const p of l) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < bd) { bd = d; b = p; } if (!p[4] && p[2] < low && d < (p[3] + 7.2) ** 2) low = p[2]; } }
-    return b && { y: b[2], hw: b[3], lv: b[4], d: Math.sqrt(bd), low };
+    const C = 24, cx = Math.floor(x / C), cz = Math.floor(z / C); let b = null, bd = 48 * 48, top = Infinity, bed = -Infinity;
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const l = this.hash.get((cx + i) * 1e6 + cz + j); if (l) for (const p of l) {
+      const dx = x - p[0], dz = z - p[1], d = dx * dx + dz * dz; if (d < bd) { bd = d; b = p; } if (p[4] || d > 48 * 48) continue;
+      // i punti stanno ogni 3 m: la distanza si misura dalla strada, non dal punto
+      const s = Math.sin(p[5]), c = Math.cos(p[5]), a = Math.max(0, Math.abs(dx * s - dz * c) - 1.6), e = Math.max(0, Math.sqrt((dx * c + dz * s) ** 2 + a * a) - p[3] - 5), q = 0.25 * e + 0.06 * e * e;
+      if (p[2] + q < top) top = p[2] + q; if (p[2] - q > bed) bed = p[2] - q;
+    } }
+    return b && { y: b[2], hw: b[3], lv: b[4], d: Math.sqrt(bd), top: top - 0.3, bed: bed - 0.3 };
   }
   // la stessa superficie del terreno disegnato vicino (maglia di 5 m a triangoli)
   surface(x, z) { const s = NEAR, i = Math.floor(x / s), j = Math.floor(z / s), u = x / s - i, v = z / s - j, h = (a, b) => this.groundAt(i + a, j + b); return u + v < 1 ? h(0, 0) * (1 - u - v) + h(1, 0) * u + h(0, 1) * v : h(1, 1) * (u + v - 1) + h(0, 1) * (1 - u) + h(1, 0) * (1 - v); }
@@ -156,7 +163,7 @@ export class World {
     ribbon(q => [-q.w, 0], q => [q.w, 0], M.road).receiveShadow = true;
     for (const s of [-1, 1]) {
       const a = q => [s * q.w, 0], b = q => [s * (q.w + 0.9), -0.22]; (s < 0 ? ribbon(b, a, M.side) : ribbon(a, b, M.side)).receiveShadow = true;
-      ribbon(b, q => [s * (q.w + 1.25), -7], M.wall, null, q => !A.lv[q.i]);                 // muro: si vede solo dove il terreno scende
+      ribbon(b, q => [s * (q.w + 1.4), -12], M.wall, null, q => !A.lv[q.i]);                 // muro: si vede solo dove il terreno scende
       ribbon(q => [s * (q.w - 0.2) - 0.06, 0.012], q => [s * (q.w - 0.2) + 0.06, 0.012], M.line);
       ribbon(q => [s * q.w - 0.025, 0.012], q => [s * q.w + 0.025, 0.012], M.edge);
     }
@@ -219,8 +226,8 @@ export class World {
   land() {
     this.gmemo = new Map(); const c = k => { const q = new T.Color(INK[k]); return new T.Vector3(q.r, q.g, q.b); };
     this.uni = { uAlt: { value: 0 }, uAt: { value: new T.Vector2() }, uFine: { value: 1 }, uGrid: { value: c('grid') }, uTick: { value: c('tick') }, uTick2: { value: c('tick2') } };
-    const mat = new T.MeshLambertMaterial({ color: INK.paper });
-    mat.onBeforeCompile = s => {
+    // i muri sono della stessa carta, con una riga a ogni metro di altezza
+    const sheet = wall => { const mat = new T.MeshLambertMaterial({ color: INK.paper, side: wall ? T.DoubleSide : T.FrontSide }); mat.customProgramCacheKey = () => wall ? 'muro' : 'foglio'; mat.onBeforeCompile = s => {
       Object.assign(s.uniforms, this.uni);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
@@ -229,8 +236,8 @@ export class World {
         .replace('#include <color_fragment>', `#include <color_fragment>
           float r = length(vW.xz - uAt), uno = max(riga(vW.x, 0.1), riga(vW.z, 0.1)) * (1.0 - smoothstep(12.0, 34.0, r)) * uFine, dieci = max(riga(vW.x / 10.0, 0.25), riga(vW.z / 10.0, 0.25)) * (1.0 - smoothstep(120.0, 420.0, r));
           diffuseColor.rgb = mix(diffuseColor.rgb, uGrid, uno); diffuseColor.rgb = mix(diffuseColor.rgb, uTick, dieci * 0.8);
-          float a = vW.y + uAlt, m = smoothstep(0.4, 1.6, a) * step(1e-7, fwidth(a)) * smoothstep(14.0, 40.0, r); diffuseColor.rgb = mix(diffuseColor.rgb, uTick2, max(riga(a / 10.0, 0.2) * 0.4, riga(a / 50.0, 0.7) * 0.8) * m);`);
-    };
+          float a = vW.y + uAlt, m = smoothstep(0.4, 1.6, a) * step(1e-7, fwidth(a)) * smoothstep(14.0, 40.0, r); diffuseColor.rgb = mix(diffuseColor.rgb, uTick2, max(riga(a / 10.0, 0.2) * 0.4, riga(a / 50.0, 0.7) * 0.8) * m);${wall ? '\n          diffuseColor.rgb = mix(diffuseColor.rgb, uTick2, riga(a, 0.1) * 0.55);' : ''}`);
+    }; return mat; }, mat = sheet(false); this.M.wall = sheet(true);
     const grid = n => { const g = new T.BufferGeometry(), ix = []; g.setAttribute('position', new T.BufferAttribute(new Float32Array((n + 1) ** 2 * 3), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array((n + 1) ** 2 * 3), 3)); for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const a = r * (n + 1) + c, b = a + n + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); } g.setIndex(ix); const m = new T.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); return m; };
     this.lnear = grid(80); this.lmid = grid(64); this.lfar = grid(64); this.landMat = mat;
   }

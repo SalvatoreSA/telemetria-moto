@@ -219,6 +219,7 @@ export function makeAxis(ink = '#111214') {
     root,
     // cg: baricentro del corpo (js/rider3d.js); px: metri per punto dello schermo, così i tratti restano sottili a ogni distanza
     set(cg, px) { axis.scale.x = px * 1.1; axis.position.z = arm.position.z = dot.position.z = cg.z; arm.position.set(cg.x / 2, cg.y, cg.z); arm.scale.set(Math.abs(cg.x), px * 1.6, 1); dot.position.set(cg.x, cg.y, cg.z); },
+    fade(v) { root.visible = v > 0.01; mat.opacity = 0.75 * v; dot.material.opacity = v; },
     dispose() { g.dispose(); arm.geometry.dispose(); mat.dispose(); map.dispose(); dot.material.dispose(); },
   };
 }
@@ -241,6 +242,8 @@ export function makeScale({ left, right, max, ink, tick }) {
     root,
     // piega adesso e massimo tenuto della curva (0 = fuori dalle curve: niente tacca)
     set(l, m) { const a = Math.min(60, Math.abs(l)); ag.setDrawRange(0, Math.round(a * 2) * 6); arc.scale.x = l < 0 ? -1 : 1; arc.material.color.copy(l < 0 ? cL : cR); needle.rotation.z = -Math.max(-60, Math.min(60, l)) * RAD; top.visible = !!m; top.rotation.z = -m * RAD; },
+    // girando di fianco si vedrebbe di taglio: sfuma prima
+    fade(v) { root.visible = v > 0.01; for (const o of [disc, arc, needle, top]) o.material.opacity = v; },
     dispose() { map.dispose(); root.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); },
   };
 }

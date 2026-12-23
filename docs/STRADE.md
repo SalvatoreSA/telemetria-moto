@@ -64,7 +64,10 @@ accennate, l'acqua, il rilievo a curve di livello. Tutto è in metri (1 unità =
 - **Stimato**: di quanto si sporge il pilota (`docs/SENSORI.md`).
 - **Disegno nostro**: larghezza dell'asfalto (tipica per tipo di strada: la mappa quasi mai la dice), posizione nella corsia, il gesto con cui il pilota
   arriva a sporgersi di quei centimetri. Lo dice anche l'app, sotto i comandi.
-- **La scala si legge**: quadretti da 1 e 10 m sulla carta, tacche ogni 10 m sul bordo della strada, chilometri scritti a terra, righello nella mappa piccola.
+- **La scala si legge**: quadretti da 1 e 10 m sulla carta, tacche ogni 10 m sul bordo della strada, chilometri scritti a terra, righello nella mappa piccola. Sui muri una riga a ogni metro.
+- **Il terreno accanto alla strada** (`ground` e `nearRoad`): il rilievo ha un punto ogni 13 m e taglia la strada, quindi vicino all'asfalto si corregge come si fa
+  in cantiere, scavo e riporto. Ogni strada lo tiene a filo per 5 m e poi lo lascia tornare al suo posto lungo una scarpata sempre più ripida; dove due bracci di
+  tornante si contendono lo stesso punto vince quello sotto, e quello sopra sta sul suo muro. La distanza si misura dalla strada, non dal punto più vicino della traccia.
 
 ### Perché non ci sono più case, alberi e cielo (dicembre 2026)
 
