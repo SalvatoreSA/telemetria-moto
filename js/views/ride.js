@@ -474,9 +474,11 @@ function renderRide(app, { ride, track, pending, shared }) {
 
   // ------------------------------------------------------------------ replay 3D (si scarica solo quando serve)
   async function replay(b, film = false) {
-    b.disabled = true;
+    // data-busy: se intanto arrivano dati nuovi la pagina non si ridisegna (js/app.js), se no il tocco andrebbe perso. Il giro a confronto
+    // che si sta ancora scaricando si aspetta, ma non più di qualche secondo: con una rete lenta il replay parte senza
+    b.disabled = true; b.dataset.busy = '1';
     try {
-      const [{ openReplay }] = await Promise.all([import('../replay3d.js'), cmpBack]);
+      const [{ openReplay }] = await Promise.all([import('../replay3d.js'), Promise.race([cmpBack, new Promise(r => setTimeout(r, 6000))])]);
       if (dead) return;
       if (!cv) findCurves();
       r3 = openReplay({
@@ -490,7 +492,7 @@ function renderRide(app, { ride, track, pending, shared }) {
         }).catch(() => { toast($t('Elenco non disponibile: riprova quando hai rete.')); res(null); })) : null,
       });
     } catch (e) { console.warn('replay', e); toast($t('Il replay 3D non si è caricato: riprova quando hai rete.')); }
-    b.disabled = false;
+    b.disabled = false; delete b.dataset.busy;
   }
   return () => { dead = true; r3?.destroy(); gain?.destroy(); detail.forEach(c => c.destroy()); gg?.destroy(); rib?.destroy(); map?.remove(); };
 }

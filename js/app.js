@@ -166,8 +166,8 @@ let routeSeq = 0, drawnSeq = 0;
 // Se arrivano mentre la pagina si sta ancora preparando (una sua lettura è più lenta delle altre),
 // si aspetta che sia pronta: altrimenti resterebbe a schermo coi dati vecchi.
 let shownReads = new Set(), loadingReads = null, late = false, softT = null;
-// non mentre si scrive, si registra o c'è un pannello aperto: i dati nuovi si vedranno alla prossima apertura
-const busy = () => !!document.querySelector('.dash:not(.follow), .sheet, .r3d, [data-radio]:not([data-radio=off])') || !!document.activeElement?.matches?.('input, textarea, select');
+// non mentre si scrive, si registra o c'è un pannello aperto (o si sta aprendo: data-busy): i dati nuovi si vedranno alla prossima apertura
+const busy = () => !!document.querySelector('.dash:not(.follow), .sheet, .r3d, [data-busy], [data-radio]:not([data-radio=off])') || !!document.activeElement?.matches?.('input, textarea, select');
 // (piegatema: il telefono è passato al tema scuro o ne è uscito, e i grafici hanno i colori di prima)
 addEventListener('piegatema', () => redrawSoon());
 export function redrawSoon() { clearTimeout(softT); softT = setTimeout(() => { if (!loadingReads && !busy()) route({ soft: true }); }, 60); }

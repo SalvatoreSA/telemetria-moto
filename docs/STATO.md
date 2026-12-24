@@ -1,7 +1,7 @@
 # Stato del progetto
 
 Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 24/12/2026
-(v46 pubblicata il 24/12/2026).
+(v47 pubblicata il 24/12/2026, poche ore dopo la v46).
 
 ## Fatto e pubblicato
 
@@ -200,7 +200,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
     casco e gli avvisi, che arrivano nella lingua di chi li riceve. Restano in italiano il backoffice e i nomi delle strade. **Le traduzioni non le ha rilette
     nessuno di madrelingua**, e la voce nelle altre lingue dipende da quelle installate sul telefono.
   - Database (`20261224100000_coach_e_lingua.sql`): tabella privata `ride_coach`, colonna `profiles.lang`, avvisi di `delete_my_account` nella lingua di chi li riceve.
-  - Difetto trovato dalle prove: «Rivedi in 3D» toccato mentre il confronto si stava caricando partiva senza il giro a confronto. Ora lo aspetta.
+  - Difetto trovato dalle prove: «Rivedi in 3D» toccato mentre il confronto si stava caricando partiva senza il giro a confronto. Ora lo aspetta, al massimo sei
+    secondi. Aspettando, però, dati nuovi potevano ridisegnare la pagina e il tocco andava perso: visto provando il sito vero, corretto con la v47 (`data-busy`).
   - Prove nuove: `coach` e `aspetto` nell'e2e, `FINTA=1` (una lingua che non esiste: trova le parole che non passano dalle traduzioni).
   - Resta: la tabella `ai_analyses` (5 righe, le analisi vecchie) è ferma: si toglie quando lo dice il proprietario.
 
