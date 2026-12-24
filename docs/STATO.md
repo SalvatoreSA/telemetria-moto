@@ -1,7 +1,7 @@
 # Stato del progetto
 
-Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 24/12/2026
-(v47 pubblicata il 24/12/2026, poche ore dopo la v46; la v48, col video nuovo, è pronta nel ramo e aspetta il via del proprietario).
+Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 25/12/2026
+(v48 pubblicata il 25/12/2026: il video di presentazione nuovo).
 
 ## Fatto e pubblicato
 
@@ -205,14 +205,12 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   - Prove nuove: `coach` e `aspetto` nell'e2e, `FINTA=1` (una lingua che non esiste: trova le parole che non passano dalle traduzioni).
   - Resta: la tabella `ai_analyses` (5 righe, le analisi vecchie) è ferma: si toglie quando lo dice il proprietario.
 
-- **Video di presentazione con le riprese vere (24/12/2026, v48, **non ancora pubblicato**)**, chiesto dal proprietario: un minuto e mezzo, orizzontale e verticale, con la voce.
-  - **Da fare alla pubblicazione**: `media/piega.mp4` e `media/piega.jpg` nuovi. Qui ci sono ancora quelli da 39 secondi, perché i nuovi mostrano riprese del proprietario e il
-    repository è pubblico: testi, sottotitoli e versione di questo ramo vanno su `main` solo insieme a loro.
+- **Video di presentazione con le riprese vere (25/12/2026, v48)**, chiesto dal proprietario: un minuto e mezzo, orizzontale e verticale, con la voce.
   - Le scene del suo giro si alternano a quelle dell'app; in apertura il cruscotto gira sullo schermo del telefono ripreso sul manubrio (aggiunto al montaggio, e c'è scritto).
     I 14° dell'apertura sono la piega di quella curva, misurata dalla strada che scorre. Restano fuori velocità alte, targhe e cartelli che dicono dove.
   - Voce sintetica scelta fra tre provini, musica e suoni scritti nel codice. Nella pagina di accesso c'è l'orizzontale, coi sottotitoli nella lingua dell'app
     (`media/piega.<lingua>.vtt`); il verticale non sta nel repository. Come si rifà: `docs/OPERAZIONI.md`.
-  - Le riprese originali sono del proprietario e stanno solo sul suo computer.
+  - Pubblicato col via del proprietario, perché mostra riprese sue. Gli originali stanno solo sul suo computer.
 
 ## Rimandato (deciso dal proprietario)
 
