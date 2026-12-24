@@ -123,7 +123,15 @@ ok('A (stesso telefono, dopo) prende l\'iscrizione', !(await A2.rpc('claim_push_
 ok('l\'iscrizione ora è di A', rows(await A2.from('push_subscriptions').select().eq('endpoint', ep)) === 1);
 ok('B non la vede più', rows(await B.from('push_subscriptions').select().eq('endpoint', ep)) === 0);
 ok('senza accesso non si iscrive', !!(await anon.rpc('claim_push_subscription', sub)).error);
+ok('l\'iscrizione passa solo dalla funzione, che controlla l\'indirizzo', !!(await A2.from('push_subscriptions').insert({ user_id: a.id, endpoint: 'http://localhost/x', p256dh: 'x', auth: 'x' })).error
+  && !!(await A2.from('push_subscriptions').update({ endpoint: 'http://localhost/x' }).eq('endpoint', ep)).error);
 await A2.from('push_subscriptions').delete().eq('endpoint', ep);
+ok('tolta dal telefono, non c\'è più', rows(await A2.from('push_subscriptions').select().eq('endpoint', ep)) === 0);
+
+// ---------------------------------------------------------------- analisi AI e chi non è entrato
+ok('le analisi non si cancellano (il limite al giorno le conta)', !!(await A2.from('ai_analyses').delete().eq('owner_id', a.id)).error);
+ok('né si scrivono dall\'app, ma si leggono', !!(await A2.from('ai_analyses').insert({ owner_id: a.id, kind: 'history', text: 'x' })).error && !(await A2.from('ai_analyses').select('id')).error);
+for (const t of ['rides', 'alerts', 'live_positions', 'notifications', 'profiles']) ok(`senza account non si scrive in ${t}`, (await anon.from(t).delete().eq('created_at', now)).error?.code === '42501' || (await anon.from(t).insert({})).error?.code === '42501');
 
 // ---------------------------------------------------------------- tolto dal gruppo: non si rientra da soli
 {
@@ -220,6 +228,11 @@ await A2.from('rides').delete().eq('id', rb); await B.from('rides').delete().eq(
   await A2.from('rides').update({ link_shared: true }).eq('id', rid);
   const tok2 = (await A2.from('rides').select('share_token').eq('id', rid).single()).data.share_token, opens = async t => rows(await anon.rpc('get_shared_ride', { token: t })) === 1;
   ok('rimesso il link, quello mandato prima non torna valido', tok2 !== tok && await opens(tok2) && !(await opens(tok)));
+  await A2.from('rides').update({ link_shared: false }).eq('id', rid);
+  const tok3 = (await A2.from('rides').select('share_token').eq('id', rid).single()).data.share_token; await A2.from('rides').update({ link_shared: true }).eq('id', rid);
+  const tok4 = (await A2.from('rides').select('share_token').eq('id', rid).single()).data.share_token;
+  ok('un link letto quando era chiuso non vale quando si apre', tok3 !== tok4 && await opens(tok4) && !(await opens(tok3)));
+  await A2.from('rides').update({ title: 'Titolo nuovo' }).eq('id', rid); ok('cambiare il titolo non cambia il link', await opens(tok4));
   await A2.from('rides').update({ link_shared: false }).eq('id', rid);
   const at = async () => (await A2.from('ride_photos').select('id, t_ms, lat').eq('path', path).single()).data, ph = await at();
   ok('A sposta la foto in un altro punto del giro', !(await A2.from('ride_photos').update({ t_ms: 5000, lat: 44, lon: 11 }).eq('id', ph.id)).error && (await at()).t_ms === 5000);

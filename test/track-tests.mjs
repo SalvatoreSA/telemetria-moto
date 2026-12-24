@@ -468,6 +468,8 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   performance.now = real.now; globalThis.fetch = real.fetch; delete globalThis.document; delete globalThis.localStorage; delete navigator.wakeLock;
 }
 
+{ const { curvesText } = await import('../js/ui.js'); check('«1 curva», non «1 curve»', curvesText(1) === '1 curva' && curvesText(0) === '0 curve' && curvesText(78) === '78 curve'); }
+
 const fails = results.filter(r => !r.ok).length;
 console.log(`\n${results.length - fails}/${results.length} controlli superati`);
 process.exit(fails ? 1 : 0);

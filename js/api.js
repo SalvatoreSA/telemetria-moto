@@ -30,6 +30,8 @@ export function errText(e) {
   if (/Password should be/i.test(m)) return 'La password deve avere almeno 6 caratteri.';
   // un errore del codice, non del server: chi usa l'app deve sapere che non dipende da lui, e le prove devono accorgersene
   if (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) { console.error(e); return `Errore dell'app, non tuo. Se torna, segnalalo: ${m.slice(0, 140)}`; }
+  // una risposta del server che non conosciamo è in inglese: si dice cosa fare, e il testo resta per chi la segnala (i nostri errori non hanno codice)
+  if (e && (e.code || e.status || e.statusCode || e.context)) { console.warn(e); return `Il server non ha accettato la richiesta: riprova. Se torna, segnalalo: ${m.slice(0, 140)}`; }
   return m;
 }
 const chk = ({ data, error }) => { if (error) throw error; return data; };
@@ -739,11 +741,11 @@ async function claimPush(sub) {
   chk(await sb.rpc('claim_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
 }
 export async function subscribePush() {
-  if (!pushSupported()) throw new Error('Questo browser non supporta le notifiche push.');
+  if (!pushSupported()) throw new Error('Questo browser non può ricevere avvisi.');
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error('Permesso per le notifiche negato.');
+  if (perm !== 'granted') throw new Error('Hai negato il permesso: per gli avvisi riattivalo nelle impostazioni del browser, alla voce Notifiche.');
   const reg = await swReady();
-  if (!reg) throw new Error('Notifiche non disponibili: ricarica l\'app e riprova.');
+  if (!reg) throw new Error('Avvisi non disponibili: ricarica l\'app e riprova.');
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC_KEY) });
   await claimPush(sub);

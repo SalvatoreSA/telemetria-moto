@@ -4,7 +4,7 @@
 // apre un link senza account. Le schede si disegnano alla prima apertura.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, sheet, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, I, countUp, afterPaint, leanStrip, bodyStrip, isComputer, confirmBox, reducedMotion, emptyBox, waitBox } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, fmt2, curvesText, I, countUp, afterPaint, leanStrip, bodyStrip, isComputer, confirmBox, reducedMotion, emptyBox, waitBox } from '../ui.js';
 import { nav, topbar, refresh, redrawSoon, remember, recall } from '../app.js';
 import { decode, cumulative, thin, gaps, curves, matchTracks, reopenAfter, curveBrakes, bestStretch, leanTime, heldMax } from '../track.js';
 import { rideScore, leanTrust } from '../score.js';
@@ -296,7 +296,7 @@ function renderRide(app, { ride, track, pending, shared }) {
       ${by.left || by.right || by.all ? `<h3>Quanto ti sporgi</h3><div class="lean2" id="body">${[[by.left, 'l', 'a sinistra'], [by.right, 'r', 'a destra']].map(([q, k, n]) => `<p class="${k}"><b>${q ? Math.abs(Math.round(q.cm)) : '–'}<small>cm</small></b><span>${q ? (Math.round(q.cm) ? (q.cm > 0 ? 'dentro, ' : 'fuori, ') : 'in linea, ') : ''}${n}</span></p>`).join('')}</div>
         ${bodyStrip(by.left, by.right)}<div class="cmends" aria-hidden="true"><span>10 fuori</span><span>0</span><span>10</span><span>20 cm dentro</span></div>
         <p class="small muted">Dove sta il baricentro del corpo rispetto alla moto, in curva: stima, ±${(by.all || by.left || by.right).err} cm. <button class="lnk" id="bodyHow">Come si calcola</button></p>` : ''}
-      ${best ? `<button class="item" id="best10"><div class="grow"><div class="t">I 10 km più guidati</div><div class="s wrap">${best.curves} curve, dal km ${fmtInt(best.from / 1000)} al ${fmtInt((best.from + best.len) / 1000)}. Tocca per vederli sulla mappa.</div></div>${I.next}</button>` : ''}</div>
+      ${best ? `<button class="item" id="best10"><div class="grow"><div class="t">I 10 km più guidati</div><div class="s wrap">${curvesText(best.curves)}, dal km ${fmtInt(best.from / 1000)} al ${fmtInt((best.from + best.len) / 1000)}. Tocca per vederli sulla mappa.</div></div>${I.next}</button>` : ''}</div>
       ${mine && realRide(ride) ? '<div id="aiBox"></div>' : ''}
       ${rows.length && tot >= 20 ? `<h3>Tempo a ogni piega</h3><div class="ltime" role="table" aria-label="Tempo passato a ogni piega">${rows.map(k => `<div role="row"><span class="v" role="cell">${sec(lt.left[k])}</span><i class="l" style="--w:${lt.left[k] / max}"></i><b role="cell">${k === 4 ? '50°+' : `${(k + 1) * 10}-${(k + 2) * 10}°`}</b><i class="r" style="--w:${lt.right[k] / max}"></i><span class="v" role="cell">${sec(lt.right[k])}</span></div>`).join('')}</div>` : ''}
       <div id="tyre"></div>`;
@@ -339,7 +339,7 @@ function renderRide(app, { ride, track, pending, shared }) {
     const box = $('#roads'); if (dead || !box) return;
     if (!roads.length) { box.innerHTML = `<p class="muted">Nessuna strada del <a href="#/esplora">catalogo</a> percorsa per intero in questo giro.</p>`; return; }
     const info = me.id ? await api.roadsInfo(roads.map(f => f.r.id)).catch(() => []) : []; if (dead) return;
-    box.innerHTML = roads.map((f, k) => `<div class="rdone">${roadItem(f.r)}<p class="small">In questo giro <b>${f.curves} curve</b>, piega tipica <b>${fmtInt(f.lean)}°</b>, massima ${fmtInt(f.lean_max)}°${f.score != null ? `, voto ${fmt1(f.score)}` : ''}. <button class="lnk" data-see="${k}">Vedila sulla mappa</button></p>${own ? `<div data-rev="${k}"></div>` : ''}</div>`).join('');
+    box.innerHTML = roads.map((f, k) => `<div class="rdone">${roadItem(f.r)}<p class="small">In questo giro <b>${curvesText(f.curves)}</b>, piega tipica <b>${fmtInt(f.lean)}°</b>, massima ${fmtInt(f.lean_max)}°${f.score != null ? `, voto ${fmt1(f.score)}` : ''}. <button class="lnk" data-see="${k}">Vedila sulla mappa</button></p>${own ? `<div data-rev="${k}"></div>` : ''}</div>`).join('');
     fillShapes(box, roads.map(f => f.r));
     box.querySelectorAll('[data-see]').forEach(b => b.onclick = () => { const f = roads[+b.dataset.see]; setCursor(f.i0); map.fitBounds(L.latLngBounds(f.r.line), { padding: [30, 30], maxZoom: 16, animate: false }); toMap(); });
     box.querySelectorAll('[data-rev]').forEach(el => { const f = roads[+el.dataset.rev]; reviewBox(el, f.r, info.find(i => i.road_id === f.r.id) || {}, { quiet: true }); });
@@ -413,7 +413,7 @@ function renderRide(app, { ride, track, pending, shared }) {
         el.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { k = (k + +b.dataset.go + photos.length) % photos.length; draw(); });
         const run = async (fn, msg) => { close(); try { await fn(); await loadPhotos(); toast(msg); } catch (e) { toast(api.errText(e)); } };
         if (el.querySelector('#phHere')) el.querySelector('#phHere').onclick = () => { const q = samples[cursor]; run(() => api.movePhoto(p, { t: Math.round(q.t), la: q.la, lo: q.lo }), 'Spostata'); };
-        if (el.querySelector('#phDel')) el.querySelector('#phDel').onclick = async () => { close(); if (await confirmBox('Eliminare la foto? Non si può recuperare.', 'Elimina', true)) run(() => api.deletePhoto(p), 'Foto eliminata'); };
+        if (el.querySelector('#phDel')) el.querySelector('#phDel').onclick = async () => { close(); if (await confirmBox('Eliminare la foto? Non si potrà recuperare.', 'Elimina', true)) run(() => api.deletePhoto(p), 'Foto eliminata'); };
       };
       draw();
     });

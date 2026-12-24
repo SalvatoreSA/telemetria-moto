@@ -163,6 +163,8 @@ function nf(min, max) {
 }
 export const fmtKm = m => nf(m < 10000 ? 1 : 0, m < 10000 ? 1 : 0).format(m / 1000);
 export const fmtInt = v => nf(0, 0).format(Math.round(v || 0));
+// «1 curva», «78 curve»
+export const curvesText = n => `${fmtInt(n)} ${Math.round(n) === 1 ? 'curva' : 'curve'}`;
 export const fmt1 = v => nf(1, 1).format(v || 0);
 export const fmt2 = v => nf(2, 2).format(v || 0);
 export function fmtDur(s) {

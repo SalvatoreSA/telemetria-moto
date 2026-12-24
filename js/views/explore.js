@@ -250,7 +250,7 @@ export async function viewExplore(app, { params: [tab0] }) {
     const hrs = h => { const m = Math.round(h * 60 / 10) * 10; return `${Math.floor(m / 60)}\u00a0h${m % 60 ? '\u00a0' + m % 60 : ''}`; };
     const draw = () => {
       if (dead || n !== seq) return;
-      $('#res').innerHTML = `<p class="small muted">Partono e tornano ${esc(from())}.${P.every(l => l.legs) ? '' : ' Sto calcolando le strade di collegamento…'}</p>` + P.map((l, i) => `<section class="loop${i === sel ? ' on' : ''}">
+      $('#res').innerHTML = `<p class="small muted">Partono ${esc(from())} e ci tornano.${P.every(l => l.legs) ? '' : ' Sto calcolando le strade di collegamento…'}</p>` + P.map((l, i) => `<section class="loop${i === sel ? ' on' : ''}">
         <button class="lhead" data-l="${i}" aria-expanded="${i === sel}">${shape(loopLine(l), { color: INK })}<span class="grow"><b class="t">${esc(title(l))}</b><span class="s">${l.good} km di strade belle, ${l.curves} curve${l.hours ? ` · circa ${hrs(l.hours)} di guida` : ''}</span></span><span class="k"><b>${l.km}</b><span>km</span></span></button>
         ${i !== sel ? '' : `<ol class="stops">${l.stops.map(s => `<li><a href="#/strada/${s.r.id}"><b>${esc(roadName(s.r))}</b><span class="small muted">${fmt1(s.r.km).replace(/,0$/, '')} km · ${s.r.curves} curve</span></a></li>`).join('')}</ol>
         <button class="btn primary block" data-go>${I.pin} Portami col navigatore</button>

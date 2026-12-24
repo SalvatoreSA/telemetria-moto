@@ -2,7 +2,7 @@
 // Si caricano quando servono (rides.js), non all'avvio dell'app.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, sheet, shareFile, fmtKm, fmtInt, fmt1, fmtDate, I, afterPaint, countUp, leanStrip, emptyBox, linkRow } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, shareFile, fmtKm, fmtInt, fmt1, curvesText, fmtDate, I, afterPaint, countUp, leanStrip, emptyBox, linkRow } from '../ui.js';
 import { nav } from '../app.js';
 import { decode } from '../track.js';
 import { makeMap, legendControl, GRADIENT } from '../map.js';
@@ -145,7 +145,7 @@ export async function viewRecap(app, key0) {
     const b = e.currentTarget, who = me.profile?.display_name || ''; b.disabled = true;
     try {
       const blob = await recapImage({ title: month ? cap(periodName(key)) : `Il ${key} in moto`, who, rides: [...mine].sort((a, c) => c.distance_m - a.distance_m), s, roads: now.length, leanMax: LEAN_MAX }), url = URL.createObjectURL(blob);
-      sheet(`<h2>Il tuo riepilogo</h2><img class="recimg" src="${url}" alt="${esc(cap(periodName(key)))}: ${fmtInt(s.m / 1000)} km, ${fmtInt(s.curves)} curve"><button class="btn primary block" id="send">${I.share} Condividi</button>`,
+      sheet(`<h2>Il tuo riepilogo</h2><img class="recimg" src="${url}" alt="${esc(cap(periodName(key)))}: ${fmtInt(s.m / 1000)} km, ${curvesText(s.curves)}"><button class="btn primary block" id="send">${I.share} Condividi</button>`,
         el => { el.querySelector('#send').onclick = () => shareFile(blob, `piega-${key}.png`); }, { onClose: () => URL.revokeObjectURL(url) });
     } catch (er) { console.warn('immagine', er); toast('Immagine non riuscita: riprova.'); }
     b.disabled = false;

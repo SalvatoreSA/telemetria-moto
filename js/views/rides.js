@@ -1,6 +1,6 @@
 // Giri: l'elenco dei propri e di quelli condivisi (la pagina di un giro è in ride.js).
 import * as api from '../api.js';
-import { $, $$, esc, toast, segNav, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, leanStrip, isComputer, emptyBox, I } from '../ui.js';
+import { $, $$, esc, toast, segNav, fmtKm, fmtDur, fmtDate, fmtInt, fmt1, curvesText, leanStrip, isComputer, emptyBox, I } from '../ui.js';
 import { nav, topbar, refresh, remember, recall } from '../app.js';
 import { keyOf, periodName } from '../recap.js';
 
@@ -8,7 +8,7 @@ export function rideItem(r, { showOwner, extra = '' } = {}) {
   const sub = [showOwner && (r.profiles?.display_name || r.owner_name), fmtDate(r.started_at), r.place, !showOwner && r.groups?.name].filter(Boolean).map(esc).join(' · ');
   // riga da tabella: titolo e data, poi i due massimi del giro ai lati della scala della piega (firma dell'identità, leanStrip in ui.js)
   const L = r.max_lean_left || 0, R = r.max_lean_right || 0, lean = Math.max(L, R, r.max_lean || 0);
-  const info = [`${fmtKm(r.distance_m)} km`, fmtDur(r.duration_s), r.curves ? `${fmtInt(r.curves)} curve` : '', r.score != null ? `voto ${fmt1(r.score)}` : '', L || R ? '' : `piega ${fmtInt(lean)}°`, extra].filter(Boolean).join(' · ');
+  const info = [`${fmtKm(r.distance_m)} km`, fmtDur(r.duration_s), r.curves ? curvesText(r.curves) : '', r.score != null ? `voto ${fmt1(r.score)}` : '', L || R ? '' : `piega ${fmtInt(lean)}°`, extra].filter(Boolean).join(' · ');
   return `<a class="item ride" href="#/giro/${r.id}"><div class="grow"><div class="t">${esc(r.title)}${r.pending ? ' <span class="pill">Sul telefono</span>' : r.visibility === 'public' ? ' <span class="pill">Pubblico</span>' : ''}</div><div class="s">${sub}</div><div class="s">${info}</div>${L || R ? `<div class="rl" role="img" aria-label="Piega massima ${fmtInt(L)}° a sinistra, ${fmtInt(R)}° a destra"><b class="l">${fmtInt(L)}°</b>${leanStrip(L, R)}<b class="r">${fmtInt(R)}°</b></div>` : ''}</div></a>`;
 }
 

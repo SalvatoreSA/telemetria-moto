@@ -20,8 +20,8 @@ Prima cosa da fare: leggere `CLAUDE.md`, poi `docs/STATO.md`, poi il documento d
 
 | Comando | Cosa prova | Quando |
 |---|---|---|
-| `npm test` | simulatore sensori (216) + tracce, fantasma, strade, voce, forma della strada (97) | sempre |
-| `NODE_USE_ENV_PROXY=1 node test/backend.mjs` | regole di accesso e funzioni sul backend vero, 120 controlli (crea utenti `zz_…`) | se cambi database o `api.js` |
+| `npm test` | simulatore sensori (224) + tracce, fantasma, strade, voce, forma della strada (115) | sempre |
+| `NODE_USE_ENV_PROXY=1 node test/backend.mjs` | regole di accesso e funzioni sul backend vero, 144 controlli (crea utenti `zz_…`) | se cambi database o `api.js` |
 | `node scripts/controlla.mjs` | le dimenticanze: moduli, funzioni usate senza importarle, `SHELL`, `CACHE`, protezione della pagina, variabili del css, segreti, regole del proprietario, migrazioni, documenti (`--rete`: anche database e sito) | sempre, prima di pubblicare |
 | `node test/guarda.cjs home giro …` | apre le pagine con un utente di prova, le fotografa e misura scritte piccole, tocchi piccoli, contrasti, cose che escono di lato (`--tel --piccolo --land --pc`; `pagina@[selettore]` tocca prima un comando) | mentre lavori all'interfaccia |
 | `node test/cruscotto.cjs [cartella]` | lo strumento su 13 schermi (piccoli, dentro il browser, girati) e in 5 modi (solo, fantasma, link, gruppo, diretta): velocità, piega, massimi e pulsante per fermare interi e mai coperti. Dieci secondi, senza database | se tocchi il cruscotto o il suo css |
@@ -71,6 +71,13 @@ con l'API dell'archivio, poi gli utenti `zz_…`) e scrive chi resta: solo le pe
 - Segreti delle funzioni (service role, VAPID privata): solo nel pannello di Supabase, mai nel repository.
 - Prova di OpenRouter dal computer: `NODE_USE_ENV_PROXY=1 OPENROUTER_API_KEY=… node scripts/prova-coach.mjs`
   (`NODE_USE_ENV_PROXY` serve solo nel contenitore cloud; la chiave si crea su https://openrouter.ai/keys).
+
+## Errori capitati davvero
+
+I registri del server delle ultime 24 ore: `GET https://api.supabase.com/v1/projects/<ref>/analytics/endpoints/logs` con `sql`, `iso_timestamp_start` e
+`iso_timestamp_end` (il vecchio `logs.all` non c'è più). Una sola tabella, `logs`: `source` (`postgres_logs`, `edge_logs`, `function_logs`…), `severity_text`,
+`event_message`, `log_attributes['response.status_code']`. Niente `select *`. Quasi tutti gli errori sono i divieti cercati da `test/backend.mjs`: contano quelli
+che non tornano a ogni prova.
 
 ## Diagnostica dei giri veri
 

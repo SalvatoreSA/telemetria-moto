@@ -1,7 +1,7 @@
 // Registrazione: cruscotto di guida, allarme caduta, salvataggio. La preparazione è in start.js.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, fmtDur, fmtKm, staleText, STALE_S, I, addFromShare } from '../ui.js';
+import { esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, curvesText, fmtDur, fmtKm, staleText, STALE_S, I, addFromShare } from '../ui.js';
 import { Recorder, finishStored, loadCalibration, loadGyroOrder } from '../recorder.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { Ghost, ghostRef } from '../ghost.js';
@@ -431,7 +431,7 @@ function ghostRider(sel) {
 }
 function ghostSummary(g) {
   const t = Math.abs(g.gap);
-  return `<div class="vote-sum"><b>${t < 60 ? fmt1(t) + ' s' : fmtDur(t)}</b><p>di ${g.gap >= 0 ? 'vantaggio' : 'ritardo'} sul fantasma in ${fmtKm(g.meters)} km di strada in comune, soste escluse${g.curves ? `. Più svelto in ${g.faster} curve su ${g.curves}` : ''}.</p></div>`;
+  return `<div class="vote-sum"><b>${t < 60 ? fmt1(t) + ' s' : fmtDur(t)}</b><p>di ${g.gap >= 0 ? 'vantaggio' : 'ritardo'} sul fantasma in ${fmtKm(g.meters)} km di strada in comune, soste escluse${g.curves ? `. Più svelto in ${curvesText(g.faster)} su ${g.curves}` : ''}.</p></div>`;
 }
 
 // Giro finito senza salvarlo: si torna dove si era prima della partenza (chi ha ripreso un giro interrotto è già lì)
@@ -556,7 +556,7 @@ export function crashAlarm({ rec, session, notifyIds, followToken, test }) {
       try {
         const { result } = await api.raiseAlert({ id, session_id: session?.id, lat: p[0], lon: p[1], notify_ids: notifyIds, follow_token: followToken });
         box.classList.add('sent');
-        box.innerHTML = `<h1>Avviso inviato</h1><p>${result && result.notified ? `Avvisate ${result.notified} persone.` : 'Nessuno da avvisare.'}</p><button class="cancel" id="fine">STO BENE</button><button class="btn" id="keep">Lascia l'avviso aperto</button>`;
+        box.innerHTML = `<h1>Avviso inviato</h1><p>${result && result.notified ? `${result.notified === 1 ? 'Avvisata una persona' : `Avvisate ${result.notified} persone`}.` : 'Nessuno da avvisare.'}</p><button class="cancel" id="fine">STO BENE</button><button class="btn" id="keep">Lascia l'avviso aperto</button>`;
         box.querySelector('#fine').onclick = async () => { await api.resolveAlert(id, true).catch(() => {}); box.remove(); toast('Ho avvisato che stai bene.'); };
         box.querySelector('#keep').onclick = () => box.remove();
       } catch (e) {

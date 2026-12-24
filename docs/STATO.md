@@ -1,7 +1,7 @@
 # Stato del progetto
 
-Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 23/12/2026
-(la v44 è sul ramo di lavoro finché il proprietario non dice di pubblicarla).
+Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 24/12/2026
+(la v44 e la v45 sono sul ramo di lavoro finché il proprietario non dice di pubblicarle).
 
 ## Fatto e pubblicato
 
@@ -182,6 +182,15 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   - **Video di presentazione rifatto da capo** (39 s invece di 76): una frase semplice per scena, il 3D di adesso, cruscotto e pagine veri, musica nuova scritta apposta
     (nessun diritto di altri). Orizzontale 1920×1080 e verticale 1080×1920 per la pubblicità; nel repository c'è solo l'orizzontale leggero. I giri che si vedono sono
     simulati su strade vere (Muraglione e Stelvio), ed è scritto nel video.
+
+- **Passata delle otto skill scaricate (24/12/2026, v45)**, chiesta dal proprietario:
+  - Database (`20261224020000_permessi_stretti.sql`, già applicata; va bene anche con le versioni online): vedi «Permessi stretti» in `docs/DATI.md`.
+  - Contrasto forzato di Windows: interruttori, scelte e linguette mostrano di nuovo che cosa è acceso (il sistema toglie gli sfondi).
+  - Testi: «1 curva», «Avvisata una persona», «Partono da… e ci tornano»; «avvisi» al posto di «notifiche»; un errore del server sconosciuto dice che cosa fare.
+  - Guardato e lasciato com'è: axe su pagine, pannelli, cruscotto e replay 3D senza errori WCAG (solo titoli che passano da h1 a h3: non è un requisito);
+    tastiera senza trappole; nessuno spostamento della pagina mentre si carica; la parte lenta all'apertura sono le tessere della mappa, che vengono da fuori.
+  - Resta: `notify` non ha un limite di frequenza (chi condivide o invita può mandare molti avvisi alla stessa persona); il limite delle analisi AI si può
+    ancora aggirare eliminando i giri.
 
 ## Rimandato (deciso dal proprietario)
 

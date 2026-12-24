@@ -58,6 +58,9 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   cancella gli inviti fatti o ricevuti da quella persona; quando un giro smette di essere raggiungibile dal link (tolta la spunta, o non più
   pubblico) il suo `share_token` cambia, quindi **l'app lo rilegge** prima di mandare il link (`api.rideLink`); i compagni leggono le posizioni solo
   finché l'uscita è aperta (`open_session_group`) e nessuno le vede dopo 12 ore dall'ultimo punto, nemmeno col link «Segui».
+- **Permessi stretti** (`20261224020000`): il link di un giro cambia anche quando **si apre** (chi lo aveva letto da compagno di gruppo non lo ritrova
+  valido); le analisi AI non si cancellano dall'app, perché il limite di 10 al giorno conta le righe; agli avvisi ci si iscrive solo con
+  `claim_push_subscription`; chi non è entrato non ha il permesso di scrivere in nessuna tabella. Tabella nuova: niente permessi ad `anon` oltre alla lettura.
 - Account: `username_taken`, `has_recovery_code`, `recovery_check`, `claim_push_subscription`.
 - **Cancellarsi**: `delete_my_account(prova)` toglie l'utente e, a cascata, tutto il suo. I gruppi che ha creato passano a chi c'è da più tempo (che
   riceve un avviso), quelli dove è solo spariscono; i giri degli altri restano. Il permesso di reimpostare la password (`allow_reset`) era per chi

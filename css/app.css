@@ -507,6 +507,15 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .loadbar.on { opacity: 1; }
 @keyframes load { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
+/* Contrasto forzato (Windows): il sistema toglie gli sfondi, quindi ciò che è acceso o scelto si disegna coi suoi colori */
+@media (forced-colors: active) {
+  :is(.sw, .check input):checked, .chip.on { background: Highlight; border-color: Highlight; color: HighlightText; forced-color-adjust: none; }
+  :is(.sw, .check input)::before { background: CanvasText; } :is(.sw, .check input):checked::before { background: HighlightText; }
+  .nav a::after, .seg :is(button, a)::after, .banner::before { background: Highlight; }
+  .grad, .dot, .swatches button, .trust i, .legend i, .hold i, .progress, .progress i, .leaflet-marker-icon { forced-color-adjust: none; }
+  .hero .two b, .hero .big { color: CanvasText !important; forced-color-adjust: none; }
+}
+
 /* animazioni (spente se il telefono chiede di ridurre il movimento) */
 @media (prefers-reduced-motion: no-preference) {
   .page, .auth { animation: pageIn .2s var(--ease) both; }

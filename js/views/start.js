@@ -129,7 +129,7 @@ export async function viewStart(app, { params: [sid] }) {
     crash() {
       sheet(`<h2>Se cado</h2>
         <label class="check"><input type="checkbox" id="crash" ${S.crash ? 'checked' : ''}><span><b>Rilevamento caduta</b><span class="small muted">Se dopo un urto la moto resta a terra e ferma, il telefono suona e hai 30 secondi per annullare. Poi parte l'avviso ${session ? 'al gruppo' : 'alle persone scelte qui sotto'} con la tua posizione. Funziona col telefono fissato alla moto e da quando è calibrato. Non chiama i soccorsi.</span></span></label>
-        ${session ? '' : `<div id="friendsBox"><h3>Chi avvisare</h3><p class="small muted">Ricevono una notifica col punto in cui sei e, se condividi la posizione live, il link per seguirti.</p>
+        ${session ? '' : `<div id="friendsBox"><h3>Chi avvisare</h3><p class="small muted">Ricevono un avviso col punto in cui sei e, se condividi la posizione live, il link per seguirti.</p>
           ${friends.length ? friends.map(f => `<label class="setr"><span class="n">${esc(f.display_name)} <span class="muted small">@${esc(f.username)}</span></span><input type="checkbox" class="sw" data-friend="${f.id}" ${S.notify.has(f.id) ? 'checked' : ''}></label>`).join('') : '<p class="small">Qui compaiono i membri dei tuoi gruppi: crea un gruppo o entra in uno per poter scegliere chi avvisare. <a href="#/gruppi">Vai ai gruppi</a></p>'}</div>`}`, el => {
         el.querySelector('#crash').onchange = e => { S.crash = e.target.checked; keep(); draw(); };
         el.querySelectorAll('[data-friend]').forEach(c => c.onchange = () => { c.checked ? S.notify.add(c.dataset.friend) : S.notify.delete(c.dataset.friend); keep(); draw(); });
