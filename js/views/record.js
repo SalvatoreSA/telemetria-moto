@@ -103,8 +103,8 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   dash.className = 'dash' + (session ? ' has-grp' : '') + (ghosts ? ' has-gh' : '');
   dash.innerHTML = cockpitHTML({
     mode: session ? $t('Gruppo') : $t('Solo'), ghost: !!ghosts,
-    bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">${$t('Cerco GPS…')}</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden>${$t('Solo GPS')}</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span>`,
-    acts: `${followToken ? `<button class="btn sm" id="shareLink">${I.share}<span>Link</span></button>` : ''}${canTalk ? '<button class="btn sm" id="talk"></button>' : ''}<button class="hold" id="stop"><i></i><span>${canTalk || followToken ? $t('Tieni per fermare') : $t('Tieni premuto per fermare')}</span></button>`,
+    bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">${$t('Cerco GPS…')}</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden>${$t('Solo GPS')}</span> ${session || followToken ? `<span class="pill live">${$t('Live')}</span>` : ''}</span>`,
+    acts: `${followToken ? `<button class="btn sm" id="shareLink">${I.share}<span>${$t('Link')}</span></button>` : ''}${canTalk ? '<button class="btn sm" id="talk"></button>' : ''}<button class="hold" id="stop"><i></i><span>${canTalk || followToken ? $t('Tieni per fermare') : $t('Tieni premuto per fermare')}</span></button>`,
   });
   document.body.appendChild(dash);
   const releaseOrient = holdOrientation(dash);

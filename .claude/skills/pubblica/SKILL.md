@@ -19,7 +19,8 @@ guarda il sito vero.
    | Cambiato | Comando |
    |---|---|
    | qualunque cosa | `npm test` |
-   | pagine, css, `js/api.js` | `SAFE=1 SHOTS=<cartella> node test/e2e.cjs` (8 parti, 7 minuti; `node test/e2e.cjs giro pc` per due; `tocca`, che prova ogni comando di ogni pagina, sempre) e **guardare** le schermate |
+   | pagine, css, `js/api.js` | `SAFE=1 SHOTS=<cartella> node test/e2e.cjs` (11 parti, 8 minuti; `node test/e2e.cjs giro pc` per due; `tocca`, che prova ogni comando di ogni pagina, sempre) e **guardare** le schermate |
+   | testi | `FINTA=1 node test/e2e.cjs tocca`: trova quelli che non passano dalle traduzioni |
    | database o `js/api.js` | `NODE_USE_ENV_PROXY=1 node test/backend.mjs` |
    | `js/recorder.js`, `js/track.js` | il ripasso dei giri veri (skill `diagnosi-giro`) |
 

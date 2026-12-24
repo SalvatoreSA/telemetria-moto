@@ -24,7 +24,7 @@ Prima cosa da fare: leggere `CLAUDE.md`, poi `docs/STATO.md`, poi il documento d
 | `node scripts/lingue.mjs` | ogni frase dell'app ha la sua traduzione, coi valori e gli elementi giusti (lo chiama anche `controlla.mjs`); `--mancanti en` stampa quelle da aggiungere | se aggiungi o cambi un testo |
 | `NODE_USE_ENV_PROXY=1 node test/backend.mjs` | regole di accesso e funzioni sul backend vero, 152 controlli (crea utenti `zz_…`) | se cambi database o `api.js` |
 | `node scripts/controlla.mjs` | le dimenticanze: moduli, funzioni usate senza importarle, `SHELL`, `CACHE`, protezione della pagina, variabili del css, segreti, regole del proprietario, migrazioni, documenti (`--rete`: anche database e sito) | sempre, prima di pubblicare |
-| `node test/guarda.cjs home giro …` | apre le pagine con un utente di prova, le fotografa e misura scritte piccole, tocchi piccoli, contrasti, cose che escono di lato (`--tel --piccolo --land --pc`; `pagina@[selettore]` tocca prima un comando) | mentre lavori all'interfaccia |
+| `node test/guarda.cjs home giro …` | apre le pagine con un utente di prova, le fotografa e misura scritte piccole, tocchi piccoli, contrasti, cose che escono di lato (`--tel --piccolo --land --pc`; `pagina@[selettore]` tocca prima un comando; `--scuro`; `--lingua de`; `--finta`: dice quali parole non passano dalle traduzioni) | mentre lavori all'interfaccia |
 | `node test/cruscotto.cjs [cartella]` | lo strumento su 13 schermi (piccoli, dentro il browser, girati) e in 5 modi (solo, fantasma, link, gruppo, diretta): velocità, piega, massimi e pulsante per fermare interi e mai coperti. Dieci secondi, senza database | se tocchi il cruscotto o il suo css |
 | `node scripts/consigli-db.mjs` | i consigli di Supabase su sicurezza e velocità, senza quelli già guardati | se cambi il database |
 | `SAFE=1 node test/e2e.cjs` | l'app intera nel browser, a parti (sotto), con le tacche di iPhone simulate | se cambi l'interfaccia |
@@ -36,9 +36,12 @@ E2E locale: prima `python3 -m http.server 8080 --bind 127.0.0.1` (in sottofondo)
 `SAFE=1 SHOTS=/percorso/cartella node test/e2e.cjs` e guarda le schermate (circa 7 minuti, due browser alla volta).
 Sul sito vero: `SAFE=1 BASE=https://salvatoresa.github.io/telemetria-moto/ node test/e2e.cjs`.
 
-Le parti stanno in `test/e2e/` e non dipendono l'una dall'altra: `account`, `giro`, `replay`, `gruppo`, `strade`, `pc`, `senzarete`, `tocca`, `flusso`.
+Le parti stanno in `test/e2e/` e non dipendono l'una dall'altra: `account`, `giro`, `replay`, `gruppo`, `strade`, `coach`, `aspetto`, `pc`, `senzarete`, `tocca`, `flusso`.
 `tocca` prova ogni comando che si vede in ogni pagina, telefono e computer (circa 500): non guarda se fa la cosa giusta, solo che non dia
 un errore del codice né una pagina vuota. Le altre parti toccano solo ciò che serve loro, e certi errori non li vedono.
+`LINGUA=de-DE` (o en-GB, fr-FR, es-ES) la fa in un'altra lingua. `FINTA=1 node test/e2e.cjs tocca` la fa in una lingua che non esiste, col dizionario
+inglese a lettere cambiate: chi si legge ancora normale non passa da `$t`. Da fare quando si aggiungono testi.
+`coach` segue un pilota finto che si corregge giro dopo giro; `aspetto` prova lingue (telefono, scelta, senza rete) e tema.
 `flusso` prova come ci si muove: Indietro e posizione negli elenchi, Indietro durante il giro, schermo tenuto acceso (il blocco finto in `lib.cjs` ha la regola di Safari: solo dentro un tocco).
 Per una parte sola: `node test/e2e.cjs giro`. `PAR=1` ne lancia una alla volta (con poca memoria). `ADMIN_SQL=1` prova anche il
 backoffice: per qualche secondo dà il ruolo di amministratore a un utente di prova nel database vero, quindi si usa **solo con il

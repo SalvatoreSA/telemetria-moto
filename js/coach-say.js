@@ -118,7 +118,10 @@ export function headline(R) {
 }
 
 // L'esercizio: dove si è e dove si vuole arrivare; v è il valore più recente
-export const aimText = (now, v) => SAY[now.key].aim(val(now.key, v), val(now.key, now.goal));
+export const aimText = (now, v) => {
+  const a = val(now.key, v), g = val(now.key, now.goal), there = a === g || (SKILLS[now.key].up ? v > now.goal : v < now.goal);      // un giro solo può essere un caso: ne servono due
+  return SAY[now.key].aim(a, g) + (there ? ' ' + $t('Ci sei: il prossimo giro lo deve confermare.') : '');
+};
 // Com'è andato nell'ultimo giro. x: { key, base, goal, v, how }
 export function outcome(x) {
   const a = val(x.key, x.base);

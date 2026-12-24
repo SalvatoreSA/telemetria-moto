@@ -154,7 +154,7 @@ p { margin: 8px 0; text-wrap: pretty; }
 .btn.go { width: 100%; min-height: 64px; justify-content: space-between; padding: 0 20px; font: extra-condensed 800 26px/1 var(--display); letter-spacing: .01em; }
 .btn.go svg { width: 28px; height: 28px; }
 /* comandi disegnati piccoli, che il dito prende lo stesso su una quarantina di pixel */
-.btn.sm::after { content: ""; position: absolute; inset: -5px 0; } .lnk::after, .mh a::after { content: ""; position: absolute; inset: -14px -10px; } .mh a::after { top: -18px; }
+.btn.sm::after { content: ""; position: absolute; inset: -5px 0; } .lnk::after, .mh a::after { content: ""; position: absolute; inset: -14px -10px; } .mh a::after { top: -18px; left: -22px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .row > .grow { flex: 1; }
 /* due pulsanti con parole lunghe diverse: ognuno largo quanto serve, e se non ci stanno uno sotto l'altro */

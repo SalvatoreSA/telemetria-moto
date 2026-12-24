@@ -2,7 +2,7 @@
 // dati OpenStreetMap, senza chiave e apribili dal browser. Modulo puro: lo usano il replay 3D (forma vera
 // della strada) e scripts/strade.mjs (catalogo delle strade belle).
 export const TILES = 'https://tiles.openfreemap.org/planet';
-export const TILE_CREDIT = 'OpenFreeMap © OpenMapTiles, dati © OpenStreetMap';
+export const TILE_CREDIT = 'OpenFreeMap © OpenMapTiles © OpenStreetMap';
 
 const RAD = Math.PI / 180;
 export const lonToX = (lon, z) => (lon + 180) / 360 * 2 ** z;

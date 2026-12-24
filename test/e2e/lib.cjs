@@ -10,6 +10,14 @@ const RAD = Math.PI / 180, PASS = 'provaprova1', sleep = ms => new Promise(r => 
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const MIC = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'];
 
+// FINTA=1, una lingua che non esiste: il telefono è in inglese, e il dizionario inglese arriva con tutte le lettere cambiate («Ñëŵ řïđë»). Chi è
+// scritto ancora con le lettere di sempre non è passato da $t, e in un'altra lingua si leggerebbe in italiano: lo dice words().
+const FINTA = !!process.env.FINTA, ABC = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', XYZ = 'äƀçđëƒğħïĵķłɱñöþʠřšŧüṽŵẋÿžÄƁÇĐËƑĞĦÏĴĶŁṀÑÖÞɊŘŠŦÜṼŴẊŸŽ';
+const fake = s => s.replace(/<[^>]*>|&#?\w+;|\{\d+\}|[a-zA-Z]/g, c => (c.length > 1 ? c : XYZ[ABC.indexOf(c)])), plain = s => s.replace(/[^\x00-\x7f]/g, c => (XYZ.includes(c) ? ABC[XYZ.indexOf(c)] : c));
+// quello che resta com'è in ogni lingua: nomi propri, sigle, i nomi delle strade (dal catalogo) e i titoli scritti dalle prove (…prova)
+let fixed = null; const SAME = /zz_e2\w*|localhost\S*|https?:\S+|Piega|OpenStreetMap|OpenFreeMap|OpenMapTiles|Open-Meteo|Mapterhorn|Google Maps|Waze|Italiano|English|Deutsch|Français|Español|km\/h|\bmin\b|\bGP[SX]\b|Tocca Tutto|\bMoto\b|\bprova\b|\S+ da toccare|Lo stesso, piano|Domenica in Mugello|Dopo il lavoro|Giro di prova|La mia moto|Pilota Prova|Firenze|(Janu|Febru)ary|March|April|\bMay\b|June|July|August|(Septem|Octo|Novem|Decem)ber|\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/g;
+const strip = x => { fixed ||= [...new Set(JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/strade/indice.json'))).strade.flatMap(r => r.slice(2, 5)).filter(Boolean))].sort((a, b) => b.length - a.length); for (const n of fixed) if (x.includes(n)) x = x.split(n).join(' '); return x.replace(SAME, ' '); };
+
 let fails = 0, count = 0;
 const errs = [], users = [], pages = new Map(), hanging = new Map();     // hanging: le richieste nostre ancora senza risposta, con l'ora di partenza
 const ok = (label, v, extra = '') => { count++; if (!v) fails++; console.log(`${v ? 'OK  ' : 'FAIL'} ${label}${extra !== '' ? '  ·  ' + String(extra).replace(/\s+/g, ' ').slice(0, 220) : ''}`); return !!v; };
@@ -34,12 +42,29 @@ function watch(page, who, allow) {
   });
 }
 
+async function fakeLang(ctx) {
+  const d = (await import(path.join(__dirname, '../../js/lang/en.js'))).default, body = 'export default ' + JSON.stringify(Object.fromEntries(Object.entries(d).map(([k, v]) => [k, fake(v)])));
+  await ctx.route('**/js/lang/en.js*', r => r.fulfill({ contentType: 'text/javascript', body }));
+  await ctx.addInitScript(() => {      // anche ciò che si disegna e ciò che si dice a voce
+    const s = window.__scritte = new Set(), P = CanvasRenderingContext2D.prototype, f = P.fillText; P.fillText = function (x, ...a) { s.add(String(x)); return f.call(this, x, ...a); };
+    if (window.speechSynthesis) { const k = speechSynthesis.speak.bind(speechSynthesis); speechSynthesis.speak = u => { s.add(u.text); k(u); }; }
+  });
+}
+// parole con le lettere di sempre nella pagina com'è adesso: quelle che si leggono, quelle per chi usa la voce del telefono, quelle disegnate
+const plainWords = page => (FINTA ? page.evaluate(() => {
+  const out = [], put = (x, e) => { x = (x || '').replace(/\s+/g, ' ').trim(); if (/[a-z]{3}/i.test(x)) out.push([x, e]); }, off = '.leaflet-container, .leaflet-control, script, style, [data-old], svg style';
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const e = w.currentNode.parentElement; if (e && !e.closest(off) && e.getClientRects().length) put(w.currentNode.data, e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : '')); }
+  for (const e of document.querySelectorAll('[aria-label],[title],[placeholder],[alt]')) if (!e.closest(off)) for (const a of ['aria-label', 'title', 'placeholder', 'alt']) put(e.getAttribute(a), a);
+  for (const x of window.__scritte || []) put(x, 'disegno o voce'); return document.documentElement.lang === 'en' ? out : [];
+}).then(L => L.filter(([x]) => /[a-z]{3}/i.test(strip(x)))).catch(() => []) : Promise.resolve([]));
+
 // Un telefono (o un computer, con pc) con la sua pagina. allow: indirizzi o messaggi che in questa prova possono fallire.
 async function open(browser, { who = 'telefono', pc = false, state, geo = { latitude: 45, longitude: 9 }, allow, extra = {} } = {}) {
   const ctx = await browser.newContext({
-    viewport: pc ? { width: 1440, height: 900 } : { width: 390, height: 844 }, hasTouch: !pc, isMobile: !pc, locale: process.env.LINGUA || 'it-IT',
-    permissions: ['geolocation', ...(pc ? [] : ['accelerometer', 'gyroscope'])], geolocation: { accuracy: 5, ...geo }, storageState: state, ...extra,
+    viewport: pc ? { width: 1440, height: 900 } : { width: 390, height: 844 }, hasTouch: !pc, isMobile: !pc, locale: FINTA ? 'en-GB' : process.env.LINGUA || 'it-IT',
+    permissions: ['geolocation', ...(pc ? [] : ['accelerometer', 'gyroscope'])], geolocation: { accuracy: 5, ...geo }, storageState: state, ...(FINTA ? { serviceWorkers: 'block' } : {}), ...extra,
   });
+  if (FINTA) await fakeLang(ctx);
   if (!pc) await ctx.addInitScript(() => Object.defineProperty(window, 'orientation', { configurable: true, get: () => window.__ang || 0 }));  // verso dello schermo: 0 dritto, 90/270 girato
   // Schermo acceso (js/awake.js) con la regola di Safari: il primo sì solo dentro un tocco, poi anche da solo; a pagina nascosta si
   // perde. Il browser senza schermo direbbe sempre di no. __schermo: i blocchi attivi; __schermoNo: li rifiuta tutti.
@@ -79,7 +104,7 @@ async function open(browser, { who = 'telefono', pc = false, state, geo = { lati
   const texts = async sel => (await page.$$eval(sel, e => e.map(x => x.textContent))).map(flat);
   const close = async () => { await page.click('.sheet [data-close]'); await page.waitForSelector('.sheet', { state: 'detached', timeout: 5000 }); };
   const download = async click => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), click()]); return { name: d.suggestedFilename(), path: await d.path() }; };
-  return { ctx, page, go, shot, shotLand, text, texts, close, download, who };
+  return { ctx, page, go, shot, shotLand, text, texts, close, download, who, words: () => plainWords(page) };
 }
 
 // Utente di prova nuovo, dalla pagina di accesso. Restituisce nome utente e codice di recupero.
@@ -154,4 +179,4 @@ async function part(fn, { args = [] } = {}) {
   console.log(`— ${name}: ${count - fails}/${count} in ${Math.round((Date.now() - t0) / 1000)} s · utenti ${users.join(', ') || 'nessuno'}`);
   await browser.close(); process.exit(fails ? 1 : 0);
 }
-module.exports = { BASE, SS, PASS, GL, MIC, ok, flat, sleep, open, signup, sensors, circle, hold, saveRide, part, errs, users, watch };
+module.exports = { FINTA, plain, BASE, SS, PASS, GL, MIC, ok, flat, sleep, open, signup, sensors, circle, hold, saveRide, part, errs, users, watch };

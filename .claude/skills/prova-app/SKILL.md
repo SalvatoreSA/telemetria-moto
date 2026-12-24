@@ -23,6 +23,8 @@ si possono misurare: errori della pagina, cose che escono di lato, testi tagliat
 | una scheda o un pannello | `node test/guarda.cjs 'giro@[data-tab=strada]'` (tocca in ordine: `pagina@selettore@selettore`) |
 | la pagina intera | `--intera` |
 | il cruscotto in marcia | `node test/guarda.cjs --tel --land cruscotto` |
+| col tema scuro, in un'altra lingua | `node test/guarda.cjs --scuro giro`, `node test/guarda.cjs --lingua de giro` (en, de, fr, es) |
+| le parole che non passano dalle traduzioni | `node test/guarda.cjs --finta giro` |
 | un indirizzo qualunque | `node test/guarda.cjs '#/gruppo/<id>'` |
 
 Poi **apri le immagini**: i difetti misurati dicono dove guardare, non se è bello o se si capisce.

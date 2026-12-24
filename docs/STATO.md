@@ -1,7 +1,7 @@
 # Stato del progetto
 
 Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 24/12/2026
-(v45 pubblicata il 24/12/2026, insieme alla v44).
+(v46 pubblicata il 24/12/2026).
 
 ## Fatto e pubblicato
 
@@ -137,10 +137,10 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
     `test/cruscotto.cjs`.
 
 - **Mappa del cruscotto più leggera (23/12/2026, v41)**: il primo giro vero con la mappa sempre presente (23/12, 21,7 km, iPhone) aveva 183 vuoti
-  nei sensori da 50-190 ms, uno ogni 4 secondi o multipli, anche da fermi; nei cinque giri di prima erano 0-3. Causa più probabile: la
-  tela della mappa ricreata ogni secondo, che riempie la memoria e fa partire la pulizia del telefono. Tolta (linee in SVG: da 7,3 MB al secondo a
-  zero, misurato). La scala della mappa cambiava 111 volte in mezz'ora, ora 19. La piega di quel giro non ne ha risentito in modo visibile
-  (−1,3° ± 3,2° contro la fisica). **Da confermare col prossimo giro vero**: i vuoti devono tornare a 0-3.
+  nei sensori da 50-190 ms, uno ogni 4 secondi o multipli, anche da fermi; nei cinque giri di prima erano 0-3. Si era data la
+  colpa alla tela della mappa ricreata ogni secondo, e la si è tolta (linee in SVG: da 7,3 MB al secondo a zero, misurato): era un'aggravante, la causa
+  vera l'ha trovata la v46. La scala della mappa cambiava 111 volte in mezz'ora, ora 19. La piega di quel giro non ne ha risentito in modo visibile
+  (−1,3° ± 3,2° contro la fisica).
 
 - **Pagina bianca alla prima visita (v42)**: nei minuti dopo la pubblicazione della v41 GitHub Pages ha rifiutato (503) due file su
   centinaia. Se capitava ad `app.js`, a Leaflet o allo stile, chi non aveva ancora l'app vedeva una pagina bianca, senza mappe o senza
@@ -185,8 +185,24 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   - Testi: «1 curva», «Avvisata una persona», «Partono da… e ci tornano»; «avvisi» al posto di «notifiche»; un errore del server sconosciuto dice che cosa fare.
   - Guardato e lasciato com'è: axe su pagine, pannelli, cruscotto e replay 3D senza errori WCAG (solo titoli che passano da h1 a h3: non è un requisito);
     tastiera senza trappole; nessuno spostamento della pagina mentre si carica; la parte lenta all'apertura sono le tessere della mappa, che vengono da fuori.
-  - Resta: `notify` non ha un limite di frequenza (chi condivide o invita può mandare molti avvisi alla stessa persona); il limite delle analisi AI si può
-    ancora aggirare eliminando i giri.
+  - Resta: `notify` non ha un limite di frequenza (chi condivide o invita può mandare molti avvisi alla stessa persona).
+
+- **Coach di calcoli, sensori senza vuoti, tema scuro, cinque lingue (24/12/2026, v46)**, chiesto dal proprietario:
+  - **Il coach non è più un'AI**: legge ogni curva in tre fasi, conta sette abilità e dice «ti limita» solo quando è sicuro all'80% (`js/phases.js`, `js/coach.js`,
+    `docs/ARCHITETTURA.md`). Un esercizio alla volta, con un numero da raggiungere, seguito giro dopo giro: raggiunto con due giri buoni, dopo quattro senza
+    cambiamenti cambia il modo di allenarlo. Nella scheda «Guida» di ogni giro, in Home e nella pagina nuova `#/coach`. Funziona senza rete. Provato con piloti
+    finti che hanno un difetto noto (33 controlli) e letto sugli otto giri veri. **Da confermare con chi guida**: le soglie vengono da due piloti soli.
+  - **I vuoti nei sensori** venivano dal video muto di 4 secondi che teneva acceso lo schermo: ogni volta che ricominciava l'iPhone fermava la pagina. Ora dura
+    venti minuti, e le letture arrivate in ritardo tornano al loro istante (`docs/SENSORI.md`, «La pagina che si blocca»). **Da confermare col prossimo giro vero**:
+    i blocchi devono tornare a 0-3 (lo dice `test/replay.mjs`).
+  - **Aspetto** chiaro, scuro o come il telefono (Impostazioni). Cruscotto e allarme restano neri, l'immagine da condividere chiara.
+  - **Cinque lingue**: italiano, inglese, tedesco, francese, spagnolo, scelte dal telefono o a mano, anche prima di entrare. Tradotti l'app (1.432 frasi), la voce nel
+    casco e gli avvisi, che arrivano nella lingua di chi li riceve. Restano in italiano il backoffice e i nomi delle strade. **Le traduzioni non le ha rilette
+    nessuno di madrelingua**, e la voce nelle altre lingue dipende da quelle installate sul telefono.
+  - Database (`20261224100000_coach_e_lingua.sql`): tabella privata `ride_coach`, colonna `profiles.lang`, avvisi di `delete_my_account` nella lingua di chi li riceve.
+  - Difetto trovato dalle prove: «Rivedi in 3D» toccato mentre il confronto si stava caricando partiva senza il giro a confronto. Ora lo aspetta.
+  - Prove nuove: `coach` e `aspetto` nell'e2e, `FINTA=1` (una lingua che non esiste: trova le parole che non passano dalle traduzioni).
+  - Resta: la tabella `ai_analyses` (5 righe, le analisi vecchie) è ferma: si toglie quando lo dice il proprietario.
 
 ## Rimandato (deciso dal proprietario)
 
@@ -206,8 +222,7 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - Giri ricalcolati con la fase 1 dalla diagnostica il 17/12 (`scripts/ricalcola.mjs`, copie in `ride_tracks_backup`):
   `0c710696-…` (16/12 mattina), `d492bacf-…` (16/12 sera), `c8902c42-…` (17/12, piazza Sannazaro: massimo sx
   35,3° → 29,4°). **Manca `e8ca3420-…`** (16/12, Peppe): la sua diagnostica non è sul server (era solo un file
-  allegato); per ricalcolarlo va reinviata dal telefono o riallegata. Le analisi AI di questi giri sono
-  di prima: si possono rifare (i dati sono cambiati).
+  allegato); per ricalcolarlo va reinviata dal telefono o riallegata.
 - I due giri di Peppe (account di prova) sono pubblici, visibili da Esplora.
 
 - Diagnostica del 16/12 sera (19:52): «inclina a destra» falliva per le vibrazioni del motore (corretto);
@@ -215,14 +230,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   errore del GPS); buco GPS di 27 s in galleria, gestito.
 - Il giro del 16/12 sera (`e8ca3420-…`, telefono spento per strada) è stato ricalcolato dalla
   diagnostica con la fine giro mancante (copia in `ride_tracks_backup`).
-- Analisi AI: con i modelli gratuiti il testo inizia ad arrivare dopo 30-60 s (l'app conta i secondi, poi
-  mostra il testo mentre viene scritto).
-- Analisi AI: il piano gratuito di OpenRouter ha un tetto di richieste al giorno per tutto il conto (ogni
-  modello provato conta); le prove dello sviluppo lo consumano: dopo, fino alla mezzanotte UTC, risponde «limite».
-- Analisi AI: i modelli gratuiti di OpenRouter sono spesso al limite ("rate-limited upstream"): allora
-  l'analisi non parte e si riprova più tardi. Per renderla affidabile servono credito OpenRouter o un modello a pagamento.
-- Analisi AI: la "seconda frenata dopo la corda" può essere anche la frenata per la curva dopo o per la
-  strada che si chiude (l'app non lo distingue); i modelli gratuiti a volte sono prolissi o sbagliano qualche parola.
+- Coach: un rallentamento dopo la corda può essere anche la frenata per la curva dopo o la strada che si chiude, e il traffico non si vede. Per questo un
+  difetto diventa un esercizio solo quando si ripete, e la pagina dice che cosa il coach non sa.
 
 - Rotonda di piazza Sannazaro (17/12, `c8902c42-…`): letta 47° dal vivo e 35,2° nel giro salvato, ma era
   probabilmente tra 20 e 31° (velocità GPS sbagliata all'uscita della galleria). Ricalcolato: 29,4°.

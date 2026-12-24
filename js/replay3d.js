@@ -15,7 +15,7 @@ import { makeBike, makeScale, makeAxis, uEdge, uPx } from './bike3d.js';
 import { $t } from './i18n.js';
 
 const RAD = Math.PI / 180;
-const VIEWS = [['chase', $t('Dietro')], ['front', $t('Davanti')], ['side', $t('Fianco')], ['helmet', $t('Casco')], ['drone', 'Drone']];
+const VIEWS = [['chase', $t('Dietro')], ['front', $t('Davanti')], ['side', $t('Fianco')], ['helmet', $t('Casco')], ['drone', $t('Drone')]];
 const RATES = [1, 2, 4, 0.5, 0.25];
 
 // at: campione da cui partire; compare: [{ samples, title, look }] i giri da affiancare (al massimo due);

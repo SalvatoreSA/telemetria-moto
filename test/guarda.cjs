@@ -8,10 +8,11 @@
 // Opzioni: --tel --land --piccolo --pc (--tutto = tutti e quattro) · --misura 375x553 uno schermo qualunque (SAFE= senza tacche)
 //   --intera tutta la pagina · --out cartella
 //   --scuro col tema scuro · --lingua en (de, fr, es) come chi ha il telefono in quella lingua
+//   --finta con una lingua che non esiste («Ñëŵ řïđë»): dice quali parole non passano dalle traduzioni
 //   --giri tre giri di prova (uno su una strada vera; si mettono da soli se una pagina ne ha bisogno) · --nuovo utente nuovo
 // L'utente di prova (zz_…) si ricorda fra una volta e l'altra, in una cartella temporanea: lo toglie scripts/pulizia.mjs.
 // Serve il sito su :8080 (python3 -m http.server 8080 --bind 127.0.0.1) o BASE=…
-process.env.PART = 'vista'; process.env.SAFE ??= '1'; if (process.argv.includes('--scuro')) process.env.SCURO = '1';
+process.env.PART = 'vista'; process.env.SAFE ??= '1'; if (process.argv.includes('--scuro')) process.env.SCURO = '1'; if (process.argv.includes('--finta')) process.env.FINTA = '1';
 { const l = process.argv[process.argv.indexOf('--lingua') + 1]; if (process.argv.includes('--lingua')) process.env.LINGUA = { en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' }[l] || l; }
 const fs = require('fs'), os = require('os'), path = require('path'), { chromium } = require('playwright');
 const { BASE, open, signup, sensors, circle, saveRide, sleep, errs, GL } = require('./e2e/lib.cjs');
@@ -116,7 +117,7 @@ function measure(touch) {
           const at = circle(100, 20, 43.7696, 11.2558); for (let k = 0; k < 14; k++) { await ctx.setGeolocation(at(k)); await sleep(1000); }
         }
         for (const s of taps) { await page.click(s, { timeout: 5000 }); await sleep(900); }
-        const bad = await page.evaluate(measure, !pc);
+        const bad = await page.evaluate(measure, !pc); for (const [x, e] of await t.words()) bad.push(`non tradotto: «${x.slice(0, 110)}» (${e})`);
         if (has('--intera') && !live) { await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}html{position:relative}#app{position:static!important;overflow:visible!important}.has-nav #app{margin-left:var(--side,0)!important}.nav{position:absolute!important}@media(min-width:960px),(orientation:landscape){.nav{bottom:auto!important;height:100vh}}.stick,.tabs,.gobar{position:static!important}' }).then(h => h.evaluate(e => { e.id = 'intera'; })); await sleep(200); } await page.screenshot({ path: file, fullPage: has('--intera') && !live }); await page.evaluate(() => document.getElementById('intera')?.remove());
         const err = errs.slice(before); n += bad.length + err.length;
         console.log(`${w} · ${v}: ${path.basename(file)}${bad.length || err.length ? '' : ' · niente da segnalare'}`); for (const b of [...err.map(e => 'ERRORE ' + e), ...bad]) console.log('   ' + b);

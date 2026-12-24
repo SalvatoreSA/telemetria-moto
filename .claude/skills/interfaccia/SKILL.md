@@ -17,10 +17,11 @@ Tre domande, scritte in una riga ciascuna:
 
 ## Le regole che si sbagliano più spesso
 
-- **Colori solo dalle variabili** in cima a `css/app.css`. Il blocco `.dash, .alarm` le ridefinisce in scuro: un componente che usa solo variabili va bene in tutti e due. Il 3D non legge il css: i suoi colori sono in `INK` (`js/world3d.js`), gli stessi della carta.
+- **Colori solo dalle variabili** in cima a `css/app.css`: ognuna ha il valore del foglio chiaro e quello del tema scuro (`:root[data-theme=dark]`), e il blocco `.dash, .alarm` le ridefinisce per lo strumento. Un componente che usa solo variabili va bene dappertutto. Ciò che si disegna dal codice li prende da `js/theme.js`: `ink('nome')` per tele e grafici, `mapInk()` per le mappe, `INK` per il 3D.
+- **Ogni testo dentro `$t`**, la frase intera, e poi nei quattro dizionari (`docs/ARCHITETTURA.md`, «Lingue»). In tedesco le parole sono più lunghe di un terzo: se una riga sta giusta in italiano, lì va a capo.
 - **Rosso `--max` solo per il massimo raggiunto.** Errori: `--bad`. Sinistra `--left` e destra `--right` solo per i dati, mai per decorare; fantasma e giro di confronto `--ghost`.
 - Niente riquadri, ombre, angoli tondi, sfumature, emoji. Le sezioni si dividono con una riga (`h3`), gli elenchi sono righe (`.list`, `.item`), la carta millimetrata (`.paper`) solo dove si misura.
-- Numeri con `--display` stretto e i formattatori di `js/ui.js` (virgola italiana, unità sempre presente, cifre larghe uguali). Nelle scorciatoie `font:` serve la parola `extra-condensed`.
+- Numeri con `--display` stretto e i formattatori di `js/ui.js` (virgola o punto secondo la lingua, unità sempre presente, cifre larghe uguali). Nelle scorciatoie `font:` serve la parola `extra-condensed`.
 - `esc()` su ogni valore che finisce nell'HTML, anche i nomi scelti dai piloti: è la difesa contro chi scrive codice nel proprio nome.
 - `#app` è l'unico elemento che scorre. Margini sicuri solo con `env()` e le variabili `--safe-*`: niente misure del telefono, niente nomi di modelli.
 - Animazioni brevi, senza rimbalzi, solo dentro `prefers-reduced-motion: no-preference`; in sella ogni animazione costa batteria e attenzione.

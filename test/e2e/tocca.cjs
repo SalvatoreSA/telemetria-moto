@@ -2,8 +2,10 @@
 // Le altre parti vanno da una pagina all'altra con l'indirizzo e toccano solo ciò che serve loro: così il 23/12/2026 nessuna si
 // è accorta che, dopo Impostazioni o un gruppo, ogni tocco sulla barra dava un errore del codice (l'ha visto il proprietario).
 // LINGUA=de-DE la stessa cosa in un'altra lingua (o en-GB, fr-FR, es-ES): un testo confrontato con una parola italiana qui si romperebbe.
+// FINTA=1 una lingua che non esiste: il dizionario inglese arriva con tutte le lettere cambiate («Ñëŵ řïđë»). Chi è scritto con le lettere di
+//   sempre non è passato da $t, e chi usa l'app in un'altra lingua lo leggerebbe in italiano.
 // Qui non si controlla che un comando faccia la cosa giusta, solo che non risponda con un errore e non lasci la pagina vuota.
-const { part, ok, open, signup, saveRide, sleep, flat } = require('./lib.cjs');
+const { part, ok, open, signup, saveRide, sleep, flat, FINTA, plain } = require('./lib.cjs');
 
 // non si toccano: ciò che cancella o fa uscire, il replay 3D e la registrazione (hanno le loro parti), i siti degli altri
 const SKIP = /elimina|esci|togli|cancella|scarta|3d|fermare|delete|log out|leave|remove|discard|löschen|abmelden|verlassen|entfernen|verwerfen|supprimer|déconnecter|quitter|retirer|enlever|jeter|eliminar|cerrar|salir|quitar|descartar/i, HOT = '#startBtn, [data-radio]';
@@ -17,11 +19,12 @@ part(async browser => {
   const [group, session] = await m.page.evaluate(async () => { const api = await import('./js/api.js'), g = await api.createGroup('Gruppo da toccare'); return [g, await api.startSession(g, 'Uscita da toccare')]; });
   const state = await m.ctx.storageState(); await m.ctx.close();
   const PAGES = ['#/', '#/giri', '#/giro/' + a.id, '#/giri/mappa', '#/giri/riepilogo', '#/esplora', '#/strada/' + a.road, '#/registra', '#/gruppi', '#/gruppo/' + group, '#/uscita/' + session, '#/garage', '#/impostazioni', '#/notifiche'];
-  const broken = [], done = {}; let touched = 0;
+  const broken = [], done = {}, foreign = new Map(); let touched = 0;
 
   // una pagina del browser che prova le pagine dell'app di una coda
   const worker = async (queue, pc) => {
     const t = await open(browser, { who: pc ? 'computer' : 'telefono', pc, state, geo: { latitude: 43.7696, longitude: 11.2558 } }), { page } = t; let last = '';
+    const words = async () => { for (const [x, where] of await t.words()) if (!foreign.has(x)) foreign.set(x, `${last} (${where})`); };
     const say = why => { const s = `${pc ? 'PC ' : ''}${last}: ${flat(why).slice(0, 130)}`; if (!broken.includes(s)) broken.push(s); };
     page.on('pageerror', e => say(e.message)); page.on('console', x => { if (x.type() === 'error' && CODE.test(x.text())) say(x.text()); }); page.on('dialog', d => d.dismiss().catch(() => {}));
     // i comandi che si vedono adesso dentro root, con una firma per ritrovarli dopo aver ricaricato
@@ -47,11 +50,11 @@ part(async browser => {
       // un comando può ricaricare la pagina (la lingua): si guarda quando è tornata
       await sleep(200); await page.waitForFunction(() => document.readyState === 'complete' && document.body.innerText.trim().length > 4, null, { timeout: 8000 }).catch(() => {});
       const s = await page.evaluate(() => ({ toast: document.querySelector('.toast')?.textContent || '', err: document.querySelector('#app .err')?.textContent || '', text: document.body.innerText.trim().length, sheet: !!document.querySelector('.sheet'), over: !!document.querySelector('.alarm, .r3d, .dash, .shotbox, .viewer'), hash: location.hash }));
-      if (CODE.test(s.toast)) say(s.toast); if (CODE.test(s.err)) say(s.err); if (s.text < 5) say('pagina vuota'); return s;
+      if (CODE.test(s.toast)) say(s.toast); if (CODE.test(s.err)) say(s.err); if (s.text < 5) say('pagina vuota'); if (FINTA) await words(); return s;
     };
     while (queue.length) {
       const hash = queue.shift(), short = hash.replace(/[0-9a-f-]{36}/, '…'), back = async () => { await t.go(hash, '#app .page', 400); await page.waitForFunction(() => !document.querySelector('.load, [aria-busy=true]'), null, { timeout: 8000 }).catch(() => {}); };
-      last = short; await back(); const all = (await list('body')).filter(c => !c.out && !SKIP.test(c.name)), seen = new Set(); let n = 0;
+      last = short; await back(); if (FINTA) await words(); const all = (await list('body')).filter(c => !c.out && !SKIP.test(plain(c.name))), seen = new Set(); let n = 0;
       // elenchi lunghi di cose uguali (strade, giri, curve): bastano le prime tre
       const kinds = {}, todo = all.filter(c => { const g = c.k.replace(/[0-9a-f-]{36}|\d+/g, '#').split('|').slice(0, 4).join('|'); kinds[g] = (kinds[g] || 0) + 1; return kinds[g] <= 3; });
       for (const c of todo) {
@@ -59,7 +62,7 @@ part(async browser => {
         if (!await touch(c, 'body')) { await back(); if (!await touch(c, 'body')) continue; }
         n++; const s = await look();
         if (s.sheet) {
-          const inside = (await list('.sheet')).filter(x => !x.out && !SKIP.test(x.name)), k2 = {};
+          const inside = (await list('.sheet')).filter(x => !x.out && !SKIP.test(plain(x.name))), k2 = {};
           for (const x of inside.filter(q => { const g = q.k.replace(/[0-9a-f-]{36}|\d+/g, '#').split('|').slice(0, 4).join('|'); k2[g] = (k2[g] || 0) + 1; return k2[g] <= 2; })) {
             last = `${short} › ${c.name} › ${x.name}`;
             if (!await page.$('.sheet') || !await touch(x, '.sheet')) { await back(); if (!await touch(c, 'body')) break; await sleep(260); if (!await touch(x, '.sheet')) continue; }
@@ -76,5 +79,6 @@ part(async browser => {
   await Promise.all([worker(phone, false), worker(phone, false), worker(phone, false), worker(desk, true), worker(desk, true)]);
   const of = k => broken.filter(b => b.startsWith(k + ':') || b.startsWith(k + ' ›'));
   for (const [k, n] of Object.entries(done)) { const bad = of(k); ok(`${k}: ${n} comandi`, n > 0 && !bad.length, bad.join(' | ')); }
+  if (FINTA) ok('ogni parola passa dalle traduzioni', !foreign.size, [...foreign].slice(0, 8).map(([x, w]) => `«${x.slice(0, 60)}» ${w}`).join(' | '));
   const rest = broken.filter(b => !Object.keys(done).some(k => of(k).includes(b))); ok(`toccati ${touched} comandi: nessuno risponde con un errore del codice`, !rest.length && touched > 150, rest.join(' | '));
 });
