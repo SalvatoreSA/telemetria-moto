@@ -1,7 +1,7 @@
 # Stato del progetto
 
 Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 24/12/2026
-(la v44 e la v45 sono sul ramo di lavoro finché il proprietario non dice di pubblicarle).
+(v45 pubblicata il 24/12/2026, insieme alla v44).
 
 ## Fatto e pubblicato
 
