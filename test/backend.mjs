@@ -128,9 +128,33 @@ ok('l\'iscrizione passa solo dalla funzione, che controlla l\'indirizzo', !!(awa
 await A2.from('push_subscriptions').delete().eq('endpoint', ep);
 ok('tolta dal telefono, non c\'è più', rows(await A2.from('push_subscriptions').select().eq('endpoint', ep)) === 0);
 
-// ---------------------------------------------------------------- analisi AI e chi non è entrato
-ok('le analisi non si cancellano (il limite al giorno le conta)', !!(await A2.from('ai_analyses').delete().eq('owner_id', a.id)).error);
-ok('né si scrivono dall\'app, ma si leggono', !!(await A2.from('ai_analyses').insert({ owner_id: a.id, kind: 'history', text: 'x' })).error && !(await A2.from('ai_analyses').select('id')).error);
+// ---------------------------------------------------------------- appunti del coach: solo di chi ha guidato, anche se il giro è pubblico
+{
+  const id = crypto.randomUUID(), row = { ride_id: id, data: { v: 1, n: 9, m: {} } };
+  await A2.from('rides').insert({ id, owner_id: a.id, title: 'Giro col coach', started_at: now, ended_at: now, visibility: 'public' });
+  ok('A salva gli appunti del suo giro, e li rifà', !(await A2.from('ride_coach').upsert(row)).error && !(await A2.from('ride_coach').upsert({ ...row, data: { v: 2, n: 9, m: {} } })).error && (await A2.from('ride_coach').select('data').eq('ride_id', id).single()).data?.data.v === 2);
+  ok('il giro è pubblico, gli appunti no', rows(await B.from('rides').select('id').eq('id', id)) === 1 && rows(await B.from('ride_coach').select('ride_id').eq('ride_id', id)) === 0 && !!(await anon.from('ride_coach').select('ride_id')).error);
+  ok('B non scrive appunti sul giro di A, né a nome di A', !!(await B.from('ride_coach').insert({ ...row, ride_id: id })).error && !!(await B.from('ride_coach').insert({ ...row, owner_id: a.id })).error);
+  ok('B non li cambia e non li toglie', rows(await B.from('ride_coach').update({ data: {} }).eq('ride_id', id).select()) === 0 && rows(await B.from('ride_coach').delete().eq('ride_id', id).select()) === 0);
+  ok('appunti troppo lunghi o non validi: rifiutati', !!(await A2.from('ride_coach').update({ data: { x: crypto.randomUUID().repeat(1200) + Array.from({ length: 1500 }, () => crypto.randomUUID()).join('') } }).eq('ride_id', id)).error && !!(await A2.from('ride_coach').update({ data: [] }).eq('ride_id', id)).error);
+  await A2.from('rides').delete().eq('id', id); ok('via il giro, via gli appunti', rows(await A2.from('ride_coach').select('ride_id').eq('ride_id', id)) === 0);
+}
+
+// ---------------------------------------------------------------- la lingua degli avvisi, e chi non è entrato
+ok('ognuno sceglie la sua lingua, solo fra quelle che ci sono', !(await A2.from('profiles').update({ lang: 'de' }).eq('id', a.id)).error && !!(await A2.from('profiles').update({ lang: 'xx' }).eq('id', a.id)).error && (await A2.from('profiles').select('lang').eq('id', a.id).single()).data?.lang === 'de');
+ok('quella degli altri no', rows(await B.from('profiles').update({ lang: 'fr' }).eq('id', a.id).select()) === 0);
+{
+  // A legge in tedesco, B in italiano: lo stesso evento arriva a ognuno nella sua lingua
+  const Bn = client(); await Bn.auth.signInWithPassword({ email: `${b.username}@${LOGIN_DOMAIN}`, password: 'nuovapass1' });      // (la sua sessione di prima l'ha chiusa il cambio di password)
+  const gl = crypto.randomUUID(), sl = crypto.randomUUID(); await Bn.from('groups').insert({ id: gl, name: 'Lingue' });
+  const code = (await Bn.from('groups').select('invite_code').eq('id', gl).single()).data?.invite_code; await A2.rpc('join_group', { code });
+  await Bn.from('group_sessions').insert({ id: sl, group_id: gl, name: 'Passo' }); const r = await Bn.functions.invoke('notify', { body: { kind: 'session', id: sl } });
+  const got = (await A2.from('notifications').select('title, body, url').eq('url', `#/uscita/${sl}`)).data || []; ok('un\'uscita avvisa in tedesco chi legge in tedesco', !r.error && got.length === 1 && got[0].title === 'Ausfahrt: Passo' && /„Lingue“ gestartet/.test(got[0].body), JSON.stringify(got));
+  await A2.from('profiles').update({ lang: 'it' }).eq('id', a.id);
+  const id = crypto.randomUUID(); await Bn.from('group_sessions').insert({ id, group_id: gl, name: 'Ritorno' }); await Bn.functions.invoke('notify', { body: { kind: 'session', id } });
+  const it = (await A2.from('notifications').select('title').eq('url', `#/uscita/${id}`)).data || []; ok('tornato all\'italiano, l\'avviso dopo è in italiano', it.length === 1 && it[0].title === 'Uscita: Ritorno', JSON.stringify(it));
+  await Bn.from('groups').delete().eq('id', gl);
+}
 for (const t of ['rides', 'alerts', 'live_positions', 'notifications', 'profiles']) ok(`senza account non si scrive in ${t}`, (await anon.from(t).delete().eq('created_at', now)).error?.code === '42501' || (await anon.from(t).insert({})).error?.code === '42501');
 
 // ---------------------------------------------------------------- tolto dal gruppo: non si rientra da soli

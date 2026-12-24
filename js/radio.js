@@ -6,12 +6,13 @@
 // WebRTC, v = pacchetto di voce per chi non è collegato direttamente. Di ogni coppia chiama chi ha l'id minore.
 import { unpack, PCM } from './voice-gate.js';
 import { esc, toast, I } from './ui.js';
+import { $t } from './i18n.js';
 
 const ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 const MAX = 8, HELLO = 12000, GONE = 40000, WAIT = 9000, LAG = 0.28;
 const AC = () => window.AudioContext || window.webkitAudioContext;
 export const radioSupported = () => typeof RTCPeerConnection === 'function' && !!navigator.mediaDevices?.getUserMedia && !!AC();
-const micError = e => new Error(/NotAllowed|Security/.test(e.name) ? 'Microfono non permesso: dai il permesso a Piega nelle impostazioni del browser e riprova.' : /NotFound|Overconstrained/.test(e.name) ? 'Non trovo nessun microfono.' : 'Il microfono è occupato da un\'altra app.');
+const micError = e => new Error(/NotAllowed|Security/.test(e.name) ? $t('Microfono non permesso: dai il permesso a Piega nelle impostazioni del browser e riprova.') : /NotFound|Overconstrained/.test(e.name) ? $t('Non trovo nessun microfono.') : $t('Il microfono è occupato da un\'altra app.'));
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
 // Permesso chiesto prima di partire, quando si accende la voce nella preparazione del giro
 export async function askMic() { try { (await navigator.mediaDevices.getUserMedia({ audio: AUDIO })).getTracks().forEach(t => t.stop()); } catch (e) { throw micError(e); } }
@@ -81,7 +82,7 @@ export class Radio {
         }
         p = { id: m.f, born: m.b || 0, direct: false, talking: false, tries: 0, next: 0, at: 0 }; this.peers.set(m.f, p); this.hello(m.f); this.relayed();
       }
-      Object.assign(p, { uid: m.u || null, name: String(m.n || 'Qualcuno').slice(0, 40), muted: !!m.m, seen: Date.now() }); this.onChange();
+      Object.assign(p, { uid: m.u || null, name: String(m.n || $t('Qualcuno')).slice(0, 40), muted: !!m.m, seen: Date.now() }); this.onChange();
       return;
     }
     if (!p) return;                                       // prima ci si presenta
@@ -140,17 +141,17 @@ export class Radio {
 export function radioButton(btn, { make, onPeople = () => {} }) {
   let r = null;
   // da muti il telefono tiene ancora il microfono (e il Bluetooth resta in qualità chiamata): qui si esce
-  const bye = document.createElement('button'); bye.className = btn.className; bye.type = 'button'; bye.hidden = true; bye.innerHTML = `${I.close}<span>Esci</span>`; btn.after(bye);
+  const bye = document.createElement('button'); bye.className = btn.className; bye.type = 'button'; bye.hidden = true; bye.innerHTML = `${I.close}<span>${$t('Esci')}</span>`; btn.after(bye);
   const draw = () => {
     const s = r?.state || 'off', on = s === 'on', k = !on ? s : r.muted ? 'muted' : r.open ? 'talk' : 'live';
-    if (btn._k !== k) { btn._k = k; btn.dataset.radio = k; btn.setAttribute('aria-pressed', String(on && !r.muted)); btn.innerHTML = `${on && !r.muted ? I.mic : I.micoff}<span>${s === 'wait' ? 'Un attimo' : !on ? 'Parla' : r.muted ? 'Muto' : 'In linea'}</span>`; }
+    if (btn._k !== k) { btn._k = k; btn.dataset.radio = k; btn.setAttribute('aria-pressed', String(on && !r.muted)); btn.innerHTML = `${on && !r.muted ? I.mic : I.micoff}<span>${s === 'wait' ? $t('Un attimo') : !on ? $t('Parla') : r.muted ? $t('Muto') : $t('In linea')}</span>`; }
     bye.hidden = k !== 'muted'; onPeople(on ? r.people : [], r);
   };
   const ctl = {
     get busy() { return !!r?.busy; }, get people() { return r?.state === 'on' ? r.people : []; }, get radio() { return r; },
     async on() {
       if (r && r.state !== 'off') return;
-      r = make(() => { if (r?.state === 'off' && (r.full || r.lost)) { toast(r.full ? `La linea è piena: al massimo in ${MAX}.` : 'Voce interrotta: tocca «Parla» per rientrare.', 5000); r.full = r.lost = false; } draw(); });
+      r = make(() => { if (r?.state === 'off' && (r.full || r.lost)) { toast(r.full ? $t`La linea è piena: al massimo in ${MAX}.` : $t('Voce interrotta: tocca «Parla» per rientrare.'), 5000); r.full = r.lost = false; } draw(); });
       try { await r.start(); } catch (e) { toast(e.message, 5000); draw(); }
     },
     stop() { r?.stop(); draw(); },

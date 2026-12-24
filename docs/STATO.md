@@ -20,10 +20,6 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - **Uso da PC**: barra laterale, pagine larghe, mappa e grafici affiancati; registrazione solo da telefono.
 - Base di conoscenza: `CLAUDE.md` + `docs/`.
 
-- Analisi AI (OpenRouter, modelli gratuiti): cumulativa in homepage ("Il tuo coach", da 3 giri) e del singolo
-  giro nel dettaglio del giro. Si chiedono con un pulsante e restano salvate. Dal 18/12 sono orientate alla
-  guida sportiva (frenata e ingresso, piega e uscita); le curve da citare le sceglie il codice.
-
 - **Fase 1 dell'audit (17/12/2026)**: qualità dei dati salvata nel giro e mostrata (menu ⋯ → Qualità dei dati);
   istante del fix e ritardo della velocità GPS stimato dai dati (~1,1 s sui giri veri) e compensato; fix
   estrapolati in galleria riconosciuti, velocità tenuta e pesata dalla sua incertezza, ripresa dal primo fix

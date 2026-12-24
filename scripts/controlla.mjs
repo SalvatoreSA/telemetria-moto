@@ -8,6 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { check as lingue } from './lingue.mjs';
 
 // i collegamenti fra moduli si provano con vm.SourceTextModule, che Node offre solo con questa opzione
 if (!vm.SourceTextModule) process.exit(spawnSync(process.execPath, ['--experimental-vm-modules', '--no-warnings', ...process.argv.slice(1)], { stdio: 'inherit' }).status ?? 1);
@@ -42,8 +43,8 @@ const tracked = lines(git('ls-files')).filter(f => fs.existsSync(f));
   const used = n => new RegExp(`(?:^|[^\\w$.]|\\.\\.\\.)${n}\\(`), own = n => new RegExp(`(?:const|let|var|function\\*?|class|async|import)\\s+(?:[^;=()]*[{,\\s])?${n}\\b|[({,]\\s*(?:\\.\\.\\.)?${n}\\s*(?:[,)}=]|=>)|\\b${n}\\s*(?:=[^=]|\\([^()]*\\)\\s*\\{)`);
   const rx = names.map(n => [n, used(n), own(n)]);
   check('moduli: niente funzioni di altri moduli usate senza importarle', src.flatMap(([f, s]) => rx.filter(([, u, o]) => u.test(s) && !o.test(s)).map(([n]) => `${f}: ${n}() non è importata`)));
-  // index.html chiede subito i moduli che servono all'avvio: deve essere proprio l'elenco di chi importa js/app.js
-  const at = ['js/app.js'], deps = m => m.dependencySpecifiers ?? m.moduleRequests.map(r => r.specifier);
+  // index.html chiede subito i moduli che servono all'avvio: deve essere proprio l'elenco di chi importa js/main.js, che apre js/app.js
+  const at = ['js/main.js', 'js/app.js'], deps = m => m.dependencySpecifiers ?? m.moduleRequests.map(r => r.specifier);
   for (let i = 0; i < at.length; i++) for (const s of mods.has(at[i]) ? deps(mods.get(at[i])) : []) { const f = path.normalize(path.join(path.dirname(at[i]), s)); if (!at.includes(f)) at.push(f); }
   const BLOCK = /(<!-- moduli -->\n)[\s\S]*?(<!-- \/moduli -->)/, want = at.slice(1).map(f => `<link rel="modulepreload" href="${f}">\n`).join('');
   if (process.argv.includes('--moduli')) fs.writeFileSync('index.html', read('index.html').replace(BLOCK, (_, a, b) => a + want + b));
@@ -58,7 +59,7 @@ const tracked = lines(git('ls-files')).filter(f => fs.existsSync(f));
 {
   const shell = [...(sw.match(/const SHELL = \[([\s\S]*?)\];/)?.[1] || '').matchAll(/'([^']+)'/g)].map(m => m[1]);
   check('sw.js: SHELL elenca ogni file js, e niente che non esista', [
-    ...JS.filter(f => !shell.includes(f)).map(f => `manca ${f}: senza rete l'app non si apre`),
+    ...JS.filter(f => !shell.includes(f) && !f.startsWith('js/lang/')).map(f => `manca ${f}: senza rete l'app non si apre`),
     ...shell.filter(f => f !== './' && !fs.existsSync(f)).map(f => `${f} non esiste: l'installazione del service worker fallisce`)]);
 }
 {
@@ -66,6 +67,13 @@ const tracked = lines(git('ls-files')).filter(f => fs.existsSync(f));
   const def = new Set([...all.matchAll(/(--[a-z][\w-]*)\s*:/g), ...code.matchAll(/setProperty\(\s*['"`](--[\w-]+)/g)].map(m => m[1]));
   check('css: i caratteri e le immagini nominati ci sono', [...css.matchAll(/url\((?!["']?data:)["']?([^"')]+)/g)].map(m => path.normalize('css/' + m[1])).filter(f => !fs.existsSync(f)));
   check('css: ogni variabile usata è definita', [...new Set([...all.matchAll(/var\((--[\w-]+)\)/g)].map(m => m[1]).filter(v => !def.has(v)))]);
+}
+
+// ---- lingue: ogni frase tradotta, e i dizionari che ci sono sono quelli dichiarati
+{
+  const { n, bad } = await lingue(), said = [...read('js/i18n.js').match(/LANGS = \[(.*?)\];/)[1].matchAll(/\['(\w+)'/g)].map(m => m[1]).filter(l => l !== 'it'), files = fs.readdirSync('js/lang').map(f => f.slice(0, -3)), kept = sw.match(/js\\\/lang\\\/\(([\w|]+)\)/)?.[1].split('|') || [], same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+  check(`lingue: ${n} frasi, tutte tradotte (node scripts/lingue.mjs)`, bad);
+  check('lingue: js/i18n.js, js/lang/ e sw.js dicono le stesse', same(said, files) && same(said, kept) ? [] : [`i18n.js ${said}, file ${files}, sw.js ${kept}`]);
 }
 
 // ---- versione nuova rispetto a quella pubblicata

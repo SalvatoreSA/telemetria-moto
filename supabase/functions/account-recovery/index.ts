@@ -59,8 +59,7 @@ Deno.serve(async (req) => {
       if (error) return json({ error: error.message }, 400);
       // usato una volta, il codice non vale più: l'app ne fa generare subito un altro
       await admin.from("recovery_codes").delete().eq("user_id", p.id);
-      await deliver(admin, [p.id], { kind: "account", title: "Password cambiata con il codice di recupero",
-        body: "Se non l'hai fatto tu, cambia la password e genera un nuovo codice nelle impostazioni.", url: "#/impostazioni" }).catch(() => {});
+      await deliver(admin, [p.id], { kind: "account", text: "recovered", p: {}, url: "#/impostazioni" }).catch(() => {});
       return json({ ok: true });
     }
 

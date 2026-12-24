@@ -9,6 +9,7 @@
 // e tutto lo spostamento viene dal corpo, che è la parte più leggera: moltiplicato per massa totale / massa del pilota.
 // Misurato: l'angolo. Tipici: peso e misure della moto per tipo, 80 kg di pilota vestito. Verifica in docs/SENSORI.md.
 import { lookOf } from './bikes.js';
+import { $t } from './i18n.js';
 
 const RAD = Math.PI / 180, RIDER = 80;
 // per tipo di moto: peso in ordine di marcia (kg), altezza da terra del baricentro della moto e del pilota in sella (m), gomma davanti e dietro (mm)
@@ -61,14 +62,14 @@ export function bodyTrack(samples, cv, body) {
 }
 
 // «6 cm dentro», «in linea con la moto»
-export const bodyWord = cm => { const v = Math.round(cm); return v ? `${Math.abs(v)} cm ${v > 0 ? 'dentro' : 'fuori'}` : 'in linea con la moto'; };
+export const bodyWord = cm => { const v = Math.round(cm); return v ? `${Math.abs(v)} cm ${v > 0 ? $t('dentro') : $t('fuori')}` : $t('in linea con la moto'); };
 
 // La spiegazione, la stessa nella pagina del giro e nel replay
-export const bodyHelp = rough => `<h2>Quanto ti sporgi</h2>
-  <p>Di quanti centimetri il baricentro del corpo sta all'interno della curva rispetto al piano della moto. Zero vuol dire in linea con la moto; fuori, che la moto è più piegata di te.</p>
+export const bodyHelp = rough => `<h2>${$t('Quanto ti sporgi')}</h2>
+  <p>${$t`Di quanti centimetri il baricentro del corpo sta all'interno della curva rispetto al piano della moto. Zero vuol dire in linea con la moto; fuori, che la moto è più piegata di te.`}</p>
   <dl class="say">
-    <div><dt>Da dove viene</dt><dd>In curva la forza che senti passa per le gomme e per il baricentro. L'accelerometro dice quanto sta di lato rispetto alla moto: da lì, coi pesi tipici del tuo tipo di moto e un pilota di 80 kg, escono i centimetri.</dd></div>
-    <div><dt>Quanto è precisa</dt><dd>${rough ? 'Questo giro è di quando l\'app non teneva questa misura: si ricava da piega e velocità, circa ±7 cm in una curva e ±6 sul giro.' : 'È una stima: circa ±5 cm in una curva, ±4 sul giro.'} Il confronto fra un giro e l'altro è più preciso del numero da solo; fra destra e sinistra guarda le differenze oltre i 4 cm.</dd></div>
-    <div><dt>Per farsi un'idea</dt><dd>Testa e spalle dentro: 4-6 cm. Mezza sella fuori: circa 12. In pista, col ginocchio a terra: 15 o più.</dd></div>
-    <div><dt>Nel replay 3D</dt><dd>La linea a tratto e punto è l'asse della moto, il cerchio a quattro spicchi il baricentro del corpo: la distanza fra i due sono quei centimetri. Il gesto, prima le spalle e poi il bacino, è disegnato.</dd></div>
+    <div><dt>${$t('Da dove viene')}</dt><dd>${$t`In curva la forza che senti passa per le gomme e per il baricentro. L'accelerometro dice quanto sta di lato rispetto alla moto: da lì, coi pesi tipici del tuo tipo di moto e un pilota di 80 kg, escono i centimetri.`}</dd></div>
+    <div><dt>${$t('Quanto è precisa')}</dt><dd>${rough ? $t('Questo giro è di quando l\'app non teneva questa misura: si ricava da piega e velocità, circa ±7 cm in una curva e ±6 sul giro.') : $t('È una stima: circa ±5 cm in una curva, ±4 sul giro.')} ${$t`Il confronto fra un giro e l'altro è più preciso del numero da solo; fra destra e sinistra guarda le differenze oltre i 4 cm.`}</dd></div>
+    <div><dt>${$t`Per farsi un'idea`}</dt><dd>${$t('Testa e spalle dentro: 4-6 cm. Mezza sella fuori: circa 12. In pista, col ginocchio a terra: 15 o più.')}</dd></div>
+    <div><dt>${$t('Nel replay 3D')}</dt><dd>${$t`La linea a tratto e punto è l'asse della moto, il cerchio a quattro spicchi il baricentro del corpo: la distanza fra i due sono quei centimetri. Il gesto, prima le spalle e poi il bacino, è disegnato.`}</dd></div>
   </dl>`;

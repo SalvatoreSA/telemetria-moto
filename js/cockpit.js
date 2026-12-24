@@ -3,6 +3,7 @@
 import { leanGaugeSVG, setLeanGauge, setLeanMax, setLeanGhost, follower } from './charts.js';
 import { makeMap } from './map.js';
 import { esc, fmtKm, fmt1, fmt2, fmtInt, fmtDur } from './ui.js';
+import { $t } from './i18n.js';
 
 // mode: modo del cruscotto (in alto a sinistra, come il modo di guida); bar: resto della riga in alto;
 // acts: pulsanti in fondo; ghost: riga del fantasma (js/ghost.js), solo se è acceso
@@ -11,14 +12,14 @@ export function cockpitHTML({ mode, bar, acts, ghost }) {
     <div class="bar"><span class="mode">${mode}</span>${bar}</div>
     <div class="dalert" id="dalert" hidden></div>
     <div class="dalert" id="dnote" hidden></div>
-    <div class="lean"><div class="mx l"><small>Max sx</small><span id="mxL">0°</span></div>${leanGaugeSVG()}<div class="mx r"><small>Max dx</small><span id="mxR">0°</span></div></div>
+    <div class="lean"><div class="mx l"><small>${$t('Max sx')}</small><span id="mxL">0°</span></div>${leanGaugeSVG()}<div class="mx r"><small>${$t('Max dx')}</small><span id="mxR">0°</span></div></div>
     <div class="mid">
       <div class="speed"><small>km/h</small><b id="spd">0</b></div>
       <svg class="gcircle" viewBox="0 0 110 110" aria-hidden="true"><circle cx="55" cy="55" r="50" fill="none" stroke="#3a3d45" stroke-width="3" stroke-dasharray="1.6 3.64"/><circle cx="55" cy="55" r="25" fill="none" stroke="#2a2c32" stroke-width="1.5"/><path d="M5 55h100M55 5v100" stroke="#2a2c32" stroke-width="1"/><text x="110" y="108" class="gl">1G</text><circle id="gdot" class="gdot" cx="55" cy="55" r="7" fill="var(--g)"/></svg>
-      <div class="info"><div><span>G</span><b id="gnow">0,00</b></div><div><span>G max</span><b id="gmax">0,00</b></div><div><span>V max</span><b id="vmax">0</b></div><div><span>km</span><b id="dst">0,0</b></div></div>
+      <div class="info"><div><span>G</span><b id="gnow">0,00</b></div><div><span>${$t('G max')}</span><b id="gmax">0,00</b></div><div><span>${$t('V max')}</span><b id="vmax">0</b></div><div><span>km</span><b id="dst">0,0</b></div></div>
     </div>
-    ${ghost ? '<div class="ghrow off" id="ghost"><div class="gh-gap"><small>Fantasma</small><b id="ghGap">–</b></div><div class="gh-cv" id="ghCv"></div></div>' : ''}
-    <div class="road" id="road"><div class="rmap"></div><div class="glist" id="glist"></div><div class="rline" id="rline" hidden><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg><b id="rlN"></b><small id="rlT"></small></div><span class="rmode" id="rmode">▲ Avanti</span></div>
+    ${ghost ? `<div class="ghrow off" id="ghost"><div class="gh-gap"><small>${$t('Fantasma')}</small><b id="ghGap">–</b></div><div class="gh-cv" id="ghCv"></div></div>` : ''}
+    <div class="road" id="road"><div class="rmap"></div><div class="glist" id="glist"></div><div class="rline" id="rline" hidden><svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg><b id="rlN"></b><small id="rlT"></small></div><span class="rmode" id="rmode">${$t('▲ Avanti')}</span></div>
     <div class="acts">${acts}</div>`;
 }
 
@@ -59,8 +60,8 @@ export function cockpitUI(dash) {
       const cls = 'rline' + (r.end ? ' end' : r.on ? '' : r.begun ? ' lost' : ' far');
       if (box._c !== cls) { box._c = cls; box.className = cls; }
       const far = r.off < 1000 ? `${Math.max(10, Math.round(r.off / 10) * 10)} m` : `${fmt1(r.off / 1000)} km`;
-      txt('rlN', r.end ? 'Fatto' : r.on ? `${fmtKm(r.left)} km` : far);
-      txt('rlT', r.end ? 'percorso finito' : r.on ? 'alla fine' : r.begun ? 'fuori percorso' : 'al percorso');
+      txt('rlN', r.end ? $t('Fatto') : r.on ? `${fmtKm(r.left)} km` : far);
+      txt('rlT', r.end ? $t('percorso finito') : r.on ? $t('alla fine') : r.begun ? $t('fuori percorso') : $t('al percorso'));
       box.firstElementChild.style.transform = `rotate(${Math.round(r.to - (heading ?? 0))}deg)`;
     },
     // fantasma: stato di Ghost.update; signOk = il telefono sa già qual è la destra
@@ -86,14 +87,14 @@ function ghostText(g) {
   const cell = (k, v, c = '') => `<span class="${c}"><small>${k}</small><b>${v}</b></span>`;
   if (g.result) {
     const r = g.result, dl = r.lean - r.leanRef, dv = r.vMin - r.vMinRef;
-    return turn(r.dir) + cell('Curva', Math.abs(r.gain) < 0.1 ? 'pari' : signed(r.gain, fmt1, ' s'), r.gain >= 0.1 ? 'ok' : r.gain <= -0.1 ? 'ko' : '')
-      + cell('Piega', Math.abs(dl) < 2.5 ? 'pari' : signed(dl, fmtInt, '°')) + cell('V min', Math.abs(dv) < 1 ? 'pari' : signed(dv, fmtInt, ''));
+    return turn(r.dir) + cell($t('Curva'), Math.abs(r.gain) < 0.1 ? $t('pari') : signed(r.gain, fmt1, ' s'), r.gain >= 0.1 ? 'ok' : r.gain <= -0.1 ? 'ko' : '')
+      + cell($t('Piega'), Math.abs(dl) < 2.5 ? $t('pari') : signed(dl, fmtInt, '°')) + cell('V min', Math.abs(dv) < 1 ? $t('pari') : signed(dv, fmtInt, ''));
   }
-  if (!g.on) return `<span class="gh-say">${g.searching ? 'Cerco una strada già fatta' : 'Nessun giro qui vicino'}</span>`;
-  if (g.reset) return '<span class="gh-say">Oltre 30 s: si riparte alla pari</span>';
+  if (!g.on) return `<span class="gh-say">${g.searching ? $t('Cerco una strada già fatta') : $t('Nessun giro qui vicino')}</span>`;
+  if (g.reset) return `<span class="gh-say">${$t('Oltre 30 s: si riparte alla pari')}</span>`;
   if (g.next) {
     const n = g.next;
-    return turn(n.dir) + cell(n.now ? 'In curva' : 'Tra', n.now ? 'ora' : Math.max(10, Math.round(n.in / 10) * 10) + ' m') + cell('Aveva', fmtInt(n.lean) + '°', 'gh') + cell('V min', fmtInt(n.vMin), 'gh');
+    return turn(n.dir) + cell(n.now ? $t('In curva') : $t('Tra'), n.now ? $t('ora') : Math.max(10, Math.round(n.in / 10) * 10) + ' m') + cell($t('Aveva'), fmtInt(n.lean) + '°', 'gh') + cell('V min', fmtInt(n.vMin), 'gh');
   }
   return `<span class="gh-say">${esc(g.ref.title)}</span>`;
 }
@@ -118,8 +119,8 @@ export function mapScale() {
 // a ogni angolo; la mappa non si trascina (girata, i gesti andrebbero al contrario).
 export function roadMap(box) {
   const inner = box.querySelector('.rmap'), label = box.querySelector('#rmode');
-  // linee in SVG: la tela di Leaflet si ricrea a ogni spostamento (7 MB al secondo su un telefono grande, anche da fermi) e
-  // per ripulire la memoria l'iPhone si ferma 50-190 ms ogni 4 secondi, coi sensori fermi (registrazione del 23/12)
+  // linee in SVG: la tela di Leaflet si ricrea a ogni spostamento, 7 MB al secondo su un telefono grande, anche da fermi. I blocchi della
+  // pagina li faceva altro (il video che ricominciava, js/awake.js), ma più c'è da disegnare più durano: con la tela erano il doppio
   const map = makeMap(inner, { preferCanvas: false, dragging: false, touchZoom: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, zoomSnap: 0.25, inertia: false });
   map.setView([42.5, 12.5], 6);
   const trail = L.polyline([], { color: '#eceef1', weight: 3, opacity: 0.5, interactive: false }).addTo(map);
@@ -161,7 +162,7 @@ export function roadMap(box) {
     clearTimeout(back);
     mode = m; extra = pts;
     box.classList.toggle('over', m === 'over');
-    label.textContent = m === 'over' ? 'N↑ Insieme · tocca per seguire' : '▲ Avanti';
+    label.textContent = m === 'over' ? $t('N↑ Insieme · tocca per seguire') : $t('▲ Avanti');
     layout();
     if (m === 'over') back = setTimeout(() => setMode('follow'), 20000);
   }

@@ -1,4 +1,6 @@
 // Piccoli strumenti condivisi dalle schermate.
+import { $t, LOCALE } from './i18n.js';
+
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,7 +42,7 @@ export function toast(msg, ms = 2800) {
 export function sheet(html, onMount, { modal = false, onClose } = {}) {
   const w = document.createElement('div'), from = document.activeElement;
   w.className = 'sheet';
-  w.innerHTML = `<div role="dialog" aria-modal="true" tabindex="-1">${modal ? '' : `<button type="button" class="btn icon ghost sx" data-close aria-label="Chiudi">${I.close}</button>`}<div class="sb">${html}</div></div>`;
+  w.innerHTML = `<div role="dialog" aria-modal="true" tabindex="-1">${modal ? '' : `<button type="button" class="btn icon ghost sx" data-close aria-label="${$t('Chiudi')}">${I.close}</button>`}<div class="sb">${html}</div></div>`;
   const dlg = w.firstElementChild, box = dlg.lastElementChild;
   const name = () => { const h = box.querySelector('h1, h2, h3, label, p'); if (h) dlg.setAttribute('aria-label', h.textContent.trim().slice(0, 120)); };
   const keys = e => {
@@ -72,30 +74,33 @@ export function sheet(html, onMount, { modal = false, onClose } = {}) {
   if (!w.contains(document.activeElement)) dlg.focus({ preventScroll: true });
   return close;
 }
+// Elenco di scelte: la riga di adesso è segnata, si sceglie con un tocco. items: [{ t, s, on, icon }…]; onPick(voce, chiudi, pulsante)
+export const pickSheet = (h, intro, items, onPick, foot = '') => sheet(`<h2>${h}</h2>${intro ? `<p class="muted">${intro}</p>` : ''}<div class="list one">${items.map((o, i) => `<button class="item pk ${o.on ? 'on' : ''}" data-i="${i}" ${o.on ? 'aria-current="true"' : ''}>${o.icon || ''}<div class="grow"><div class="t">${o.t}</div>${o.s ? `<div class="s">${o.s}</div>` : ''}</div></button>`).join('')}</div>${foot}`,
+  (el, close) => { el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => onPick(items[+b.dataset.i], close, b)); });
 // Cambiata pagina: i pannelli aperti sopra quella di prima se ne vanno con lei
 export const closeSheets = () => $$('.sheet').forEach(w => { if (w.shut && w.at !== location.hash) w.shut(); });
 // Linguette fra pagine sorelle (Giri, Esplora): collegamenti veri. L: [[chiave, nome, indirizzo]…]
 export const segNav = (label, on, L) => `<nav class="seg" aria-label="${label}">${L.map(([k, t, h]) => `<a ${k === on ? 'class="on" aria-current="page"' : ''} href="${h}">${t}</a>`).join('')}</nav>`;
 // Una domanda: il titolo è la domanda, sotto che cosa succede. Restituisce true solo se si tocca il pulsante che dice di sì.
-export function confirmBox(text, okLabel = 'Conferma', danger = false) {
+export function confirmBox(text, okLabel = $t('Conferma'), danger = false) {
   const [, ask, rest] = String(text).match(/^(.*?\?)\s*(.*)$/s) || ['', text, ''];
   return new Promise(res => {
-    sheet(`<h2>${esc(ask)}</h2>${rest ? `<p>${esc(rest)}</p>` : ''}<div class="row end"><button class="btn grow" data-close>Annulla</button><button class="btn grow ${danger ? 'danger' : 'primary'}" id="ok">${esc(okLabel)}</button></div>`,
+    sheet(`<h2>${esc(ask)}</h2>${rest ? `<p>${esc(rest)}</p>` : ''}<div class="row end"><button class="btn grow" data-close>${$t('Annulla')}</button><button class="btn grow ${danger ? 'danger' : 'primary'}" id="ok">${esc(okLabel)}</button></div>`,
       (el, close) => { el.querySelector('#ok').onclick = () => { res(true); close(); }; }, { onClose: () => res(false) });
   });
 }
 // Campo della password, col comando per rileggere quello che si è scritto (in guanti si sbaglia spesso)
-export const pwField = (id, label, ac = 'current-password') => `<div class="f grp"><label for="${id}">${label}</label><div class="pwd"><input type="password" id="${id}" autocomplete="${ac}" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" minlength="6" required><button type="button" data-eye="${id}" aria-label="Mostra la password">Mostra</button></div></div>`;
-const eye = (b, see) => { $('#' + b.dataset.eye).type = see ? 'text' : 'password'; b.textContent = see ? 'Nascondi' : 'Mostra'; b.setAttribute('aria-label', b.textContent + ' la password'); };
+export const pwField = (id, label, ac = 'current-password') => `<div class="f grp"><label for="${id}">${label}</label><div class="pwd"><input type="password" id="${id}" autocomplete="${ac}" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" minlength="6" required><button type="button" data-eye="${id}" aria-label="${$t('Mostra la password')}">${$t('Mostra')}</button></div></div>`;
+const eye = (b, see) => { $('#' + b.dataset.eye).type = see ? 'text' : 'password'; b.textContent = see ? $t('Nascondi') : $t('Mostra'); b.setAttribute('aria-label', see ? $t('Nascondi la password') : $t('Mostra la password')); };
 const page = globalThis.document;               // manca quando i moduli si provano con Node
-page?.addEventListener('click', e => { const b = e.target.closest?.('[data-eye]'); if (b) eye(b, b.textContent === 'Mostra'); });
+page?.addEventListener('click', e => { const b = e.target.closest?.('[data-eye]'); if (b) eye(b, $('#' + b.dataset.eye).type === 'password'); });
 // il portachiavi del browser propone di salvarla solo se il campo è tornato nascosto
 page?.addEventListener('submit', e => $$('[data-eye]', e.target).forEach(b => eye(b, false)), true);
 // Una cosa sola da scrivere: il titolo del pannello è il nome del campo
-export function promptBox(label, { value = '', type = 'text', ok = 'Salva', placeholder = '', note = '' } = {}) {
-  const field = type === 'password' ? pwField('pv', 'Almeno 6 caratteri', 'new-password') : `<input type="${type}" id="pv" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(label)}">`;
+export function promptBox(label, { value = '', type = 'text', ok = $t('Salva'), placeholder = '', note = '' } = {}) {
+  const field = type === 'password' ? pwField('pv', $t('Almeno 6 caratteri'), 'new-password') : `<input type="${type}" id="pv" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(label)}">`;
   return new Promise(res => {
-    sheet(`<form id="pf"><h2>${esc(label)}</h2>${note ? `<p class="muted">${esc(note)}</p>` : ''}${field}<div class="row end"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">${esc(ok)}</button></div></form>`,
+    sheet(`<form id="pf"><h2>${esc(label)}</h2>${note ? `<p class="muted">${esc(note)}</p>` : ''}${field}<div class="row end"><button type="button" class="btn grow" data-close>${$t('Annulla')}</button><button class="btn primary grow">${esc(ok)}</button></div></form>`,
       (el, close) => {
         const i = el.querySelector('#pv'); setTimeout(() => i.focus(), 50);
         el.querySelector('#pf').onsubmit = e => { e.preventDefault(); res(i.value.trim()); close(); };
@@ -112,14 +117,15 @@ export const afterPaint = fn => requestAnimationFrame(() => setTimeout(fn, 0));
 let quiet = false;
 export const setQuiet = v => { quiet = v; };
 
-// I numeri con classe "cu" salgono da zero al loro valore (formato italiano, stessi decimali).
+// I numeri con classe "cu" salgono da zero al loro valore (scritti come si usa nella lingua, stessi decimali). Il separatore delle migliaia può
+// essere un punto, una virgola o uno spazio sottile: si guarda qual è quello dei decimali.
+const COMMA = new Intl.NumberFormat(LOCALE).format(1.5)[1], NUM = new RegExp(`^(\\d{1,3}(?:[^\\d${COMMA}]\\d{3})+|\\d+)(?:\\${COMMA}(\\d+))?`);
 export function countUp(root = document) {
   if (quiet || reducedMotion()) return;
   for (const el of root.querySelectorAll('.cu')) {
     const tn = [...el.childNodes].find(n => n.nodeType === 3 && /\d/.test(n.nodeValue));
-    const m = tn && tn.nodeValue.match(/^(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d+))?/);
-    if (!m) continue;
-    const dec = m[2] ? m[2].length : 0, target = parseFloat(m[1].replace(/\./g, '') + '.' + (m[2] || '0'));
+    const m = tn && tn.nodeValue.match(NUM); if (!m) continue;
+    const dec = m[2] ? m[2].length : 0, target = parseFloat(m[1].replace(/\D/g, '') + '.' + (m[2] || '0'));
     if (!(target > 0)) continue;
     const rest = tn.nodeValue.slice(m[0].length), t0 = performance.now(), D = 600;
     const fmt = v => nf(dec, dec).format(v);
@@ -135,8 +141,8 @@ export function countUp(root = document) {
 
 export async function share({ title, text, url }) {
   if (navigator.share) { try { await navigator.share({ title, text, url }); return true; } catch (e) { if (e.name === 'AbortError') return false; } }
-  try { await navigator.clipboard.writeText(url); toast('Link copiato'); return true; } catch {}
-  await promptBox('Copia il link', { value: url, ok: 'Fatto' });
+  try { await navigator.clipboard.writeText(url); toast($t('Link copiato')); return true; } catch {}
+  await promptBox($t('Copia il link'), { value: url, ok: $t('Fatto') });
   return true;
 }
 
@@ -158,47 +164,50 @@ const NF = new Map();
 function nf(min, max) {
   const k = min + ':' + max;
   let f = NF.get(k);
-  if (!f) NF.set(k, f = new Intl.NumberFormat('it-IT', { minimumFractionDigits: min, maximumFractionDigits: max }));
+  if (!f) NF.set(k, f = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: min, maximumFractionDigits: max }));
   return f;
 }
 export const fmtKm = m => nf(m < 10000 ? 1 : 0, m < 10000 ? 1 : 0).format(m / 1000);
 export const fmtInt = v => nf(0, 0).format(Math.round(v || 0));
 // «1 curva», «78 curve»
-export const curvesText = n => `${fmtInt(n)} ${Math.round(n) === 1 ? 'curva' : 'curve'}`;
+export const curvesText = n => (Math.round(n) === 1 ? $t`${fmtInt(n)} curva` : $t`${fmtInt(n)} curve`);
+export const ridesText = n => (n === 1 ? $t`${n} giro` : $t`${n} giri`);
 export const fmt1 = v => nf(1, 1).format(v || 0);
 export const fmt2 = v => nf(2, 2).format(v || 0);
+// quanti decimali servono, al massimo d: 2 e non 2,0
+export const fmtUp = (v, d = 1) => nf(0, d).format(v || 0);
 export function fmtDur(s) {
   s = Math.max(0, Math.round(s || 0));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
 }
 const DF = {
-  day: new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short' }),
-  dayY: new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }),
-  time: new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }),
+  day: new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' }),
+  dayY: new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }),
+  time: new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' }),
 };
-export function fmtDate(iso, withTime = true) {
-  const d = new Date(iso), today = new Date();
-  const same = d.toDateString() === today.toDateString();
-  const y = new Date(today); y.setDate(y.getDate() - 1);
-  const day = same ? 'Oggi' : d.toDateString() === y.toDateString() ? 'Ieri'
-    : (d.getFullYear() === today.getFullYear() ? DF.day : DF.dayY).format(d);
-  return withTime ? `${day}, ${DF.time.format(d)}` : day;
-}
+const dayName = (iso, now, last) => {
+  const d = new Date(iso), today = new Date(), y = new Date(today); y.setDate(y.getDate() - 1);
+  return d.toDateString() === today.toDateString() ? now : d.toDateString() === y.toDateString() ? last : (d.getFullYear() === today.getFullYear() ? DF.day : DF.dayY).format(d);
+};
+export const fmtTime = iso => DF.time.format(new Date(iso));
+export const fmtDate = (iso, withTime = true) => { const day = dayName(iso, $t('Oggi'), $t('Ieri')); return withTime ? `${day}, ${fmtTime(iso)}` : day; };
+// il giorno in mezzo a una frase: «oggi», «ieri», «12 dic»
+export const fmtDay = iso => dayName(iso, $t('oggi'), $t('ieri'));
 // Posizione live ferma: chi registra la manda ogni 10-15 s. Se tace da più di 45 s l'app è chiusa
 // o in secondo piano, lo schermo è spento o manca la rete.
 export const STALE_S = 45;
 export function staleText(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
   if (s < STALE_S) return null;
-  return `non invia la posizione da ${s < 90 ? Math.round(s / 10) * 10 + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h'}`;
+  const t = s < 90 ? Math.round(s / 10) * 10 + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h'; return $t`non invia la posizione da ${t}`;
 }
 
 export function ago(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
-  if (s < 60) return 'adesso';
-  if (s < 3600) return `${Math.floor(s / 60)}\u00a0min\u00a0fa`;
-  if (s < 86400) return `${Math.floor(s / 3600)}\u00a0h\u00a0fa`;
+  if (s < 60) return $t('adesso');
+  if (s < 3600) return $t`${Math.floor(s / 60)}\u00a0min\u00a0fa`;
+  if (s < 86400) return $t`${Math.floor(s / 3600)}\u00a0h\u00a0fa`;
   return fmtDate(iso, false);
 }
 

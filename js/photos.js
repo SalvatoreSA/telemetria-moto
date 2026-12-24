@@ -2,6 +2,7 @@
 // niente dei dati nascosti dello scatto (modello del telefono, posizione). Prima però se ne leggono l'ora e,
 // se c'è, il punto: servono a mettere la foto dove è stata scattata lungo il giro.
 import { dist } from './track.js';
+import { $t } from './i18n.js';
 
 const MAX = 1600, BYTES = 1.4e6;
 export const PHOTO_MAX = 12;             // per giro (lo controlla anche il database)
@@ -50,15 +51,15 @@ export function placeShot(info, samples, t0) {
   }
   return null;
 }
-const load = file => new Promise((ok, ko) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); ko(new Error('Questa immagine non si apre.')); }; im.src = u; });
+const load = file => new Promise((ok, ko) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); ko(new Error($t('Questa immagine non si apre.'))); }; im.src = u; });
 // → { blob, w, h }
 export async function shrink(file) {
   const im = await (self.createImageBitmap ? createImageBitmap(file).catch(() => load(file)) : load(file)), W = im.naturalWidth || im.width, H = im.naturalHeight || im.height;
-  if (!W || !H) throw new Error('Questa immagine non si apre.');
+  if (!W || !H) throw new Error($t('Questa immagine non si apre.'));
   for (let max = MAX, q = 0.84; ; ) {
     const k = Math.min(1, max / Math.max(W, H)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
     const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
-    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); if (!blob) throw new Error('Questa immagine non si apre.');
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q)); if (!blob) throw new Error($t('Questa immagine non si apre.'));
     if (blob.size <= BYTES || max < 700) { im.close?.(); return { blob, w: c.width, h: c.height }; }
     if (q > 0.7) q -= 0.08; else max *= 0.8;
   }

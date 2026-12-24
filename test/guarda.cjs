@@ -7,17 +7,19 @@
 //   registra, cruscotto, oppure un indirizzo dell'app ('#/gruppo/…').
 // Opzioni: --tel --land --piccolo --pc (--tutto = tutti e quattro) · --misura 375x553 uno schermo qualunque (SAFE= senza tacche)
 //   --intera tutta la pagina · --out cartella
+//   --scuro col tema scuro · --lingua en (de, fr, es) come chi ha il telefono in quella lingua
 //   --giri tre giri di prova (uno su una strada vera; si mettono da soli se una pagina ne ha bisogno) · --nuovo utente nuovo
 // L'utente di prova (zz_…) si ricorda fra una volta e l'altra, in una cartella temporanea: lo toglie scripts/pulizia.mjs.
 // Serve il sito su :8080 (python3 -m http.server 8080 --bind 127.0.0.1) o BASE=…
-process.env.PART = 'vista'; process.env.SAFE ??= '1';
+process.env.PART = 'vista'; process.env.SAFE ??= '1'; if (process.argv.includes('--scuro')) process.env.SCURO = '1';
+{ const l = process.argv[process.argv.indexOf('--lingua') + 1]; if (process.argv.includes('--lingua')) process.env.LINGUA = { en: 'en-GB', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' }[l] || l; }
 const fs = require('fs'), os = require('os'), path = require('path'), { chromium } = require('playwright');
 const { BASE, open, signup, sensors, circle, saveRide, sleep, errs, GL } = require('./e2e/lib.cjs');
 
 const args = process.argv.slice(2), has = k => args.includes(k), val = k => (has(k) ? args[args.indexOf(k) + 1] : null);
 const DIR = path.join(os.tmpdir(), 'piega-prova'), STATE = path.join(DIR, 'stato.json'), OUT = val('--out') || path.join(DIR, 'schermate');
 for (const d of [DIR, OUT]) fs.mkdirSync(d, { recursive: true });
-const want = args.filter((a, i) => !a.startsWith('--') && !['--out', '--misura'].includes(args[i - 1]));
+const want = args.filter((a, i) => !a.startsWith('--') && !['--out', '--misura', '--lingua'].includes(args[i - 1]));
 if (!want.length) { console.log(fs.readFileSync(__filename, 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n')); process.exit(2); }
 
 // nome → indirizzo e qualcosa che compare quando la pagina è pronta
@@ -94,7 +96,7 @@ function measure(touch) {
     if (state) { await t.page.goto(BASE); if (!await t.page.waitForSelector('.hero', { timeout: 15000 }).catch(() => null)) { console.log('L\'utente di prova di prima non c\'è più: ne creo un altro (--nuovo).'); fs.rmSync(STATE); await browser.close(); process.exit(1); } }
     else { const u = await signup(t, 'Pilota Prova'); state = { site: BASE, user: u.user, rides: [] }; await t.page.evaluate(async () => { const api = await import('./js/api.js'); await api.addBike({ name: 'La mia moto', kind: 'naked', color: '#2f5fd0', tyre_w: 180, odo_km: 12500 }, true); }); }
     if (rides && !state.rides.length) for (const o of [{ road: { lat: 43.9, lon: 11.6 }, title: 'Domenica in Mugello', bike: true, ago: 5 * 864e2 }, { v: 20, n: 900, title: 'Dopo il lavoro', bike: true, ago: 2 * 864e2 }, { v: 17, n: 700, title: 'Giro di prova', bike: true, ago: 7200 }]) state.rides.push((await saveRide(t.page, o)).id);
-    state.storage = await t.ctx.storageState(); fs.writeFileSync(STATE, JSON.stringify(state)); await t.ctx.close();
+    state.storage = await t.ctx.storageState(); for (const o of state.storage.origins) o.localStorage = o.localStorage.filter(x => x.name !== 'piega_tema'); fs.writeFileSync(STATE, JSON.stringify(state)); await t.ctx.close();
     console.log(`utente ${state.user}, ${state.rides.length} giri · ${OUT}`);
   }
   let n = 0;

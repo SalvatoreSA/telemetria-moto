@@ -5,6 +5,8 @@
 //
 // Regole di sicurezza: si parla solo a curva finita e moto quasi dritta, una frase corta alla volta; se
 // arriva un'altra curva prima di parlare la frase si butta. Il fischio è un avviso di limite, non un premio.
+import { fmtUp } from './ui.js';
+import { LOCALE, LANG, $t } from './i18n.js';
 const HOLD = 500, MIN_LEAN = 15, MIN_MS = 1500, LATE = 3500;
 
 export class Narrator {
@@ -55,16 +57,16 @@ export class Narrator {
     this.max[k] = Math.max(this.max[k], c.held);
     const deg = Math.round(c.held), v = Math.round(c.v);
     this.wait = { t: s.t, say: ok => {
-      const side = ok ? (c.dir < 0 ? 'Sinistra' : 'Destra') : 'Curva';
       if (this.curves === 'off' || (this.curves === 'best' && !best)) return '';
-      return best && this.curves === 'best' ? `Nuovo massimo${ok ? (c.dir < 0 ? ' a sinistra' : ' a destra') : ''}, ${deg} gradi` : `${side} ${deg}, a ${v} all'ora`;
+      return best && this.curves === 'best' ? (!ok ? $t`Nuovo massimo, ${deg} gradi` : c.dir < 0 ? $t`Nuovo massimo a sinistra, ${deg} gradi` : $t`Nuovo massimo a destra, ${deg} gradi`) : curveText(ok ? c.dir : 0, deg, v);
     } };
   }
 }
-function gainText(g) {
-  const d = Math.round(Math.abs(g) * 10);
-  if (d < 1) return 'Pari col fantasma';
-  return `${g > 0 ? 'Guadagni' : 'Perdi'} ${d < 10 ? (d === 1 ? 'un decimo' : d + ' decimi') : d === 10 ? 'un secondo' : (d / 10).toFixed(1).replace('.', ',').replace(',0', '') + ' secondi'}`;
+// Una curva detta a voce: verso (0 = non ancora sicuro), gradi, velocità. E il distacco dal fantasma, in decimi o in secondi
+export const curveText = (dir, deg, v) => (dir < 0 ? $t`Sinistra ${deg}, a ${v} all'ora` : dir > 0 ? $t`Destra ${deg}, a ${v} all'ora` : $t`Curva ${deg}, a ${v} all'ora`);
+export function gainText(g) {
+  const d = Math.round(Math.abs(g) * 10); if (d < 1) return $t('Pari col fantasma');
+  const t = d === 1 ? $t('un decimo') : d < 10 ? $t`${d} decimi` : d === 10 ? $t('un secondo') : $t`${fmtUp(d / 10, 1)} secondi`; return g > 0 ? $t`Guadagni ${t}` : $t`Perdi ${t}`;
 }
 
 // Le pagine web possono parlare solo dopo un tocco: prime() va chiamata dentro il tocco su «Via».
@@ -77,8 +79,8 @@ export function prime(text = '') {
 export function speak(text, silent = false) {
   if (!voiceSupported()) return;
   try {
-    const u = new SpeechSynthesisUtterance(text), it = speechSynthesis.getVoices().find(v => /^it/i.test(v.lang));
-    u.lang = 'it-IT'; if (it) u.voice = it;
+    const u = new SpeechSynthesisUtterance(text), mine = speechSynthesis.getVoices().find(v => v.lang.toLowerCase().startsWith(LANG));
+    u.lang = LOCALE; if (mine) u.voice = mine;
     u.rate = 1.08; u.volume = silent ? 0 : 1;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
   } catch {}

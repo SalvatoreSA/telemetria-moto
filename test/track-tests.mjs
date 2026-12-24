@@ -465,6 +465,14 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('schermo acceso: dove si è visto che il blocco funziona ci vogliono due episodi', proof === '0' && !once && twice === '1', `«${proof}», «${once}», «${twice}»`);
   await start(false); await off(60); const still = says(); A.releaseAwake(); delete navigator.audioSession; await start(); await off(60); const other = says(); A.releaseAwake();
   check('schermo acceso: da fermi, o dove il video fermerebbe la musica, non si impara niente', !still && !other);
+  // dove serve il video: ogni volta che ricomincia, l'iPhone ferma i sensori. In un'ora di giro deve succedere al massimo tre volte
+  {
+    const mp4 = fs.readFileSync(new URL('../vendor/keepawake.mp4', import.meta.url)), i = mp4.indexOf('mvhd') + 4, sec = mp4.readUInt32BE(i + 16) / mp4.readUInt32BE(i + 12), tracks = ['vide', 'soun'].every(k => mp4.includes(k));
+    const L = {}; let at = 0, back = 0; Object.assign(video, { duration: sec, addEventListener: (e, f) => (L[e] ||= []).push(f) }); Object.defineProperty(video, 'currentTime', { configurable: true, get: () => at, set: v => { back++; at = v; } });
+    delete navigator.wakeLock; A.keepAwake(); await pause();
+    for (let t = 0; t < 3600; t += 0.25) { at += 0.25; if (at >= sec) { back++; at = 0; L.ended?.forEach(f => f()); } L.timeupdate?.forEach(f => f()); }
+    check('schermo acceso col video: ricomincia al massimo tre volte l\'ora, senza «loop» e con l\'audio', back <= 3 && !video.loop && !video.muted && tracks, `dura ${Math.round(sec)} s, ${back} volte in un'ora`); A.releaseAwake();
+  }
   performance.now = real.now; globalThis.fetch = real.fetch; delete globalThis.document; delete globalThis.localStorage; delete navigator.wakeLock;
 }
 

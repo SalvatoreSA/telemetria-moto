@@ -1,10 +1,11 @@
 // Che tempo faceva a metà del giro: Open-Meteo (dati gratuiti, CC BY 4.0). Si chiede una volta sola, dal
 // telefono di chi ha fatto il giro, con la posizione arrotondata a un decimo di grado (una decina di km), e si
 // salva nel giro: { t gradi, c codice WMO, w vento km/h, p pioggia mm, at ora }.
+import { $t } from './i18n.js';
 export const WEATHER_CREDIT = '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>';
-const SKY = [[0, 'sereno'], [2, 'poco nuvoloso'], [3, 'coperto'], [48, 'nebbia'], [57, 'pioviggine'], [67, 'pioggia'], [77, 'neve'], [82, 'rovesci'], [86, 'rovesci di neve'], [99, 'temporale']];
+const SKY = [[0, $t('sereno')], [2, $t('poco nuvoloso')], [3, $t('coperto')], [48, $t('nebbia')], [57, $t('pioviggine')], [67, $t('pioggia')], [77, $t('neve')], [82, $t('rovesci')], [86, $t('rovesci di neve')], [99, $t('temporale')]];
 export const skyText = c => (SKY.find(s => c <= s[0]) || SKY[0])[1];
-export const weatherText = w => `${Math.round(w.t)} °C, ${skyText(w.c)}${w.w >= 25 ? `, vento ${Math.round(w.w)} km/h` : ''}`;
+export const weatherText = w => `${Math.round(w.t)} °C, ${skyText(w.c)}${w.w >= 25 ? $t`, vento ${Math.round(w.w)} km/h` : ''}`;
 
 export async function fetchWeather({ started_at, duration_s, start_lat, start_lon }) {
   if (start_lat == null) return null;

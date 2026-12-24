@@ -4,43 +4,45 @@
 // Con altri giri sulla stessa strada (fino a due) le moto stanno affiancate: si riparte alla pari prima di
 // ogni curva. Si apre sopra la pagina del giro; Three.js (vendor/) si scarica solo qui.
 import * as T from '../vendor/three.module.min.js';
-import { esc, fmt1, fmt2, fmtInt, fmtDur, toast, sheet, shareFile, I, reducedMotion, leanStrip } from './ui.js';
+import { esc, fmt1, fmt2, fmtInt, fmtDur, toast, sheet, shareFile, I, reducedMotion, leanStrip, fmtUp } from './ui.js';
 import { METRICS, GRADIENT, colorAt } from './map.js';
 import { curves, matchTracks } from './track.js';
 import { rideBody, bodyTrack, bodyHelp } from './body.js';
 import { buildPath, locate, poseAt, pairer } from './path3d.js';
-import { World, CREDIT, INK } from './world3d.js';
+import { World, CREDIT } from './world3d.js';
+import { INK, sheet3d } from './theme.js';
 import { makeBike, makeScale, makeAxis, uEdge, uPx } from './bike3d.js';
+import { $t } from './i18n.js';
 
-const RAD = Math.PI / 180, OTHER = ['#7c4dff', '#0b8f82'];      // gli stessi colori del confronto nella pagina del giro
-const VIEWS = [['chase', 'Dietro'], ['front', 'Davanti'], ['side', 'Fianco'], ['helmet', 'Casco'], ['drone', 'Drone']];
+const RAD = Math.PI / 180;
+const VIEWS = [['chase', $t('Dietro')], ['front', $t('Davanti')], ['side', $t('Fianco')], ['helmet', $t('Casco')], ['drone', 'Drone']];
 const RATES = [1, 2, 4, 0.5, 0.25];
 
 // at: campione da cui partire; compare: [{ samples, title, look }] i giri da affiancare (al massimo due);
 // pick: chiede un altro giro (restituisce { samples, title, look } o null); film: true registra subito il video
 // della curva in at; look: tipo e colore della moto (js/bikes.js)
 export function openReplay({ samples, title, at = 0, compare = [], pick = null, film: autoFilm = false, look = null }) {
-  let gl;
-  const canvas = document.createElement('canvas');
+  let gl; sheet3d();
+  const canvas = document.createElement('canvas'), OTHER = INK.cmp;      // gli stessi colori del confronto nella pagina del giro
   try { gl = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
-  catch { toast('Questo telefono non riesce a disegnare in 3D.'); return null; }
+  catch { toast($t('Questo telefono non riesce a disegnare in 3D.')); return null; }
 
   // ---------------------------------------------------------------- pagina
   const box = document.createElement('div');
-  box.className = 'r3d'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Replay 3D');
+  box.className = 'r3d'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', $t('Replay 3D'));
   box.innerHTML = `
-    <header class="r3-top"><button class="btn icon ghost back" id="r3x" aria-label="Chiudi">${I.back}</button><div class="r3-t"><b>${esc(title)}</b><span id="r3sub"></span></div><button class="btn sm" id="r3film" hidden>Video</button></header>
-    <div class="seg r3-views" id="r3view" role="group" aria-label="Inquadratura">${VIEWS.map(([, n], k) => `<button data-v="${k}">${n}</button>`).join('')}</div>
-    <div class="r3-fig" id="r3fig"><canvas class="r3-map" id="r3map" width="10" height="10" role="img" aria-label="Mappa in scala, nord in alto"></canvas><div class="r3-gap" id="r3gap" hidden><small>Dalla partenza della curva</small><div id="r3gaps"></div></div>
-      <p class="wait r3-load" id="r3load">Carico la strada</p><div class="r3-foot"><div class="scale"><i class="grad" style="background:${GRADIENT}"></i><span class="ends"><span id="r3lo"></span><span id="r3hi"></span></span></div><small class="r3-cr">${esc(CREDIT)}</small></div></div>
+    <header class="r3-top"><button class="btn icon ghost back" id="r3x" aria-label="${$t('Chiudi')}">${I.back}</button><div class="r3-t"><b>${esc(title)}</b><span id="r3sub"></span></div><button class="btn sm" id="r3film" hidden>${$t('Video')}</button></header>
+    <div class="seg r3-views" id="r3view" role="group" aria-label="${$t('Inquadratura')}">${VIEWS.map(([, n], k) => `<button data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="r3-fig" id="r3fig"><canvas class="r3-map" id="r3map" width="10" height="10" role="img" aria-label="${$t('Mappa in scala, nord in alto')}"></canvas><div class="r3-gap" id="r3gap" hidden><small>${$t('Dalla partenza della curva')}</small><div id="r3gaps"></div></div>
+      <p class="wait r3-load" id="r3load">${$t('Carico la strada')}</p><div class="r3-foot"><div class="scale"><i class="grad" style="background:${GRADIENT}"></i><span class="ends"><span id="r3lo"></span><span id="r3hi"></span></span></div><small class="r3-cr">${esc(CREDIT)}</small></div></div>
     <div class="r3-bot">
-      <div class="r3-num"><div class="r3-lean"><b id="r3lean">0°</b><small id="r3side">dritto</small></div><div><b id="r3spd">0</b><small>km/h</small></div><div><b id="r3g">0,00</b><small>G</small></div><div id="r3bodyb"><b><span id="r3body">–</span><i id="r3cm">cm</i></b><small><button class="lnk" id="r3bodyl">corpo</button></small></div></div>
+      <div class="r3-num"><div class="r3-lean"><b id="r3lean">0°</b><small id="r3side">${$t('dritto')}</small></div><div><b id="r3spd">0</b><small>km/h</small></div><div><b id="r3g">0,00</b><small>G</small></div><div id="r3bodyb"><b><span id="r3body">–</span><i id="r3cm">cm</i></b><small><button class="lnk" id="r3bodyl">${$t('corpo')}</button></small></div></div>
       <div class="r3-strip" aria-hidden="true">${leanStrip(0, 0)}<i id="r3bar"></i><i id="r3gh" hidden></i><i id="r3max" hidden></i></div>
-      <div class="r3-line"><canvas id="r3tl"></canvas><i id="r3cur"></i><input type="range" id="r3rng" min="0" max="1000" step="1" value="0" aria-label="Punto del giro"></div>
-      <div class="r3-ctl"><button class="btn icon" id="r3prev" aria-label="Curva precedente">${I.back}</button><button class="btn icon primary" id="r3play" aria-label="Avvia o ferma">${I.pause}</button><button class="btn icon" id="r3next" aria-label="Curva successiva">${I.fwd}</button><button class="btn" id="r3rate" aria-label="Velocità del replay">1×</button>${pick ? '<button class="btn grow" id="r3cmp" aria-label="Affianca un altro giro">Affianca</button>' : ''}</div>
-      <p class="r3-how">Misurati: piega, velocità e G. Stimato dall'accelerometro: il corpo. Dalla mappa: forma e rilievo della strada; la larghezza è quella tipica di quel tipo di strada. Su moto e pilota c'è una linea ogni 10 cm.<br>Spazio ferma e riparte, le frecce cambiano curva.</p>
+      <div class="r3-line"><canvas id="r3tl"></canvas><i id="r3cur"></i><input type="range" id="r3rng" min="0" max="1000" step="1" value="0" aria-label="${$t('Punto del giro')}"></div>
+      <div class="r3-ctl"><button class="btn icon" id="r3prev" aria-label="${$t('Curva precedente')}">${I.back}</button><button class="btn icon primary" id="r3play" aria-label="${$t('Avvia o ferma')}">${I.pause}</button><button class="btn icon" id="r3next" aria-label="${$t('Curva successiva')}">${I.fwd}</button><button class="btn" id="r3rate" aria-label="${$t('Velocità del replay')}">1×</button>${pick ? `<button class="btn grow" id="r3cmp" aria-label="${$t('Affianca un altro giro')}">${$t('Affianca')}</button>` : ''}</div>
+      <p class="r3-how">${$t`Misurati: piega, velocità e G. Stimato dall'accelerometro: il corpo. Dalla mappa: forma e rilievo della strada; la larghezza è quella tipica di quel tipo di strada. Su moto e pilota c'è una linea ogni 10 cm.<br>Spazio ferma e riparte, le frecce cambiano curva.`}</p>
     </div>
-    <div class="r3-rec" id="r3rec" hidden><b>Registro il video</b><div class="progress"><i></i></div><button class="btn sm" id="r3stop">Annulla</button></div>`;
+    <div class="r3-rec" id="r3rec" hidden><b>${$t('Registro il video')}</b><div class="progress"><i></i></div><button class="btn sm" id="r3stop">${$t('Annulla')}</button></div>`;
   document.body.appendChild(box);
   const q = s => box.querySelector(s), fig = q('#r3fig'); fig.prepend(canvas);
   const txt = (s, v) => { const e = q(s); if (e._v !== v) { e._v = v; e.textContent = v; } };
@@ -82,11 +84,11 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   const vs = samples.map(METRICS.speed.get).sort((a, b) => a - b), lo = vs[Math.floor(vs.length * 0.02)], hi = vs[Math.floor(vs.length * 0.98)] || 1;
   const speedColor = v => new T.Color(colorAt((v - lo) / ((hi - lo) || 1))); txt('#r3lo', fmtInt(lo)); txt('#r3hi', fmtInt(hi) + ' km/h');
   let told = false;
-  const world = new World({ scene, A, cv, speedColor, sign, onReady: p => { dirty = true; if (p.err && !told && alive) { told = true; toast('Mappa non raggiungibile: la strada è quella del GPS.'); } } });
+  const world = new World({ scene, A, cv, speedColor, sign, onReady: p => { dirty = true; if (p.err && !told && alive) { told = true; toast($t('Mappa non raggiungibile: la strada è quella del GPS.')); } } });
   // da dove viene la strada che si sta vedendo: la mappa, o la traccia quando la mappa non è arrivata
-  const source = () => (world.parts[world.now]?.err ? 'Strada dalla traccia GPS, senza mappa' : CREDIT);
+  const source = () => (world.parts[world.now]?.err ? $t('Strada dalla traccia GPS, senza mappa') : CREDIT);
 
-  const me = makeBike(look), scale = makeScale({ left: INK.left, right: INK.right, max: INK.max, ink: INK.text, tick: INK.tick2 }), axis = makeAxis(INK.text); scene.add(me.root); me.root.add(scale.root); me.tilt.add(axis.root);
+  const me = makeBike(look), scale = makeScale({ left: INK.left, right: INK.right, max: INK.max, ink: INK.text, tick: INK.tick2 }), axis = makeAxis(INK.text, INK.paper); scene.add(me.root); me.root.add(scale.root); me.tilt.add(axis.root);
   // nomi dei paesi, dei valichi e delle cime vicine, sospesi sopra il posto
   let tags = [], tagAt = -1e9;
   function names(p) {
@@ -96,7 +98,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     for (const n of want) {
       if (tags.some(t => t.name === n.name)) continue;
       const cn = document.createElement('canvas'), g = cn.getContext('2d'), top = n.ele ? `${n.name}  ${fmtInt(n.ele)} m` : n.name, f = '600 34px Archivo, "Arial Narrow", sans-serif'; g.font = f; cn.width = Math.ceil(g.measureText(top).width) + 20; cn.height = 74;
-      g.font = f; g.fillStyle = 'rgba(247,247,244,.9)'; g.fillRect(0, 0, cn.width, 48); g.fillStyle = INK.text; g.fillRect(0, 46, cn.width, 2); g.fillRect(cn.width / 2 - 1, 46, 2, 28); g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(top, cn.width / 2, 24);
+      g.font = f; g.fillStyle = INK.veil; g.fillRect(0, 0, cn.width, 48); g.fillStyle = INK.text; g.fillRect(0, 46, cn.width, 2); g.fillRect(cn.width / 2 - 1, 46, 2, 28); g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(top, cn.width / 2, 24);
       const tx = new T.CanvasTexture(cn); tx.colorSpace = T.SRGBColorSpace; const o = new T.Sprite(new T.SpriteMaterial({ map: tx, fog: false, sizeAttenuation: false, depthTest: false, transparent: true })); o.center.set(0.5, 0); o.renderOrder = -1; o.userData.w = cn.width / 74;
       o.position.set(n.x, world.ground(n.x, n.z, true) + (n.ele ? 12 : 26), n.z); scene.add(o); tags.push({ name: n.name, o });
     }
@@ -106,13 +108,13 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   function setCompare(c) {
     if (!c) return;
     const B = buildPath(c.samples), pair = pairer(A, matchTracks(samples, c.samples), cv, B);
-    if (!pair.anchors.length) { toast('Nessun tratto in comune con quel giro.'); return; }
+    if (!pair.anchors.length) { toast($t('Nessun tratto in comune con quel giro.')); return; }
     { const v = curves(c.samples); B.body = bodyTrack(c.samples, v, rideBody(c.samples, v, c.look)); }
     // al terzo giro si sostituisce l'ultimo
     if (others.length === 2) { const o = others.pop(); scene.remove(o.bike.root); o.bike.dispose(); }
     const k = others.length, bike = makeBike(c.look, { ghost: OTHER[k] }); scene.add(bike.root); others.push({ B, pair, bike, title: c.title });
     q('#r3gaps').innerHTML = others.map((o, i) => `<p><b data-g="${i}">0,0 s</b><span style="color:${OTHER[i]}">${esc(o.title)}</span></p>`).join('');
-    const b = q('#r3cmp'); if (b) { b.textContent = others.length === 1 ? 'Aggiungi' : 'Cambia'; b.setAttribute('aria-label', others.length === 1 ? 'Aggiungi un terzo giro' : 'Cambia il terzo giro'); }
+    const b = q('#r3cmp'); if (b) { b.textContent = others.length === 1 ? $t('Aggiungi') : $t('Cambia'); b.setAttribute('aria-label', others.length === 1 ? $t('Aggiungi un terzo giro') : $t('Cambia il terzo giro')); }
     timeline(); dirty = true;
   }
 
@@ -134,7 +136,7 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   q('#r3play').onclick = () => setPlay(!playing);
   q('#r3bodyl').onclick = () => { setPlay(false); sheet(bodyHelp(body.rough)); };
   q('#r3prev').onclick = () => jump(-1); q('#r3next').onclick = () => jump(1);
-  q('#r3rate').onclick = () => { rate = (rate + 1) % RATES.length; q('#r3rate').textContent = String(RATES[rate]).replace('.', ',') + '×'; };
+  q('#r3rate').onclick = () => { rate = (rate + 1) % RATES.length; q('#r3rate').textContent = fmtUp(RATES[rate], 2) + '×'; };
   const rng = q('#r3rng');
   rng.oninput = () => seek(rng.value / 1000 * END);
   if (pick) q('#r3cmp').onclick = async () => { const was = playing; setPlay(false); const c = await pick(); if (!alive) return; if (c) setCompare(c); setPlay(was); };
@@ -239,14 +241,14 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   const X60 = l => (Math.max(-60, Math.min(60, l)) + 60) / 120 * 100;
   function numbers(p, loc, ghost) {
     const l = Math.round(Math.abs(p.lean)), b = inside(p), c = p.lean < 0 ? 'l' : 'r', mx = topAt(loc.i), e = q('.r3-lean'), k = l < 2 ? '' : c;
-    txt('#r3lean', l + '°'); txt('#r3side', l < 2 ? 'dritto' : p.lean < 0 ? 'a sinistra' : 'a destra'); if (e.dataset.d !== k) e.dataset.d = k;
+    txt('#r3lean', l + '°'); txt('#r3side', l < 2 ? $t('dritto') : p.lean < 0 ? $t('a sinistra') : $t('a destra')); if (e.dataset.d !== k) e.dataset.d = k;
     txt('#r3spd', fmtInt(p.s)); txt('#r3g', fmt2(Math.hypot(p.gx, p.gy)));
-    txt('#r3body', b == null ? '–' : String(Math.abs(b))); q('#r3cm').hidden = b == null; txt('#r3bodyl', !b ? 'corpo' : b < 0 ? 'corpo fuori' : 'corpo dentro');
+    txt('#r3body', b == null ? '–' : String(Math.abs(b))); q('#r3cm').hidden = b == null; txt('#r3bodyl', !b ? $t('corpo') : b < 0 ? $t('corpo fuori') : $t('corpo dentro'));
     const bar = q('#r3bar'), x = X60(p.lean); bar.style.left = Math.min(50, x) + '%'; bar.style.width = Math.abs(x - 50) + '%'; if (bar.className !== c) bar.className = c;
     const m = q('#r3max'); m.hidden = !mx; if (mx) m.style.left = X60(mx) + '%'; const gh = q('#r3gh'); gh.hidden = ghost == null; if (ghost != null) gh.style.left = X60(ghost) + '%';
     const nc = curveAt(loc.i);
     txt('.r3-cr', source());
-    txt('#r3sub', `${fmtDur(A.t[loc.i] / 1000)} · ${fmt1(A.cum[loc.i] / 1000)} km${nc >= 0 ? ` · curva ${nc + 1}` : ''}`);
+    txt('#r3sub', `${fmtDur(A.t[loc.i] / 1000)} · ${fmt1(A.cum[loc.i] / 1000)} km${nc >= 0 ? ` ${$t`· curva ${nc + 1}`}` : ''}`);
     q('#r3cur').style.left = T0 / END * 100 + '%';
     if (document.activeElement !== rng || playing) rng.value = T0 / END * 1000;
   }
@@ -312,12 +314,12 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
     const cn = document.createElement('canvas'); cn.width = FW; cn.height = FH;
     let rec;
     try { rec = new MediaRecorder(cn.captureStream(30), { mimeType: mime, videoBitsPerSecond: 9e6 }); }
-    catch { toast('Questo browser non riesce a registrare il video.'); return; }
+    catch { toast($t('Questo browser non riesce a registrare il video.')); return; }
     const parts = [];
     rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
     rec.onstop = () => { const ok = film?.ok; endFilm(); if (ok && alive) videoSheet(new Blob(parts, { type: mime.split(';')[0] }), k, c); };
     film = { c, k, cn, g: cn.getContext('2d'), rec, t0, t1, apex: pt[c.apex], rate: 1, ok: false, was };
-    box.classList.add('filming'); q('#r3rec').hidden = false; cn.className = 'r3-cn'; cn.setAttribute('role', 'img'); cn.setAttribute('aria-label', 'Il video che si sta registrando'); fig.after(cn);
+    box.classList.add('filming'); q('#r3rec').hidden = false; cn.className = 'r3-cn'; cn.setAttribute('role', 'img'); cn.setAttribute('aria-label', $t('Il video che si sta registrando')); fig.after(cn);
     setView(0); seek(t0); playing = true;
     resize();
     rec.start(500);
@@ -333,26 +335,26 @@ export function openReplay({ samples, title, at = 0, compare = [], pick = null, 
   function filmFrame(p) {
     const { g, c } = film, side = p.lean < 0 ? INK.left : INK.right, a = Math.abs(p.lean), b = inside(p), M = 44, word = (s, x, y, px, col = INK.muted, al = 'left', w = 500, max) => { font(g, px, w); g.fillStyle = col; g.textAlign = al; g.fillText(s, x, y, max); };
     g.fillStyle = INK.paper; g.fillRect(0, 0, FW, FH); g.textBaseline = 'alphabetic';
-    word(c.dir < 0 ? 'Curva a sinistra' : 'Curva a destra', M, 104, 68, INK.text, 'left', 800); word(title, M, 144, 26, INK.muted, 'left', 500, FW - 2 * M); if (film.rate < 0.9) word('rallentatore', FW - M, 104, 26, INK.text, 'right');
+    word(c.dir < 0 ? $t('Curva a sinistra') : $t('Curva a destra'), M, 104, 68, INK.text, 'left', 800); word(title, M, 144, 26, INK.muted, 'left', 500, FW - 2 * M); if (film.rate < 0.9) word($t('rallentatore'), FW - M, 104, 26, INK.text, 'right');
     g.fillStyle = INK.text; g.fillRect(M, FY - 14, FW - 2 * M, 3); g.drawImage(canvas, 0, FY, FW, FG); g.fillRect(M, FY + FG, FW - 2 * M, 3);
     // la mappa in scala: la forma della curva è quella vera
     world.plan(g, p, 176, M, FY + 14, 1.6);
     // piega grande, le altre misure in colonna accanto
-    const y = FY + FG + 214; word(Math.round(a) + '°', M - 8, y, 272, a < 2 ? INK.text : side, 'left', 800); word(a < 2 ? 'dritto' : p.lean < 0 ? 'a sinistra' : 'a destra', M, y + 40, 28);
-    [[fmtInt(p.s), 'km/h'], [fmt2(Math.hypot(p.gx, p.gy)), 'G'], ...(body.list[film.k] ? [[b == null ? '–' : String(Math.abs(b)), !b ? 'cm, corpo' : b < 0 ? 'cm, corpo fuori' : 'cm, corpo dentro']] : [])].forEach(([v, u], k) => { const Y = y - 124 + k * 76; word(v, 470, Y, 74, INK.text, 'right', 800); word(u, 486, Y, 25, INK.muted, 'left', 500, FW - M - 486); });
+    const y = FY + FG + 214; word(Math.round(a) + '°', M - 8, y, 272, a < 2 ? INK.text : side, 'left', 800); word(a < 2 ? $t('dritto') : p.lean < 0 ? $t('a sinistra') : $t('a destra'), M, y + 40, 28);
+    [[fmtInt(p.s), 'km/h'], [fmt2(Math.hypot(p.gx, p.gy)), 'G'], ...(body.list[film.k] ? [[b == null ? '–' : String(Math.abs(b)), !b ? $t('cm, corpo') : b < 0 ? $t('cm, corpo fuori') : $t('cm, corpo dentro')]] : [])].forEach(([v, u], k) => { const Y = y - 124 + k * 76; word(v, 470, Y, 74, INK.text, 'right', 800); word(u, 486, Y, 25, INK.muted, 'left', 500, FW - M - 486); });
     // riga della piega da -60 a 60 gradi; in rosso il massimo tenuto della curva, da quando lo si è raggiunto
     const X = l => M + X60(l) / 100 * (FW - 2 * M), z = y + 72;
     for (let d = -60; d <= 60; d += 10) { g.fillStyle = d ? (d % 30 ? INK.tick : INK.tick2) : INK.text; const h = d ? (d % 30 ? 16 : 24) : 34; g.fillRect(X(d) - 1, z + 36 - h, d ? 2 : 3, h); }
     g.fillStyle = side; g.fillRect(Math.min(X(0), X(p.lean)), z + 14, Math.abs(X(p.lean) - X(0)), 10);
     if (T0 >= film.apex) { g.fillStyle = INK.max; g.fillRect(X(c.dir * c.lean) - 3, z - 2, 6, 42); }
-    word('Piega misurata dal giroscopio' + (body.list[film.k] ? ', corpo stimato' : ''), M, FH - 58, 23, INK.muted, 'left', 500, 500); word(source() === CREDIT ? 'Mappa ' + CREDIT : source(), M, FH - 30, 18, INK.muted, 'left', 500, 500); word('PIEGA', FW - M, FH - 34, 46, INK.text, 'right', 800);
+    word(body.list[film.k] ? $t('Piega misurata dal giroscopio, corpo stimato') : $t('Piega misurata dal giroscopio'), M, FH - 58, 23, INK.muted, 'left', 500, 500); word(source() === CREDIT ? $t`Mappa ${CREDIT}` : source(), M, FH - 30, 18, INK.muted, 'left', 500, 500); word('PIEGA', FW - M, FH - 34, 46, INK.text, 'right', 800);
     q('#r3rec i').style.width = Math.min(100, (T0 - film.t0) / (film.t1 - film.t0) * 100) + '%';
   }
   function videoSheet(blob, k, c) {
     const url = URL.createObjectURL(blob), ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-    sheet(`<h2>Il tuo video</h2><video id="vv" src="${url}" controls playsinline muted loop autoplay></video>
-      <p class="small muted">Curva ${k + 1}, ${fmtInt(c.lean)}° a ${c.dir < 0 ? 'sinistra' : 'destra'}. Resta sul telefono finché non lo condividi tu.</p>
-      <button class="btn primary block" id="vs">${I.share} Condividi o salva</button>`, el => {
+    sheet(`<h2>${$t('Il tuo video')}</h2><video id="vv" src="${url}" controls playsinline muted loop autoplay></video>
+      <p class="small muted">${c.dir < 0 ? $t`Curva ${k + 1}, ${fmtInt(c.lean)}° a sinistra.` : $t`Curva ${k + 1}, ${fmtInt(c.lean)}° a destra.`} ${$t('Resta sul telefono finché non lo condividi tu.')}</p>
+      <button class="btn primary block" id="vs">${I.share} ${$t('Condividi o salva')}</button>`, el => {
       el.querySelector('#vs').onclick = () => shareFile(blob, `piega-curva-${k + 1}.${ext}`);
     }, { onClose: () => URL.revokeObjectURL(url) });
   }

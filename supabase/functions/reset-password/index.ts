@@ -22,11 +22,9 @@ Deno.serve(async (req) => {
     if (!m?.length) return json({ error: "forbidden" }, 403);
     const { error } = await admin.auth.admin.updateUserById(user_id, { password });
     if (error) return json({ error: error.message }, 400);
-    const who = (await admin.from("profiles").select("display_name").eq("id", me).single()).data?.display_name ?? "Il creatore del gruppo";
+    const who = (await admin.from("profiles").select("display_name").eq("id", me).single()).data?.display_name ?? "";
     const group = owned!.find((g) => g.id === m[0].group_id)?.name ?? "";
-    await deliver(admin, [user_id], { kind: "account", title: "La tua password è stata cambiata",
-      body: `${who}, creatore del gruppo «${group}», ti ha impostato una nuova password. Se non l'hai chiesto tu, cambiala subito e togli il permesso nella pagina del gruppo.`,
-      url: "#/impostazioni" }).catch(() => {});
+    await deliver(admin, [user_id], { kind: "account", text: "password", p: { who, group }, url: "#/impostazioni" }).catch(() => {});
     return json({ ok: true });
   } catch (e) {
     return json({ error: String(e) }, 500);

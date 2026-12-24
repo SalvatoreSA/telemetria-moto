@@ -4,8 +4,9 @@
 // exhaust: silenziatore [da, a, raggio]; block: basamento; tank, seat, tail: [larghezza, sagoma]; panels: fianchi [sagoma, spessore, distanza dal centro];
 // nose: cupolino o mascherina [sagoma, larghezza, pianta, sezione]; belly, skid, beak, rack, rail: puntale, paramotore, becco, portapacchi, tubo sotto la sella;
 // cases: borse [sagoma, distanza]; screen: parabrezza [sotto, sopra, larghezza]; lamp: faro tondo [avanti, alto, raggio]; rider: posizione in sella
-export const KINDS = [['naked', 'Naked'], ['sport', 'Sportiva'], ['touring', 'Turistica'], ['adventure', 'Enduro'], ['motard', 'Motard'], ['classic', 'Classica'], ['cruiser', 'Custom'], ['scooter', 'Scooter']];
-export const COLORS = [['#1b1d21', 'Nero'], ['#eceef1', 'Bianco'], ['#d7dade', 'Argento'], ['#767c86', 'Grigio'], ['#c4202c', 'Rosso'], ['#f0690a', 'Arancio'], ['#f0c000', 'Giallo'], ['#5cb01c', 'Verde'], ['#1f6b45', 'Verde scuro'], ['#2f9bd6', 'Azzurro'], ['#1c4fb0', 'Blu'], ['#7a3fc0', 'Viola']];
+import { $t } from './i18n.js';
+export const KINDS = [['naked', $t('Naked')], ['sport', $t('Sportiva')], ['touring', $t('Turistica')], ['adventure', $t('Enduro')], ['motard', $t('Motard')], ['classic', $t('Classica')], ['cruiser', $t('Custom')], ['scooter', $t('Scooter')]];
+export const COLORS = [['#1b1d21', $t('Nero')], ['#eceef1', $t('Bianco')], ['#d7dade', $t('Argento')], ['#767c86', $t('Grigio')], ['#c4202c', $t('Rosso')], ['#f0690a', $t('Arancio')], ['#f0c000', $t('Giallo')], ['#5cb01c', $t('Verde')], ['#1f6b45', $t('Verde scuro')], ['#2f9bd6', $t('Azzurro')], ['#1c4fb0', $t('Blu')], ['#7a3fc0', $t('Viola')]];
 export const DEFAULT_LOOK = { kind: 'naked', color: '#d7dade' };
 export const kindName = k => (KINDS.find(x => x[0] === k) || KINDS[0])[1];
 

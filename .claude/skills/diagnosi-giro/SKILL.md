@@ -37,7 +37,7 @@ Confronta con [valori-normali.md](valori-normali.md) (cinque giri veri). Nell'or
 | Troppa nelle esse | altezza del telefono, finestre che mischiano destra e sinistra | `fitHeight`, `yawMeasure` |
 | Troppa in piano ad alta velocità | vibrazioni: è un limite noto | `docs/STATO.md` |
 | Zero o al contrario | versi non imparati, giro troppo corto | `SignLearner`, passi di calibrazione |
-| Decine di buchi nei sensori | a che distanza cadono l'uno dall'altro: se è sempre la stessa (o un multiplo) è un lavoro fisso dell'app, non il telefono né la strada; si cerca cosa gira a quel passo e quanta memoria ricrea | `record.js`, `cockpit.js` |
+| Decine di blocchi nei sensori | la riga «passo dei blocchi» del ripasso: se cadono sempre alla stessa distanza è un lavoro fisso dell'app, non il telefono né la strada; si cerca chi gira a quel passo (`docs/SENSORI.md`, «La pagina che si blocca»). `late` = arrivate tardi ma buone, `lost_s` = perse davvero | `record.js`, `cockpit.js`, `awake.js` |
 | Allarme partito per una buca | «Urti e cadute» | `CRASH` |
 | Lo schermo si è spento, o il cruscotto diceva «può spegnersi» | riga «schermo» del ripasso (dalla v44): chi lo teneva acceso, blocco o video, quando ha smesso e perché; le interruzioni subito dopo | `js/awake.js` |
 | «Quanto ti sporgi» non torna | tipo di moto nel garage (peso e gomme vengono da lì), errore di montaggio, curve sotto gli 8° escluse; conta la mediana, non una curva | `js/body.js`, `bodyAngle` |

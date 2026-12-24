@@ -8,9 +8,10 @@ part(async browser => {
   {
     const v = await open(browser, { who: 'prima visita', allow: /js\/app\.js/, extra: { serviceWorkers: 'block' } }); let n = 0, refuse = 1;
     await v.ctx.route('**/js/app.js', r => (n++ < refuse ? r.fulfill({ status: 503, body: '' }) : r.continue()));
-    await v.go('', '#af'); ok('il sito rifiuta un file una volta: la pagina si ricarica da sola', n === 2, `chiesto ${n} volte`);
+    await v.go('', '#af'); ok('il sito rifiuta un file una volta: l\'app si apre lo stesso', n === 2, `chiesto ${n} volte`);
+    // due aperture al massimo, e a ogni apertura due richieste: quella anticipata (modulepreload) e quella di js/main.js
     n = 0; refuse = 1e9; await v.page.reload(); const box = await v.page.waitForSelector('#avvio', { timeout: 15000 }).then(e => e.innerText()).catch(() => '');
-    ok('se continua a rifiutarlo lo dice, senza girare a vuoto', /non si è caricata tutta.*Riprova/s.test(box) && n <= 2, `${box.replace(/\s+/g, ' ')} · chiesto ${n} volte`); await v.shot('00-sito-che-rifiuta');
+    ok('se continua a rifiutarlo lo dice, senza girare a vuoto', /non si è caricata tutta.*Riprova/s.test(box) && n <= 4, `${box.replace(/\s+/g, ' ')} · chiesto ${n} volte`); await v.shot('00-sito-che-rifiuta');
     refuse = 0; await v.page.click('#avvio button'); ok('«Riprova» la fa partire', !!(await v.page.waitForSelector('#af', { timeout: 15000 }).catch(() => null))); await v.ctx.close();
   }
 
@@ -35,6 +36,7 @@ part(async browser => {
   await page.click('#done'); await page.waitForSelector('.hero', { timeout: 25000 });
 
   // ---------------------------------------------------------------- chi comincia: niente giri, niente moto
+  await page.waitForFunction(() => document.querySelectorAll('.list.one a.item').length === 3, null, { timeout: 8000 }).catch(() => {});      // il garage può arrivare un attimo dopo
   ok('home di chi comincia: tre cose da fare e «Inizia un giro»', (await t.text('.hero')).includes('Pronto?') && (await page.$$('.list.one a.item')).length === 3 && !!(await page.$('a.go[href="#/registra"]')));
   ok('home senza avviso «codice mancante»', !(await page.$('a.banner[href="#/impostazioni/codice"]')));
   ok('home: come metterla nella schermata Home', /schermata Home/.test(await t.text('.invite')));

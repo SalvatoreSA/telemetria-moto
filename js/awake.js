@@ -9,6 +9,9 @@
 // sui telefoni che non si aggiornano più). Safari tiene acceso lo schermo solo per un video con l'audio attivo e che non si
 // ripete da solo: quello di prima era muto e in «loop», quindi non serviva a niente. Con la sessione audio «ambient» non ferma
 // la musica né il navigatore. Che il blocco qui non abbia effetto non si indovina dal telefono: lo si impara, vedi `asleep`.
+//
+// Il video dura venti minuti apposta. Ogni volta che un video ricomincia, l'iPhone ferma la pagina 50-190 ms, sensori compresi: con
+// quello di 4 secondi succedeva ogni 4,06 s per tutto il giro (23/12/2026: 266 blocchi in due giri, 258 a quel passo esatto).
 const LEARNT = 'piega_schermo';          // '1': qui il blocco non ha effetto; '0': si è visto che ce l'ha
 const PROOF_MS = 330e3;                  // più dello spegnimento automatico più lungo che si può scegliere su un iPhone, 5 minuti
 let on = false, lock = null, asking = false, why = '', video = null, clip = null, tick = null, opt = {}, last = null;
@@ -33,8 +36,8 @@ function play() {
     video = document.createElement('video');
     video.className = 'keepawake'; video.playsInline = true; video.tabIndex = -1; video.setAttribute('playsinline', ''); video.setAttribute('aria-hidden', 'true');
     video.src = clip || 'vendor/keepawake.mp4';
-    // dura 4 secondi: lo si riporta indietro prima della fine, mai con «loop»
-    video.addEventListener('timeupdate', () => { if (video && video.currentTime > 3) video.currentTime = 0; });
+    // lo si riporta indietro una volta sola, poco prima della fine: mai con «loop», e mai più spesso di così
+    video.addEventListener('timeupdate', () => { if (video?.duration > 60 && video.currentTime > video.duration - 5) video.currentTime = 0; });
     video.addEventListener('ended', () => { if (on) play(); });
     for (const e of ['pause', 'playing']) video.addEventListener(e, tell);
     document.body.appendChild(video);

@@ -11,6 +11,7 @@
 // stanno sopra quel rumore (tarate sui 5 giri veri con diagnostica, dic. 2026). Dove la misura non basta
 // (senza GPS, senza giroscopio, curva troppo corta) il voto non c'è: null.
 import { reopenAfter, curveBrakes } from './track.js';
+import { $t, LOCALE } from './i18n.js';
 
 // media mobile su una finestra di tempo (ms), centrata, sui campioni i0..i1
 function smooth(S, get, i0, i1, ms) {
@@ -38,7 +39,7 @@ function swings(x, th) {
 }
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const it = (v, d = 1) => v.toFixed(d).replace('.', ',');
+const it = (v, d = 1) => v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
 
 export function curveScore(samples, c) {
   const n = c.i1 - c.i0 + 1;
@@ -60,24 +61,24 @@ export function curveScore(samples, c) {
     if (low == null) { if (v > peak) peak = v; else if (peak - v > 3) low = v; }
     else { low = Math.min(low, v); const back = v - low; if (back > 3) { up = Math.max(up, Math.min(peak - low, back)); } if (v >= peak) { peak = v; low = null; } }
   }
-  add('linea', clamp((up - 3) * 0.5, 0, 4), `rialzi la moto di ${Math.round(up)}° e poi la rimetti giù: scegli prima la linea e tieni la piega ferma`);
+  add('linea', clamp((up - 3) * 0.5, 0, 4), $t`rialzi la moto di ${Math.round(up)}° e poi la rimetti giù: scegli prima la linea e tieni la piega ferma`);
 
   // freno a moto piegata
   const br = curveBrakes(samples, c);
   if (br.entry && br.entry.g >= 0.3 && br.entry.lean > 20) add('freno', clamp((br.entry.lean - 20) * 0.12 + (br.entry.g - 0.3) * 5, 0, 3.5),
-    `stai ancora rallentando a ${it(br.entry.g, 2)} G con ${Math.round(br.entry.lean)}° di piega: finisci di frenare prima, o rilascia piano mentre pieghi`);
+    $t`stai ancora rallentando a ${it(br.entry.g, 2)} G con ${Math.round(br.entry.lean)}° di piega: finisci di frenare prima, o rilascia piano mentre pieghi`);
   if (br.mid && br.mid.g > 0.18) add('correzione', clamp((br.mid.g - 0.18) * 14, 0, 3.5),
-    `rallenti di nuovo dopo la corda (${it(br.mid.g, 2)} G): entra con qualche km/h in meno e non dovrai correggere`);
+    $t`rallenti di nuovo dopo la corda (${it(br.mid.g, 2)} G): entra con qualche km/h in meno e non dovrai correggere`);
 
   // riapertura del gas, in rapporto a quanto manca all'uscita
   const re = reopenAfter(samples, c), tail = (samples[c.i1].t - samples[c.apex].t) / 1000;
-  if (re == null) add('gas', c.vOut < c.vIn - 5 || c.vOut < c.vMin + 3 ? 1.6 : 0.8, 'esci senza riaprire il gas: aprilo appena vedi l\'uscita, anche poco');
-  else if (tail > 0.4) add('gas', clamp((re - 0.3) * 1.2, 0, 3), `riapri il gas ${it(re)} s dopo la corda: prova ad aprire un filo appena la moto smette di scendere`);
+  if (re == null) add('gas', c.vOut < c.vIn - 5 || c.vOut < c.vMin + 3 ? 1.6 : 0.8, $t('esci senza riaprire il gas: aprilo appena vedi l\'uscita, anche poco'));
+  else if (tail > 0.4) add('gas', clamp((re - 0.3) * 1.2, 0, 3), $t`riapri il gas ${it(re)} s dopo la corda: prova ad aprire un filo appena la moto smette di scendere`);
 
   // gas a strappi: inversioni di accelerazione dentro la curva (una discesa e una salita sono normali)
   const gy = smooth(samples, p => p.gy, c.i0, c.i1, 500), sw = swings(gy, 0.06);
   const extra = sw.slice().sort((a, b) => b - a).slice(2).reduce((s, v) => s + v, 0);
-  add('strappi', clamp((extra - 0.04) * 8 / Math.max(1, c.sec / 5), 0, 3), 'apri e chiudi il gas più volte in curva: un movimento solo, dolce, tiene ferma la moto');
+  add('strappi', clamp((extra - 0.04) * 8 / Math.max(1, c.sec / 5), 0, 3), $t('apri e chiudi il gas più volte in curva: un movimento solo, dolce, tiene ferma la moto'));
 
   loss.sort((a, b) => b.pts - a.pts);
   const score = clamp(10 - loss.reduce((s, l, k) => s + l.pts * (k ? 0.7 : 1), 0), 1, 10);
@@ -85,11 +86,11 @@ export function curveScore(samples, c) {
 }
 
 const WHAT = {
-  linea: ['correggi la piega a metà curva', 'Scegli la linea prima di piegare e lascia la moto ferma fino all\'uscita.'],
-  freno: ['freni ancora forte a moto piegata', 'Anticipa la frenata di qualche metro e rilascia piano mentre pieghi.'],
-  correzione: ['rallenti dopo la corda', 'Entra un filo più piano: la velocità che togli prima la ritrovi in uscita.'],
-  gas: ['riapri il gas tardi o non lo riapri', 'Un filo di gas appena la moto smette di scendere la stabilizza.'],
-  strappi: ['apri e chiudi il gas più volte', 'Un movimento solo e dolce della mano destra.'],
+  linea: [$t('correggi la piega a metà curva'), $t('Scegli la linea prima di piegare e lascia la moto ferma fino all\'uscita.')],
+  freno: [$t('freni ancora forte a moto piegata'), $t('Anticipa la frenata di qualche metro e rilascia piano mentre pieghi.')],
+  correzione: [$t('rallenti dopo la corda'), $t('Entra un filo più piano: la velocità che togli prima la ritrovi in uscita.')],
+  gas: [$t('riapri il gas tardi o non lo riapri'), $t('Un filo di gas appena la moto smette di scendere la stabilizza.')],
+  strappi: [$t('apri e chiudi il gas più volte'), $t('Un movimento solo e dolce della mano destra.')],
 };
 
 // Tutto il giro: voto medio, medie per lato, la cosa da migliorare che torna più spesso, la curva migliore.
@@ -114,7 +115,7 @@ const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? 
 export function leanTrust(samples, cv, q = null) {
   let mov = 0, meas = 0, blind = 0;
   for (const p of samples) if (p.s > 15) { mov++; if (p.k != null || Math.abs(p.l) > 0.5) meas++; if (p.ng) blind++; }
-  if (!mov || meas < mov * 0.05) return { level: 'none', err: null, why: ['registrato solo col GPS: la piega non è stata misurata'], agree: null };
+  if (!mov || meas < mov * 0.05) return { level: 'none', err: null, why: [$t('registrato solo col GPS: la piega non è stata misurata')], agree: null };
   // due misure diverse della stessa curva: la piega della moto (accelerometro e giroscopio) e quella che
   // la curva richiede (velocità e rotazione). Lo scarto cambia col corpo del pilota, ma da una curva
   // all'altra deve restare simile: se balla, una delle due sbaglia
@@ -122,13 +123,13 @@ export function leanTrust(samples, cv, q = null) {
   const m = median(d), agree = d.length >= 5 ? median(d.map(x => Math.abs(x - m))) * 1.48 : null;
   const why = []; let pts = 0;
   const bad = (n, t) => { pts += n; why.push(t); };
-  if (agree != null && agree > 4) bad(agree > 7 ? 2 : 1, `in curva le due misure non vanno sempre d'accordo (±${Math.round(agree)}°)`);
-  if (q?.imu?.hz && q.imu.hz < 30) bad(q.imu.hz < 15 ? 2 : 1, `sensori lenti (${Math.round(q.imu.hz)} letture al secondo)`);
-  if (q?.imu?.lost_s > 5 && q.imu.lost_s > mov / 10 * 0.02) bad(1, `sensori fermi per ${Math.round(q.imu.lost_s)} s`);
-  if (q?.gps?.acc50 > 15) bad(1, `GPS poco preciso (±${Math.round(q.gps.acc50)} m)`);
-  if (blind > mov * 0.15) bad(1, `senza GPS per ${Math.round(blind / mov * 100)}% del giro`);
-  const yl = q?.yaw_lean; if (yl?.votes >= 10 && yl.agree < yl.votes * 0.7) bad(1, 'il giroscopio non conferma sempre la piega');
-  if (meas < mov * 0.8) why.push(`misurata nel ${Math.round(meas / mov * 100)}% del giro`);
+  if (agree != null && agree > 4) bad(agree > 7 ? 2 : 1, $t`in curva le due misure non vanno sempre d'accordo (±${Math.round(agree)}°)`);
+  if (q?.imu?.hz && q.imu.hz < 30) bad(q.imu.hz < 15 ? 2 : 1, $t`sensori lenti (${Math.round(q.imu.hz)} letture al secondo)`);
+  if (q?.imu?.lost_s > 5 && q.imu.lost_s > mov / 10 * 0.02) bad(1, $t`sensori fermi per ${Math.round(q.imu.lost_s)} s`);
+  if (q?.gps?.acc50 > 15) bad(1, $t`GPS poco preciso (±${Math.round(q.gps.acc50)} m)`);
+  if (blind > mov * 0.15) bad(1, $t`senza GPS per ${Math.round(blind / mov * 100)}% del giro`);
+  const yl = q?.yaw_lean; if (yl?.votes >= 10 && yl.agree < yl.votes * 0.7) bad(1, $t('il giroscopio non conferma sempre la piega'));
+  if (meas < mov * 0.8) why.push($t`misurata nel ${Math.round(meas / mov * 100)}% del giro`);
   const level = pts >= 2 ? 'low' : pts ? 'mid' : 'good';
   return { level, err: level === 'good' ? 3 : level === 'mid' ? 5 : 8, why, agree };
 }

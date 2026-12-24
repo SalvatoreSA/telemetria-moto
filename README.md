@@ -111,13 +111,13 @@ Video di presentazione (39 secondi): [`media/piega.mp4`](media/piega.mp4)
 - **Foto lungo il giro**: al massimo 12, al loro posto sulla mappa (dall'ora dello scatto, o trascinate a mano). Prima di
   caricarle Piega le rifà: posizione, data e modello del telefono nascosti nel file spariscono.
 - **Meteo** alla partenza (Open-Meteo): temperatura, cielo, vento e se la strada poteva essere bagnata.
-- **Analisi AI** (con un pulsante, poi resta salvata): un istruttore di guida sportiva. Nel giro, un
-  giudizio in breve sul tuo stile, cosa migliorare in frenata e ingresso e in piega e uscita (ognuno con
-  il come; giudica soprattutto le curve più impegnate, perché su strada non tutte si possono fare in modo
-  sportivo, e cita le curve solo come esempi da andare a vedere) e due esercizi per il prossimo giro con
-  come verificarli nell'app; in Home, «Il tuo coach» sull'andamento di tutti i giri (da 3 giri veri in
-  su: le prove sotto 1 km non contano): cosa sta migliorando, cosa ti limita, cosa allenare. All'AI vanno
-  solo numeri, mai la posizione. Usa modelli gratuiti tramite OpenRouter: a volte sono occupati, si riprova.
+- **Il coach**: legge ogni giro curva per curva e dice che cosa fai bene, che cosa ti limita e che cosa allenare. Sono calcoli
+  fatti sul telefono, senza AI e anche senza rete: gli stessi dati danno sempre la stessa risposta. Divide ogni curva in
+  discesa, percorrenza e uscita e guarda sette cose: velocità d'ingresso, linea, freno a moto piegata, gas in percorrenza, gas
+  in uscita, frenata, rilascio. Dà un giudizio solo quando i numeri lo rendono probabile almeno all'80%. Un esercizio alla
+  volta, con un obiettivo vicino, e al giro dopo ti dice se ha funzionato; le curve da rivedere si aprono con un tocco. In
+  «Il tuo coach» l'andamento di ogni cosa giro dopo giro, le differenze fra destra e sinistra, che cosa è cambiato. Lo vedi
+  solo tu, anche se il giro è pubblico.
 - **Confronto sullo stesso tratto**: si scelgono uno o due altri giri (prima quelli passati dalla stessa zona,
   anche di altri); Piega trova i tratti percorsi da entrambi nello stesso verso (anche se i giri
   partono in punti diversi o fanno strade in parte diverse), li colora sulla mappa dove si guadagna o
@@ -172,6 +172,9 @@ Video di presentazione (39 secondi): [`media/piega.mp4`](media/piega.mp4)
   (e riceve una notifica quando succede).
 - **I tuoi dati** (Impostazioni): che cosa si salva e chi lo vede, in parole semplici (si legge anche prima di iscriversi); tutti i tuoi giri e
   le moto in un file; l'account si elimina da soli, con tutto quello che c'è dentro, e i gruppi creati passano ai compagni.
+- **Cinque lingue**: italiano, inglese, tedesco, francese e spagnolo, con la voce nel casco e gli avvisi. Quella del telefono, o un'altra in
+  Impostazioni; si cambia anche prima di entrare.
+- **Tema chiaro o scuro**, o come il telefono (Impostazioni, Aspetto), replay 3D compreso. Il cruscotto è nero sempre.
 - **Senza rete**: i giri restano sul telefono e si caricano appena c'è connessione; gli ultimi 12 giri aperti e le strade già
   viste si riguardano lo stesso.
 - **Reattività**: l'app si apre dalla copia salvata sul telefono, senza aspettare la rete (una
@@ -209,12 +212,13 @@ diagnosi di un giro, interfaccia, tecniche web, Postgres): Claude Code le carica
   gruppo reimposta la password di un membro che glielo ha permesso).
 - `scripts/sql.sh`: esegue SQL sul progetto tramite l'API di gestione di Supabase.
 - `scripts/diag.sh`: elenca le registrazioni diagnostiche inviate e ne scarica una (`./scripts/diag.sh <id>`); `scripts/diagnosi.sh` la analizza anche.
+- `scripts/lingue.mjs`: controlla che ogni frase dell'app abbia la sua traduzione (`js/lang/`).
 - `scripts/controlla.mjs` (dimenticanze prima di pubblicare), `scripts/online.sh` (aspetta la versione nuova sul sito),
   `scripts/consigli-db.mjs` (consigli di Supabase), `scripts/pulizia.mjs` (via gli utenti di prova).
 - `test/`: `sim-recorder.mjs` simula la fisica di una moto (curve, frenate, cadute, buche) con le
   convenzioni di Android e iPhone e controlla la fusione dei sensori, anche ripassata da un file
-  diagnostico; `track-tests.mjs` controlla curve, interruzioni, GPX e confronto dei tratti (`npm test`
-  li esegue entrambi); `replay.mjs` ripassa un file diagnostico; `perf.cjs` misura la reattività su un
+  diagnostico; `track-tests.mjs` controlla curve, interruzioni, GPX e confronto dei tratti; `coach-tests.mjs`
+  prova il coach con piloti finti, ognuno col suo difetto (`npm test` li esegue tutti); `replay.mjs` ripassa un file diagnostico; `perf.cjs` misura la reattività su un
   telefono simulato lento (avvio, schede, giro lungo, grafici, mappa, cruscotto);
   `backend.mjs` controlla regole di accesso e funzioni sul backend vero; `e2e.cjs` prova l'app nel browser, a parti (`test/e2e/`).
   Gli ultimi due creano utenti `zz_…` da cancellare dopo.

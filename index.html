@@ -35,8 +35,10 @@
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="css/app.css">
 <!-- prima visita più veloce: i moduli si chiedono tutti insieme, invece di scoprirli uno dentro l'altro
-     (l'elenco è quello che importa js/app.js: lo controlla scripts/controlla.mjs, che sa anche riscriverlo) -->
+     (l'elenco è quello che importano js/main.js e js/app.js: lo controlla scripts/controlla.mjs, che sa anche riscriverlo) -->
 <!-- moduli -->
+<link rel="modulepreload" href="js/app.js">
+<link rel="modulepreload" href="js/i18n.js">
 <link rel="modulepreload" href="js/api.js">
 <link rel="modulepreload" href="js/ui.js">
 <link rel="modulepreload" href="js/idb.js">
@@ -52,11 +54,12 @@
 <link rel="modulepreload" href="js/views/misc.js">
 <link rel="modulepreload" href="js/views/admin.js">
 <link rel="modulepreload" href="js/views/garage.js">
+<link rel="modulepreload" href="js/views/coach.js">
 <link rel="modulepreload" href="js/config.js">
 <link rel="modulepreload" href="js/track.js">
 <link rel="modulepreload" href="js/sketch.js">
-<link rel="modulepreload" href="js/recorder.js">
 <link rel="modulepreload" href="js/coach.js">
+<link rel="modulepreload" href="js/recorder.js">
 <link rel="modulepreload" href="js/voice.js">
 <link rel="modulepreload" href="js/radio.js">
 <link rel="modulepreload" href="js/route.js">
@@ -70,6 +73,7 @@
 <link rel="modulepreload" href="js/score.js">
 <link rel="modulepreload" href="js/body.js">
 <link rel="modulepreload" href="js/charts.js">
+<link rel="modulepreload" href="js/theme.js">
 <link rel="modulepreload" href="js/roads.js">
 <link rel="modulepreload" href="js/weather.js">
 <link rel="modulepreload" href="js/tyre.js">
@@ -79,7 +83,9 @@
 <link rel="modulepreload" href="js/places.js">
 <link rel="modulepreload" href="js/terrain.js">
 <link rel="modulepreload" href="js/garage.js">
+<link rel="modulepreload" href="js/coach-say.js">
 <link rel="modulepreload" href="js/polyline.js">
+<link rel="modulepreload" href="js/phases.js">
 <link rel="modulepreload" href="js/voice-gate.js">
 <link rel="modulepreload" href="js/roadnet.js">
 <!-- /moduli -->
@@ -89,6 +95,6 @@
 <noscript><p style="padding:20px">Piega ha bisogno di JavaScript.</p></noscript>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -15,6 +15,8 @@ import { viewSettings } from './views/settings.js';
 import { viewAuth, viewNotifications, viewAlert, viewFollow } from './views/misc.js';
 import { viewAdmin } from './views/admin.js';
 import { viewGarage } from './views/garage.js';
+import { viewCoach } from './views/coach.js';
+import { $t, LANG } from './i18n.js';
 
 const app = $('#app');
 // app aggiunta alla Home (niente barre del browser): alcuni ritocchi di stile
@@ -50,6 +52,7 @@ const ROUTES = [
   [/^#\/segui\/([\w-]+)$/, viewFollow, null, true],
   [/^#\/admin$/, viewAdmin, 'settings'],
   [/^#\/garage$/, viewGarage, 'garage'],
+  [/^#\/coach$/, viewCoach, 'coach'],
 ];
 
 // Barra in basso: una sola, fuori dalle pagine. Non si ricrea a ogni pagina e la scheda toccata si
@@ -57,18 +60,18 @@ const ROUTES = [
 // Resta la stessa per tutta la visita: un gestore messo per sbaglio da una pagina (con un selettore troppo largo) non se ne va
 // più. Perciò la sua etichetta (data-bar) non la usa nessun altro: lo controlla scripts/controlla.mjs.
 const navEl = document.createElement('nav');
-navEl.className = 'nav'; navEl.hidden = true; navEl.setAttribute('aria-label', 'Pagine');
+navEl.className = 'nav'; navEl.hidden = true; navEl.setAttribute('aria-label', $t('Pagine'));
 document.body.appendChild(navEl);
 let navWant = null;
 // pagine che sulla barra del telefono non ci sono: si accende quella da cui ci si arriva
-const UNDER = { garage: 'home', settings: 'home' };
+const UNDER = { garage: 'home', settings: 'home', coach: 'home' };
 function showNav(active) {
   document.documentElement.classList.toggle('has-nav', active != null);
   if (active == null) { navEl.hidden = true; return; }
   if (!navEl.firstChild) {
     const a = (h, k, icon, label, cls = '') => `<a href="${h}" ${cls && `class="${cls}"`} data-bar="${k}">${icon}<span>${label}</span></a>`;
-    navEl.innerHTML = `<a href="#/" class="nside nbrand" aria-label="Piega">${LOGO}<b>Piega</b></a>` + a('#/', 'home', I.home, 'Home') + a('#/giri', 'rides', I.rides, 'Giri') + a('#/esplora', 'explore', I.explore, 'Esplora') + a('#/gruppi', 'groups', I.group, 'Gruppi') + a('#/garage', 'garage', I.bike, 'Garage', 'nside') + a('#/notifiche', 'bell', I.bell, 'Avvisi')
-      + a('#/impostazioni', 'settings', I.gear, 'Impostazioni', 'nside nset');
+    navEl.innerHTML = `<a href="#/" class="nside nbrand" aria-label="Piega">${LOGO}<b>Piega</b></a>` + a('#/', 'home', I.home, $t('Home')) + a('#/giri', 'rides', I.rides, $t('Giri')) + a('#/esplora', 'explore', I.explore, $t('Esplora')) + a('#/gruppi', 'groups', I.group, $t('Gruppi')) + a('#/coach', 'coach', I.target, $t('Coach'), 'nside') + a('#/garage', 'garage', I.bike, $t('Garage'), 'nside') + a('#/notifiche', 'bell', I.bell, $t('Avvisi'))
+      + a('#/impostazioni', 'settings', I.gear, $t('Impostazioni'), 'nside nset');
     setUnread(unread);
   }
   navEl.hidden = false;
@@ -92,7 +95,7 @@ export function nav(active) { navWant = active; showNav(active); return ''; }
 // Testata di ogni pagina: indietro (back: dove si va se dietro non c'è niente), titolo, comandi a destra (acts). Con le linguette
 // fra pagine sorelle (tabs) la riga nera è una sola, sotto di loro.
 export function topbar(title, back, { acts = '', tabs = '', id = '', detail = !!back } = {}) {
-  return `<header class="top${tabs ? ' tabbed' : ''}${detail ? ' detail' : ''}">${back ? `<a class="btn icon ghost back" data-back href="${back}" aria-label="Indietro">${I.back}</a>` : ''}<h1${id ? ` id="${id}"` : ''}>${esc(title)}</h1>${acts}</header>${tabs}`;
+  return `<header class="top${tabs ? ' tabbed' : ''}${detail ? ' detail' : ''}">${back ? `<a class="btn icon ghost back" data-back href="${back}" aria-label="${$t('Indietro')}">${I.back}</a>` : ''}<h1${id ? ` id="${id}"` : ''}>${esc(title)}</h1>${acts}</header>${tabs}`;
 }
 export function setUnread(n) {
   unread = n;
@@ -165,6 +168,8 @@ let routeSeq = 0, drawnSeq = 0;
 let shownReads = new Set(), loadingReads = null, late = false, softT = null;
 // non mentre si scrive, si registra o c'è un pannello aperto: i dati nuovi si vedranno alla prossima apertura
 const busy = () => !!document.querySelector('.dash:not(.follow), .sheet, .r3d, [data-radio]:not([data-radio=off])') || !!document.activeElement?.matches?.('input, textarea, select');
+// (piegatema: il telefono è passato al tema scuro o ne è uscito, e i grafici hanno i colori di prima)
+addEventListener('piegatema', () => redrawSoon());
 export function redrawSoon() { clearTimeout(softT); softT = setTimeout(() => { if (!loadingReads && !busy()) route({ soft: true }); }, 60); }
 // Un ridisegno parte da sé, mentre la pagina è in uso, e con la rete lenta ci mette secondi. Quella che si vede resta viva, coi suoi
 // comandi, finché la nuova non ne prende il posto (takeover, un attimo prima che si scriva); se intanto si è aperto un pannello, o
@@ -182,7 +187,7 @@ function settle() {
 }
 // Pagina nuova: il suo titolo va anche nella scheda del browser e nella cronologia. Se il comando toccato non c'è più
 // (era nella pagina di prima) chi usa la tastiera o un lettore di schermo riparte dal titolo, non dal nulla.
-const NAME = document.title;
+const NAME = document.title = $t('Piega · telemetria moto');
 function entitle(moved) {
   const h = app.querySelector('h1'), t = h?.textContent.trim();
   document.title = t && t !== 'Piega' ? `${t} · Piega` : NAME;
@@ -232,7 +237,7 @@ async function route({ soft = false, stay = false } = {}) {
       if (soft) { takeover = null; placed?.(); return; }
       drawnSeq = seq; shownK = cur?.k;
       console.error(e);
-      app.innerHTML = `<div class="page narrow">${topbar('Non si è aperta', '#/')}<p class="lead">${esc(api.errText(e))}</p><button class="btn primary" id="again">Riprova</button></div>${me.id ? nav(tab) : ''}`;
+      app.innerHTML = `<div class="page narrow">${topbar($t('Non si è aperta'), '#/')}<p class="lead">${esc(api.errText(e))}</p><button class="btn primary" id="again">${$t('Riprova')}</button></div>${me.id ? nav(tab) : ''}`;
       $('#again').onclick = () => location.reload(); entitle(false); await null; ready();
     }
     return;
@@ -258,7 +263,7 @@ function listen() {
 export function afterLogin() {
   listen();
   api.syncPush().catch(() => {});
-  api.uploadPending().then(n => { if (n) toast(n === 1 ? 'Giro caricato' : `${n} giri caricati`); });
+  api.uploadPending().then(n => { if (n) toast(n === 1 ? $t('Giro caricato') : $t`${n} giri caricati`); });
   const next = sessionStorage.getItem('piega_after');
   sessionStorage.removeItem('piega_after');
   go(next && next !== '#/accedi' ? next : '#/', { replace: true });
@@ -275,6 +280,8 @@ async function boot() {
       if (safe()) location.reload();
       else { const t = setInterval(() => { if (safe()) { clearInterval(t); location.reload(); } }, 2000); }
     });
+    // prima visita: il dizionario è arrivato quando il service worker non c'era ancora. Richiesto adesso passa da lui, che lo tiene
+    if (!had && LANG !== 'it') navigator.serviceWorker.addEventListener('controllerchange', () => fetch(new URL(`./lang/${LANG}.js`, import.meta.url)).catch(() => {}), { once: true });
     navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));
     navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.url) go(e.data.url); });
   }
@@ -285,7 +292,7 @@ async function boot() {
     // accesso revocato (password cambiata altrove) o uscita: si torna al login, ma non durante una
     // registrazione: il giro resta sul telefono e si carica dopo il nuovo accesso
     me.id = null; me.profile = null; me.hasCode = null; api.forget(); spots.clear(); listen();
-    if (!document.querySelector('.dash:not(.follow)') && location.hash !== '#/accedi') { toast('Accedi di nuovo.'); go('#/accedi', { replace: true }); }
+    if (!document.querySelector('.dash:not(.follow)') && location.hash !== '#/accedi') { toast($t('Accedi di nuovo.')); go('#/accedi', { replace: true }); }
   });
   if (me.id) listen();
   window.addEventListener('hashchange', () => {
@@ -300,7 +307,7 @@ async function boot() {
   if (me.id) {
     // dati delle altre schede in anticipo: al primo tocco si aprono subito
     setTimeout(() => { if (me.id) for (const f of [api.myRides, api.sharedWithMe, api.myGroups, api.notifications, api.myInvites]) f().catch(() => {}); }, 1500);
-    api.uploadPending().then(n => { if (n) toast(n === 1 ? 'Giro caricato' : `${n} giri caricati`); });
+    api.uploadPending().then(n => { if (n) toast(n === 1 ? $t('Giro caricato') : $t`${n} giri caricati`); });
     api.syncPush().catch(() => {});
     // posizione live rimasta accesa da una registrazione chiusa male: se non c'è niente da
     // riprendere, si spegne (se c'è, decide chi riprende o salva il giro)

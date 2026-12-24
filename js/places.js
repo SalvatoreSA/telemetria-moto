@@ -3,6 +3,7 @@
 import { decodeLine } from './polyline.js';
 import { dist } from './track.js';
 import { roadName } from './roads.js';
+import { $t } from './i18n.js';
 
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’'`\-–./(),]+/g, ' ').replace(/\s+/g, ' ').trim();
 let q = null;
@@ -40,6 +41,6 @@ export async function suggest(text, roads, near = null, max = 7) {
     if (n < 12 || ref) R.push([(ref ? 0 : n) + (near ? Math.min(3, dist(near.lat, near.lon, r.lat, r.lon) / 300000) : 0) - r.pts / 200, r]);
   }
   P.sort((a, b) => a[0] - b[0]); R.sort((a, b) => a[0] - b[0]);
-  const places = P.slice(0, 6).map(([s, p]) => { const c = town(list, p); return [s, { p: { name: p.name, sub: c && p.k ? `vicino a ${c.name}` : '', lat: p.lat, lon: p.lon } }]; });
+  const places = P.slice(0, 6).map(([s, p]) => { const c = town(list, p); return [s, { p: { name: p.name, sub: c && p.k ? $t`vicino a ${c.name}` : '', lat: p.lat, lon: p.lon } }]; });
   return [...places, ...R.slice(0, 4).map(([s, r]) => [s, { r }])].sort((a, b) => a[0] - b[0]).slice(0, max).map(x => x[1]);
 }

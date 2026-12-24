@@ -37,7 +37,7 @@ function watch(page, who, allow) {
 // Un telefono (o un computer, con pc) con la sua pagina. allow: indirizzi o messaggi che in questa prova possono fallire.
 async function open(browser, { who = 'telefono', pc = false, state, geo = { latitude: 45, longitude: 9 }, allow, extra = {} } = {}) {
   const ctx = await browser.newContext({
-    viewport: pc ? { width: 1440, height: 900 } : { width: 390, height: 844 }, hasTouch: !pc, isMobile: !pc,
+    viewport: pc ? { width: 1440, height: 900 } : { width: 390, height: 844 }, hasTouch: !pc, isMobile: !pc, locale: process.env.LINGUA || 'it-IT',
     permissions: ['geolocation', ...(pc ? [] : ['accelerometer', 'gyroscope'])], geolocation: { accuracy: 5, ...geo }, storageState: state, ...extra,
   });
   if (!pc) await ctx.addInitScript(() => Object.defineProperty(window, 'orientation', { configurable: true, get: () => window.__ang || 0 }));  // verso dello schermo: 0 dritto, 90/270 girato
@@ -53,6 +53,7 @@ async function open(browser, { who = 'telefono', pc = false, state, geo = { lati
     document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') [...held].forEach(l => l.release()); });
   });
   if (SAFE && !pc) await ctx.addInitScript(css => addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }), SAFE);
+  if (process.env.SCURO) await ctx.addInitScript(() => { try { localStorage.setItem('piega_tema', 'scuro'); } catch {} });
   const page = await ctx.newPage(); watch(page, who, allow);
   // cambio pagina: quella di prima si segna, così sel si cerca solo in quella nuova
   const go = async (hash, sel, ms = 0) => {

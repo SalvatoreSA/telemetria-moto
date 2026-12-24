@@ -41,7 +41,11 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `js/body.js` | **Quanto si sporge il pilota**, in centimetri (puro): dall'angolo `b` dei campioni, pesi e misure tipici per tipo di moto; curva per curva, a sinistra, a destra, sul giro, col margine → `docs/SENSORI.md`. |
 | `js/track.js` | Formato traccia (codifica a differenze), statistiche, curve, interruzioni, GPX, confronto tratti. |
 | `js/ghost.js` | **Fantasma in sella** (puro, senza DOM): `ghostRef` prepara un giro salvato (punti ogni 10 m, curve), `Ghost` riceve i campioni dal vivo e dà distacco, sua piega e prossima curva. |
-| `js/score.js` | **Voto delle curve** (`curveScore`, `rideScore`) e affidabilità della piega (`leanTrust`). Puro, locale, niente AI. |
+| `js/score.js` | **Voto delle curve** (`curveScore`, `rideScore`) e affidabilità della piega (`leanTrust`). Puro. |
+| `js/phases.js`, `js/coach.js` | **Il coach** (puri): le fasi di una curva (`phases`), i giudizi su sette abilità con quanto sono sicuri (`judge`), gli appunti di un giro (`coachNotes`), l'esercizio che va avanti di giro in giro (`program`), destra e sinistra (`sides`), che cosa è cambiato (`changes`). Sotto, «Il coach». |
+| `js/coach-say.js`, `js/views/coach.js` | Le parole del coach (nomi, frasi, tre modi di allenare ogni cosa) e dove si vedono: scheda Guida del giro (`rideCoachBox`), riga in Home (`homeCoach`), pagina `#/coach`. |
+| `js/i18n.js`, `js/main.js`, `js/lang/*.js` | **Lingue**: `$t`, la scelta (`piega_lingua`), i dizionari. `main.js` è il modulo d'ingresso: carica la lingua e solo dopo apre `app.js`. Sotto, «Lingue». |
+| `js/theme.js` | **Tema** chiaro o scuro (`piega_tema`), i colori per ciò che si disegna dal codice (`ink('text')`, `mapInk()`) e quelli della scena 3D (`INK`, `sheet3d`). Lo accende `js/avvio.js` prima che la pagina si disegni; i colori stanno in `css/app.css`, `:root[data-theme=dark]`. |
 | `js/voice.js` | **Voce nel casco**: `Narrator` (puro: campioni → frasi e fischi) e uscita audio (`speechSynthesis`, `prime()` va chiamata dentro un tocco). |
 | `js/garage.js`, `js/views/garage.js` | Scadenze (conti puri) e pagina `#/garage`. |
 | `js/bikes.js`, `js/bike3d.js` | Gli otto tipi di moto (sagome di profilo in metri, colori): dalle **stesse sagome** nascono l'icona del garage (`bikeIcon`) e il modello 3D, che sotto ha telaio, motore, sospensioni e ruote veri. Nessun file 3D da scaricare. Serve al garage, al replay e al video. |
@@ -59,6 +63,38 @@ GitHub Pages serve i file così come sono (nessuna build).
 | `sw.js` | Cache dell'app (`CACHE`, **da cambiare a ogni pubblicazione**, e `SHELL` deve elencare ogni file js), riquadri di mappa, notifiche push. |
 | `js/avvio.js` | Il primo script della pagina, semplice e senza import: se il sito rifiuta un file (capita nei minuti dopo una pubblicazione) ricarica una volta, poi lo dice con «Riprova». Senza, alla prima visita la pagina restava bianca. |
 | `index.html` | La pagina, una sola: protezione (Content-Security-Policy), carattere e moduli dell'avvio chiesti subito (`modulepreload`, elenco rifatto da `scripts/controlla.mjs --moduli`). |
+
+## Il coach (`js/phases.js`, `js/coach.js`)
+
+Legge i giri curva per curva, sul telefono, anche senza rete. Come ragiona è scritto in testa a `js/coach.js`, e per chi guida in «Come ragiona».
+1. **Fasi**: ogni curva si divide in discesa in piega, percorrenza e uscita, coi campioni lisciati quanto basta al rumore vero. La spinta lungo la
+   marcia è quella dell'accelerometro corretta con la velocità GPS: una salita non diventa gas chiuso.
+2. **Curve impegnate** (`hard`): piega oltre il 55% di quella che si usa quando si spinge (almeno 13°), sopra i 25 km/h. Le altre non si giudicano.
+3. **Sette abilità** (`SKILLS`), un indicatore ciascuna, sempre lo stesso: velocità d'ingresso, linea, freno a moto piegata, gas in percorrenza, gas in
+   uscita, frenata, rilascio. Le ultime due sono strada da guadagnare, non difetti. Per ognuna le soglie da cui è un punto forte o un limite.
+4. **Quanto è sicuro**: per le quote la probabilità a posteriori (Jeffreys), per i valori la media col suo errore; sotto l'80% non si dice niente.
+   Si giudica su questo giro e sugli ultimi cinque insieme, ognuno pesa tre quarti di quello dopo.
+5. **L'esercizio** (`program`) si ricalcola da capo sugli appunti di tutti i giri: niente stato da salvare, e aggiungere o togliere un giro lo aggiorna.
+Gli appunti (`ride_coach`, meno di 1 kB) si fanno salvando il giro; quelli dei giri di prima si rifanno aprendo la Home o la pagina del coach, dodici
+alla volta (`coachList`). Se cambiano i conti cambia `COACH_V`, e si rifanno tutti. Prova: `test/coach-tests.mjs`, con piloti finti (`test/riders.mjs`)
+che hanno ognuno un difetto noto e il rumore dei telefoni veri: il coach lo deve trovare, e non deve inventarne a chi guida pulito.
+Le soglie vengono da otto giri veri di due piloti: vanno riviste quando ce ne saranno di più.
+
+## Lingue (`js/i18n.js`)
+
+- Un testo si scrive in italiano dentro `$t`: `$t('Giro salvato')`, `` $t`Curva ${n} di ${tot}` ``. La frase intera, col suo `<b>`; singolare e plurale
+  sono due frasi; una parola con due sensi si distingue con una nota dopo `|`, che non si vede: `` $t`da ${nome}|distacco` ``.
+- Poi si aggiunge ai quattro dizionari (`node scripts/lingue.mjs --mancanti en` stampa che cosa manca). Finché manca, in quella lingua resta l'italiano.
+- Numeri e date coi formattatori di `js/ui.js` (`fmt1`, `fmtUp`, `fmtDate`, `fmtDay` in mezzo a una frase) o con `LOCALE`: mai `'it-IT'`.
+- Chi legge un testo dallo schermo per decidere (`b.textContent === 'Mostra'`) si rompe nelle altre lingue: si guarda uno stato, non una parola.
+- Gli avvisi li scrive il server: `supabase/functions/_shared/testi.ts` (`docs/DATI.md`). Il backoffice è solo in italiano.
+- Per guardarla: `node test/guarda.cjs --lingua de home giro`. Il service worker tiene il dizionario in uso anche dopo un aggiornamento.
+
+## Tema scuro (`js/theme.js`, `css/app.css`)
+
+Ogni colore è una variabile, coi due valori in cima a `css/app.css`: un colore scritto a mano (`#111214`, `rgba(…)`) in una pagina è un difetto. Nel codice
+`ink('nome')` per tele e grafici, `mapInk()` per le linee sulla mappa, `INK` per il 3D. Cruscotto e allarme sono neri sempre; l'immagine da condividere
+chiara sempre. Per guardarlo: `node test/guarda.cjs --scuro home giro`.
 
 ## Flussi principali
 
@@ -135,7 +171,7 @@ GitHub Pages serve i file così come sono (nessuna build).
   (`--unrot`) per restare dritte. Niente trascinamento (girata, i gesti andrebbero al contrario): un tocco
   passa alla vista d'insieme col nord in alto. Si aggiorna una volta al secondo, quindi **niente che ricrei memoria a ogni
   passo**: le linee sono in SVG (`preferCanvas: false`), perché la tela di Leaflet si rifà a ogni spostamento (7 MB al secondo) e
-  la pulizia ferma i sensori. La scala segue la velocità smorzata con un margine (`mapScale`), se no nel traffico salta di continuo.
+  ogni blocco della pagina diventa più lungo (`docs/SENSORI.md`, «La pagina che si blocca»). La scala segue la velocità smorzata con un margine (`mapScale`), se no nel traffico salta di continuo.
   Grafica da strumento da pista: pannelli con gli angoli tagliati (`clip-path`), etichette maiuscole
   piccole, numeri stretti inclinati (`skewX`), piega come arco di 48 segmenti da 2,5° che si accendono
   (classi `on`/`tip`, solo quando cambiano), filo blu-bianco-ambra sotto la barra. Rosso solo per il massimo.

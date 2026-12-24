@@ -6,6 +6,7 @@ import * as T from '../vendor/three.module.min.js';
 import { BIKES, lookOf, soft } from './bikes.js';
 import { V, P, Sheet, inks, uEdge, uPx, lay } from './ink3d.js';
 import { makeRider } from './rider3d.js';
+import { INK } from './theme.js';
 
 const RAD = Math.PI / 180, lerp = (a, b, k) => a + (b - a) * k;
 export { uEdge, uPx };
@@ -44,7 +45,7 @@ const TANK = plan([0, 0.5], [0.22, 0.6], [0.62, 1], [0.86, 0.94], [1, 0.5]), SEA
 export function makeBike(look, { ghost = null } = {}) {
   const { kind, color } = lookOf(look), B = BIKES[kind], K = KIT[kind], root = new T.Group(), tilt = new T.Group(), sprung = new T.Group();
   root.add(tilt); tilt.add(sprung);
-  const M = inks(ghost || '#111214'), C = {}, tone = { paint: color, paper: '#f3f3ef', metal: '#dededa', steel: '#c9cac6', dark: '#85878a', tyre: '#3b3d41', seat: '#55575b', glass: '#2a2c30', plate: '#ffffff', body: '#d3d4d0', joint: '#b3b5b4', shell: '#f3f3ef', visor: '#3b3d41', boot: '#9a9c9d' };
+  const M = inks(ghost || '#111214', { outer: ghost || INK.text }), C = {}, tone = { paint: color, paper: '#f3f3ef', metal: '#dededa', steel: '#c9cac6', dark: '#85878a', tyre: '#3b3d41', seat: '#55575b', glass: '#2a2c30', plate: '#ffffff', body: '#d3d4d0', joint: '#b3b5b4', shell: '#f3f3ef', visor: '#3b3d41', boot: '#9a9c9d' };
   for (const k in tone) { C[k] = new T.Color(tone[k]); if (ghost) C[k].lerp(new T.Color('#fff'), 0.7).lerp(new T.Color(ghost), 0.1); }
   const S = new Sheet(), U = new Sheet(), shadow = !ghost;       // S: sta sulle sospensioni; U: ciclistica
   const [ff, fr, ft] = B.front, [rf, rr, rt] = B.rear, [pf, pu] = B.pivot, both = f => { f(-1); f(1); };
@@ -207,13 +208,13 @@ export function makeBike(look, { ghost = null } = {}) {
 }
 // Asse della moto (tratto e punto) e baricentro del pilota: la distanza fra i due è lo spostamento del corpo che si legge sotto. Sta nel piano che
 // si piega con la moto; si disegna sopra a tutto, come le linee d'asse di una tavola.
-export function makeAxis(ink = '#111214') {
+export function makeAxis(ink = '#111214', paper = '#fff') {
   const root = new T.Group(), mat = new T.MeshBasicMaterial({ color: ink, side: T.DoubleSide, transparent: true, opacity: 0.75, depthTest: false, depthWrite: false }), pos = [], ix = [];
   const quad = (y0, y1) => { const k = pos.length / 3; pos.push(-0.5, y0, 0, 0.5, y0, 0, 0.5, y1, 0, -0.5, y1, 0); ix.push(k, k + 1, k + 2, k, k + 2, k + 3); };
   for (let y = 0.02; y < 1.86; y += 0.2) { quad(y, Math.min(1.88, y + 0.13)); quad(y + 0.158, y + 0.172); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(ix); const axis = new T.Mesh(g, mat), arm = new T.Mesh(new T.PlaneGeometry(1, 1), mat);
   // baricentro: il cerchio a quattro spicchi dei disegni tecnici, sempre girato verso chi guarda
-  const cn = document.createElement('canvas'), q = cn.getContext('2d'); cn.width = cn.height = 96; q.fillStyle = '#fff'; q.beginPath(); q.arc(48, 48, 42, 0, 7); q.fill(); q.fillStyle = ink; for (const a of [0, Math.PI]) { q.beginPath(); q.moveTo(48, 48); q.arc(48, 48, 42, a, a + Math.PI / 2); q.fill(); } q.strokeStyle = ink; q.lineWidth = 8; q.beginPath(); q.arc(48, 48, 42, 0, 7); q.stroke();
+  const cn = document.createElement('canvas'), q = cn.getContext('2d'); cn.width = cn.height = 96; q.fillStyle = paper; q.beginPath(); q.arc(48, 48, 42, 0, 7); q.fill(); q.fillStyle = ink; for (const a of [0, Math.PI]) { q.beginPath(); q.moveTo(48, 48); q.arc(48, 48, 42, a, a + Math.PI / 2); q.fill(); } q.strokeStyle = ink; q.lineWidth = 8; q.beginPath(); q.arc(48, 48, 42, 0, 7); q.stroke();
   const map = new T.CanvasTexture(cn); map.colorSpace = T.SRGBColorSpace; const dot = new T.Sprite(new T.SpriteMaterial({ map, depthTest: false, depthWrite: false, fog: false })); dot.scale.setScalar(0.1); root.add(axis, arm, dot); axis.renderOrder = arm.renderOrder = 40; dot.renderOrder = 41;
   return {
     root,

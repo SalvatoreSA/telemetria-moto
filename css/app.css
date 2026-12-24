@@ -17,6 +17,8 @@
   --max: #ff2a3d;
   --left: #1c66d0; --right: #a85200; --g: #111214; --ok: #107a54; --bad: #b42318; --warn: #7a5200; --warn-mark: #c98a00; --ghost: #7c4dff;
   /* sinistra, destra e verde si leggono anche scritti in piccolo: 4,5:1 sulla carta e su --raised */
+  /* --other: il secondo giro a confronto. --bar, --veil, --dim: ciò che sta sopra la pagina, la mappa e la scena 3D. --alert: rosso pieno, col testo bianco, uguale nei due temi */
+  --other: #0b8f82; --bar: rgba(247,247,244,.96); --veil: rgba(247,247,244,.9); --dim: rgba(17,18,20,.6); --alert: #b42318; --alert-hi: #8f1b12; --hover: rgba(0,0,0,.05); --hover-row: #f0f0ec; --accent-hi: #2c2e33;
   /* un solo carattere, Archivo a larghezza variabile: stretto e pesante per i numeri (nelle
      scorciatoie "font:" serve la parola extra-condensed, che la scorciatoia altrimenti azzera) */
   --display: "Archivo", "Arial Narrow", sans-serif;
@@ -37,6 +39,14 @@
 }
 @media (display-mode: standalone), (display-mode: fullscreen) { :root { --nav-b: max(8px, calc(var(--env-b) - 20px)); } }
 html.standalone { --nav-b: max(8px, calc(var(--env-b) - 20px)); }
+/* tema scuro (Impostazioni, Aspetto): lo stesso foglio di misura, su carta nera. Lo accende js/avvio.js; i disegni fatti nel codice leggono queste stesse
+   variabili (ink e isDark in js/theme.js) */
+:root[data-theme=dark] {
+  color-scheme: dark; --bg: #121316; --surface: #1b1c20; --raised: #26282d; --line: #2f3137; --rule: #dfe1e5; --grid: #1b1d21;
+  --text: #eceef1; --muted: #9a9da6; --ink: #121316; --accent: #eceef1; --accent-ink: #121316; --field: #72767f; --tick: #4a4d55; --tick2: #8d9099;
+  --left: #4da3ff; --right: #ffb340; --g: #eceef1; --ok: #6fe0a0; --bad: #ff7a6b; --warn: #ffd54a; --warn-mark: #ffd54a; --ghost: #b79bff;
+  --other: #45c9ba; --bar: rgba(18,19,22,.96); --veil: rgba(18,19,22,.88); --dim: rgba(0,0,0,.7); --hover: rgba(255,255,255,.07); --hover-row: #1b1c20; --accent-hi: #ffffff;
+}
 /* strumento: cruscotto e allarme restano neri (di notte non abbagliano) */
 .dash, .alarm {
   color-scheme: dark; --bg: #000; --surface: #17181c; --raised: #202228; --line: #2a2c32; --rule: #eceef1; --grid: #1d1f24;
@@ -111,10 +121,10 @@ p { margin: 8px 0; text-wrap: pretty; }
 .brand svg { width: 34px; height: 34px; }
 .brand h1 { font-size: 32px; letter-spacing: .01em; }
 .boot { position: fixed; inset: 0; display: grid; place-items: center; } .boot svg { width: 84px; height: 84px; }
-.nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: rgba(247,247,244,.96); backdrop-filter: blur(10px); border-top: 1.5px solid var(--rule); display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px calc(4px + var(--safe-r)) var(--nav-b) calc(4px + var(--safe-l)); }
+.nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: var(--bar); backdrop-filter: blur(10px); border-top: 1.5px solid var(--rule); display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px calc(4px + var(--safe-r)) var(--nav-b) calc(4px + var(--safe-l)); }
 /* lo sfondo della barra continua oltre il bordo: se la pagina viene tirata o il sistema la disegna
    un po' più corta, sotto non resta mai una striscia vuota */
-.nav::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: rgb(247,247,244); }
+.nav::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 120px; background: var(--bg); }
 .nav a { display: flex; flex-direction: column; align-items: center; gap: 2px; text-decoration: none; color: var(--muted); font-size: 11px; font-weight: 600; padding: 4px 0; position: relative; }
 .nav a svg { width: 24px; height: 24px; }
 .nav a.on { color: var(--text); font-weight: 800; }
@@ -150,7 +160,7 @@ p { margin: 8px 0; text-wrap: pretty; }
 /* due pulsanti con parole lunghe diverse: ognuno largo quanto serve, e se non ci stanno uno sotto l'altro */
 .row.two > .btn.grow { flex: 1 1 auto; padding-inline: 12px; white-space: nowrap; }
 /* fine di un pannello che chiede qualcosa: «Annulla» e il comando, larghi uguale. Ciò che cancella è rosso scuro: pieno quando è la cosa chiesta, di contorno quando sta accanto a un'altra */
-.end { flex-wrap: nowrap; margin-top: 20px; } .end > .btn { flex: 1 1 0; min-width: 0; padding: 0 10px; } .end > .btn.danger:last-child { background: var(--bad); border-color: var(--bad); color: #fff; }
+.end { flex-wrap: nowrap; margin-top: 20px; } .end > .btn { flex: 1 1 0; min-width: 0; padding: 0 10px; } .end > .btn.danger:last-child { background: var(--alert); border-color: var(--alert); color: #fff; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } 
 /* pulsanti dopo testo, elenchi o numeri: lo stesso stacco dappertutto */
 :where(p, h2, .list, .setl, .stats, .ride, .map, .mapbox, .chart, .legend, .hero, .code, .viewer, .say, .check, .chips, .f, .bikes, .vote-sum, .banner, .invite) + :where(.btn.block, .btn.go, .row, .stack, .chips, .viewer, input, select) { margin-top: 16px; }
@@ -227,7 +237,7 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .banner { position: relative; display: block; margin: 0; padding: 12px 0 12px 20px; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.4; text-decoration: none; }
 .banner::before { content: ""; position: absolute; left: 0; top: 18px; width: 9px; height: 9px; background: var(--warn-mark); }
 .banner.info::before { background: var(--text); } .banner .row { margin-top: 10px; }
-.banner.alert { padding: 14px 16px; background: var(--bad); border: 0; color: #fff; } .banner.alert .btn { display: flex; max-width: 360px; margin-top: 12px; background: #fff; border-color: #fff; color: var(--bad); } .banner.alert + .map { margin-top: 14px; } .banner.alert::before { display: none; } .banner.alert + .banner.alert { margin-top: 8px; }
+.banner.alert { padding: 14px 16px; background: var(--alert); border: 0; color: #fff; } .banner.alert .btn { display: flex; max-width: 360px; margin-top: 12px; background: #fff; border-color: #fff; color: var(--alert); } .banner.alert + .map { margin-top: 14px; } .banner.alert::before { display: none; } .banner.alert + .banner.alert { margin-top: 8px; }
 .banner .btn.ghost:first-child { margin-left: -12px; } #alerts:not(:empty) { margin-bottom: 14px; }
 .notes { margin: -14px 0 14px; } .notes p { margin: 0; } .notes > :last-child { border-bottom: 1.5px solid var(--rule); }
 .empty { padding: 14px 0; color: var(--muted); } .empty p { margin: 0 0 16px; } .empty p:last-child { margin: 0; } p.empty { margin: 0; } .top + .empty { padding-top: 0; }
@@ -278,10 +288,11 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 /* OpenStreetMap in bianco e nero, chiara: la traccia è l'unica cosa a colori. Nel cruscotto
    (strumento nero) la stessa mappa invertita */
 .tiles { filter: grayscale(1) contrast(.82) brightness(1.06); opacity: .8; }
-.dash .tiles { filter: invert(1) grayscale(1) brightness(.8) contrast(.9); opacity: 1; }
+:root[data-theme=dark] .tiles { filter: invert(1) grayscale(1) brightness(.72) contrast(.88); opacity: 1; }
+.dash .tiles { filter: invert(1) grayscale(1) brightness(.8) contrast(.9) !important; opacity: 1; }
 .leaflet-container { background: var(--raised); font: inherit; }
-.leaflet-control-attribution { font-size: 10px; background: rgba(247,247,244,.8) !important; color: #555; }
-.leaflet-control-attribution a { color: #333; }
+.leaflet-control-attribution { font-size: 10px; background: var(--veil) !important; color: var(--muted); }
+.leaflet-control-attribution a { color: var(--text); }
 .dash .leaflet-control-attribution { background: rgba(0,0,0,.55) !important; color: #aaa; } .dash .leaflet-control-attribution a { color: #ccc; }
 .chart { position: relative; width: 100%; height: 150px; touch-action: pan-y; background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 12px 12px; }
 .chart canvas { width: 100%; height: 100%; display: block; }
@@ -293,7 +304,7 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .legend { display: flex; gap: 6px 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .legend i.ok { background: var(--ok); } .legend i.bad { background: var(--bad); } .legend.mid { justify-content: center; } .legend:empty { display: none; } .chart + .legend, .gg + .legend, .stick + .legend { margin-top: 8px; }
-.maplegend { background: rgba(247,247,244,.92); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border: 1px solid var(--rule); border-radius: var(--r); padding: 6px 8px; color: var(--text); font-size: 11px; line-height: 1.2; min-width: 130px; }
+.maplegend { background: var(--veil); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border: 1px solid var(--rule); border-radius: var(--r); padding: 6px 8px; color: var(--text); font-size: 11px; line-height: 1.2; min-width: 130px; }
 .maplegend b { display: block; font-weight: 700; margin-bottom: 4px; } .maplegend .sep { margin-top: 6px; }
 .maplegend .grad { display: block; height: 8px; }
 .maplegend .ends { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -311,7 +322,7 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 .marker-dot { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.5); }
 /* partenza: cerchio vuoto; arrivo: quadrato pieno. In un anello stanno uno dentro l'altro */
 .marker-start { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #111214; background: #fff; box-shadow: 0 0 0 2px #fff; } .marker-end { width: 10px; height: 10px; margin: 4px; background: #111214; box-shadow: 0 0 0 2px #fff; }
-.rider-label { background: rgba(247,247,244,.94); color: var(--text); padding: 2px 6px; border-radius: var(--r); font-size: 12px; font-weight: 700; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); }
+.rider-label { background: var(--veil); color: var(--text); padding: 2px 6px; border-radius: var(--r); font-size: 12px; font-weight: 700; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); }
 
 /* cruscotto di guida: uno solo (js/cockpit.js), uguale da soli, in gruppo e per chi segue il link.
    Grafica da strumento da pista: nero, pannelli scuri con gli angoli tagliati, etichette maiuscole
@@ -485,7 +496,7 @@ button.item { width: 100%; text-align: left; font: inherit; color: inherit; curs
 /* ---------------------------------------------------------------- pannelli
    Il titolo in alto e la X alla sua destra, sempre nello stesso posto; chi chiede qualcosa finisce con «Annulla» e il comando
    (.end), e allora la X non c'è. La X resta in vista mentre il pannello scorre. */
-.sheet { position: fixed; inset: 0; z-index: 150; background: rgba(17,18,20,.6); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { position: fixed; inset: 0; z-index: 150; background: var(--dim); display: flex; align-items: flex-end; justify-content: center; }
 .sheet > div { width: 100%; max-width: 720px; max-height: calc(100% - 48px - var(--safe-t)); overflow: auto; overscroll-behavior: contain; background: var(--bg); padding: 20px calc(16px + var(--safe-r)) calc(20px + var(--safe-b)) calc(16px + var(--safe-l)); border-top: 4px solid var(--rule); }
 .sx { float: right; position: sticky; top: -9px; z-index: 4; margin: -9px -13px -16px 6px; background: var(--bg); }
 .sb > :first-child, .sb > form > :first-child { margin-top: 0; } .sb > :last-child { margin-bottom: 0; }
@@ -553,8 +564,8 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .calsteps .cs-head { display: flex; align-items: center; gap: 8px; }
 .calsteps p { margin: 4px 0 0 28px; }
 .cs-i { display: inline-grid; place-items: center; width: 20px; height: 20px; font-size: 13px; font-weight: 700; background: var(--raised); color: var(--muted); flex: none; }
-.cs-i.ok { background: var(--ok); color: #fff; }
-.cs-i.no { background: var(--bad); color: #fff; }
+.cs-i.ok { background: var(--ok); color: var(--bg); }
+.cs-i.no { background: var(--bad); color: var(--bg); }
 .cs-i.run { background: var(--text); color: var(--ink); }
 
 /* ---------------------------------------------------------------- amministrazione */
@@ -568,14 +579,20 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .tbl th { color: var(--muted); font-size: 12px; font-weight: 650; }
 .tbl .n { text-align: right; font-variant-numeric: tabular-nums; } .tbl :is(th, td):last-child { padding-right: 0; }
 
-/* ---------------------------------------------------------------- analisi AI */
-.ai-text h4 { margin: 16px 0 4px; font-size: 16px; font-weight: 700; color: var(--text); }
-.ai-text ul { margin: 0; padding-left: 18px; }
-.ai-text li, .ai-text p { margin: 5px 0; font-size: 15px; line-height: 1.5; }
-.ai-note { margin: 10px 0 0; } .ai-text + .btn { margin-left: -12px; }
-.ai-text.short { max-height: 190px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
-.ai-caret { display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: aiblink 1s steps(2) infinite; }
-@keyframes aiblink { 50% { opacity: 0; } }
+/* ---------------------------------------------------------------- coach: una riga per abilità, col suo numero e dove cade sulla scala */
+.kstrip { display: block; width: 100%; max-width: 340px; height: 20px; margin-top: 5px; }
+.item.skill { align-items: flex-start; } .item.skill .k { padding-top: 1px; } .item.skill .t { white-space: normal; } .item.skill .k small { display: block; margin-top: 3px; font-size: 13px; }
+.kst { font-weight: 650; color: var(--muted); } .kst.good { color: var(--ok); } .kst.bad { color: var(--bad); } .kst.margin { color: var(--warn); }
+p.first { margin-top: 0; }
+/* l'esercizio: staccato dal resto da due righe nere, perché è l'unica cosa da fare */
+.train { margin: 14px 0 4px; padding: 12px 0 10px; border-top: 1.5px solid var(--rule); border-bottom: 1.5px solid var(--rule); } .train > small { font-size: 13px; color: var(--muted); font-weight: 600; } .train h4 { margin: 2px 0 6px; font: extra-condensed 800 30px/1 var(--display); } .train p { margin: 0 0 6px; } .train .kstrip { max-width: none; margin: 10px 0 6px; }
+/* com'è andato l'esercizio, e che cosa è cambiato: il segno dice da che parte */
+.kout { position: relative; padding-left: 20px; } .kout::before { content: ""; position: absolute; left: 0; top: 7px; width: 9px; height: 9px; background: var(--muted); } .kout:is(.better, .done)::before { background: var(--ok); } .kout.worse::before { background: var(--bad); } .kout.few::before { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.ksay { margin-top: 12px; } .kinds3 { margin: 10px 0; font-size: 14px; } .kinds3 > div { display: grid; grid-template-columns: minmax(0, 1fr) 66px 34px 62px; gap: 6px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--line); color: var(--muted); } .kinds3 b { color: var(--text); font-weight: 650; } .kinds3 span:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.ktrack { display: block; width: 100%; height: auto; max-width: 400px; margin-top: 12px; } .ktrack text { font: 400 11px var(--body); fill: var(--muted); font-variant-numeric: tabular-nums; }
+.cvs { align-items: center; margin: 10px 0 6px; } .cvs > span { color: var(--muted); font-size: 14px; } .cvs .chip { min-width: 44px; }
+.khero .big { margin-top: 4px; } .khero + .kout { margin-top: 14px; }
+.ways > .on { box-shadow: -11px 0 0 var(--bg), -14px 0 0 var(--text); } .ways .pill { margin-left: 4px; }
 
 /* ---------------------------------------------------------------- replay 3D (js/replay3d.js)
    Un foglio di misura come le altre pagine: testata e linguette, la figura, sotto i numeri col righello della piega. Girato e al
@@ -590,16 +607,16 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .r3-fig { grid-area: fig; position: relative; min-width: 0; min-height: 0; overflow: hidden; container: fig / size; }
 .r3-fig > canvas:first-child { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; } .r3-fig > canvas:first-child:active { cursor: grabbing; }
 .r3-map { position: absolute; left: var(--gl); bottom: 12px; width: 104px; height: 104px; pointer-events: none; }
-.r3-gap { position: absolute; left: 0; top: 0; max-width: 100%; padding: 8px 12px 6px var(--gl); background: rgba(247,247,244,.86); pointer-events: none; }
+.r3-gap { position: absolute; left: 0; top: 0; max-width: 100%; padding: 8px 12px 6px var(--gl); background: var(--veil); pointer-events: none; }
 .r3-gap > div { display: flex; flex-wrap: wrap; gap: 0 18px; } .r3-gap p { margin: 0; min-width: 0; max-width: 100%; } .r3-gap p[hidden] { display: block !important; visibility: hidden; }
 .r3-gap small, .r3-gap span { display: block; font-size: 12px; line-height: 1.35; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .r3-gap span { max-width: 150px; font-weight: 600; }
 .r3-gap b { display: block; font: extra-condensed 800 40px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .r3-gap b.ok { color: var(--ok); } .r3-gap b.ko { color: var(--bad); }
 .r3-load { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap; }
-.r3-foot { position: absolute; right: var(--gr); bottom: 6px; display: grid; justify-items: end; gap: 6px; pointer-events: none; } .r3-foot .scale { width: 96px; padding: 4px 6px; background: rgba(247,247,244,.86); color: var(--text); } .r3-foot .scale .grad { height: 5px; }
+.r3-foot { position: absolute; right: var(--gr); bottom: 6px; display: grid; justify-items: end; gap: 6px; pointer-events: none; } .r3-foot .scale { width: 96px; padding: 4px 6px; background: var(--veil); color: var(--text); } .r3-foot .scale .grad { height: 5px; }
 /* tutta la casella del corpo apre la spiegazione */
 #r3bodyb { position: relative; } #r3bodyl { position: static; } #r3bodyl::after { inset: -4px -6px -10px; }
-.r3-cr { padding: 0 4px; background: rgba(247,247,244,.86); font-size: 11px; line-height: 1.5; color: var(--muted); }
+.r3-cr { padding: 0 4px; background: var(--veil); font-size: 11px; line-height: 1.5; color: var(--muted); }
 [data-v=side] .r3-map { visibility: hidden; } .r3-how { display: none; }
 .r3-bot { grid-area: bot; padding: 10px var(--gr) calc(12px + var(--safe-b)) var(--gl); border-top: 1.5px solid var(--rule); }
 .r3-num { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, .8fr) minmax(0, .95fr) minmax(0, 1.2fr); align-items: end; gap: 0 10px; }
@@ -653,7 +670,6 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .trust i.mid { background: var(--warn-mark); } .trust i.low, .trust i.none { background: var(--bad); }
 .vote-sum { display: flex; gap: 16px; align-items: center; margin-top: 6px; }
 .vote-sum > b { font: extra-condensed 800 64px/.9 var(--display); font-variant-numeric: tabular-nums; }
-.focus { margin: 10px 0 14px; }
 .cvote { display: flex; gap: 12px; align-items: center; margin: 0 0 8px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .cvote b { flex: none; min-width: 38px; font: extra-condensed 800 32px/1 var(--display); font-variant-numeric: tabular-nums; } .cvote span { font-size: 15px; }
 .ltime > div { display: grid; grid-template-columns: 46px 1fr 58px 1fr 46px; align-items: center; gap: 6px; height: 26px; }
@@ -666,14 +682,14 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 /* la moto: sagoma nel tipo e colore scelti (js/bikes.js) */
 .bhead { display: flex; align-items: center; gap: 14px; } .bhead h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; } .bhead > .btn.icon { margin-right: -13px; } .odo + p { margin: 0 0 16px; } .bikeic { display: block; height: auto; max-width: 100%; }
 /* il disegno della moto: contorno e spigoli larghi uguali a ogni misura */
-.bikeic path { stroke: #111214; stroke-width: .55; stroke-linejoin: round; vector-effect: non-scaling-stroke; } .bikeic .o { fill: #111214; stroke-width: 2.3; }
+.bikeic path { stroke: #111214; stroke-width: .55; stroke-linejoin: round; vector-effect: non-scaling-stroke; } .bikeic .o { fill: var(--text); stroke: var(--text); stroke-width: 2.3; }
 .blook { padding: 0; border: 0; background: none; cursor: pointer; flex: none; }
 .kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .kinds button { display: grid; justify-items: center; gap: 2px; padding: 8px 2px 6px; border: 1px solid var(--field); background: var(--surface); color: inherit; font: inherit; font-size: 13px; cursor: pointer; min-width: 0; }
 .kinds button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .kinds button[aria-checked=true] { border-color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); font-weight: 650; }
 .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.swatches button { height: 44px; padding: 0; border: 1px solid rgba(0,0,0,.28); background: var(--c); cursor: pointer; }
+.swatches button { height: 44px; padding: 0; border: 1px solid var(--field); background: var(--c); cursor: pointer; }
 .swatches button[aria-checked=true] { outline: 3px solid var(--text); outline-offset: 2px; }
 .odo { display: flex; align-items: baseline; gap: 10px; padding: 12px 0 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .odo b { font: extra-condensed 800 72px/.85 var(--display); font-variant-numeric: tabular-nums; } .odo span { color: var(--muted); font-size: 14px; }
@@ -713,7 +729,7 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .stops li { counter-increment: st; } .stops a { display: flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; }
 .stops a::before, .nstop { content: counter(st); flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #111214; color: #f7f7f4; font: 700 12px/1 var(--body); }
 .stops b { flex: 1; min-width: 0; font-weight: 600; } .stops .small { flex: none; }
-.nstop { box-shadow: 0 0 0 2px #fff; }
+.nstop { box-shadow: 0 0 0 2px #fff; } .stops a::before { background: var(--text); color: var(--bg); }
 .sugg { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); background: var(--bg); border: 1.5px solid var(--rule); }
 .sg { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; cursor: pointer; } .sg + .sg { border-top: 1px solid var(--line); }
 .sg svg { flex: none; width: 28px; height: 28px; } .sg > svg:not(.shape) { padding: 4px; color: var(--muted); }
@@ -814,6 +830,7 @@ body .dash.land .toast { grid-area: road; bottom: 10px; max-width: calc(100% - 1
 .auth { max-width: 420px; margin: 0 auto; padding: calc(36px + var(--safe-t)) calc(20px + var(--safe-r)) calc(40px + var(--safe-b)) calc(20px + var(--safe-l)); }
 .auth .logo { width: 72px; height: 72px; margin-bottom: 14px; } .auth h1 + .lead { margin: 8px 0; } @media (max-height: 600px) { .auth { padding-top: calc(20px + var(--safe-t)); } .auth .logo { display: none; } }
 .auth h1 { font-size: 56px; }
+.langs { display: flex; flex-wrap: wrap; gap: 14px 18px; margin: 18px 0 0; font-size: 14px; color: var(--muted); } .langs [aria-current] { color: var(--text); font-weight: 650; text-decoration: none; }
 .auth .seg { margin: 22px 0 16px; } .auth .btn.go { margin-top: 8px; }
 .pitch { margin-top: 44px; border-top: 1.5px solid var(--rule); }
 .pitch video { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--bg); border: 1px solid var(--line); margin-top: 16px; }
@@ -822,12 +839,12 @@ dl.say dt { font-weight: 650; } dl.say dd { margin: 2px 0 0; color: var(--muted)
 
 /* ---------------------------------------------------------------- col puntatore */
 @media (hover: hover) {
-  .btn:hover:not(:disabled) { background: rgba(0,0,0,.05); }
+  .btn:hover:not(:disabled) { background: var(--hover); }
   .dash .btn:hover:not(:disabled) { background: rgba(255,255,255,.06); }
-  .btn.primary:hover:not(:disabled) { background: #2c2e33; border-color: #2c2e33; }
-  .end > .btn.danger:last-child:hover { background: #8f1b12; border-color: #8f1b12; }
-  :is(a, button).item:not(.on):hover, :is(a, button).setr:hover, .lhead:hover { background: #f0f0ec; box-shadow: -8px 0 0 #f0f0ec, 8px 0 0 #f0f0ec; }
-  .mcard .item:hover { box-shadow: none !important; } .sg:hover, .ycols button:not(:disabled):hover { background: rgba(0,0,0,.035); }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hi); border-color: var(--accent-hi); }
+  .end > .btn.danger:last-child:hover { background: var(--alert-hi); border-color: var(--alert-hi); }
+  :is(a, button).item:not(.on):hover, :is(a, button).setr:hover, .lhead:hover { background: var(--hover-row); box-shadow: -8px 0 0 var(--hover-row), 8px 0 0 var(--hover-row); }
+  .mcard .item:hover { box-shadow: none !important; } .sg:hover, .ycols button:not(:disabled):hover { background: var(--hover); }
   .chip:not(.on):hover { border-color: var(--text); }
   .nav a:hover, .seg :is(button, a):hover:not(.on) { color: var(--text); }
 }

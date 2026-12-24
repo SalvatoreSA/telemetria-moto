@@ -75,12 +75,14 @@ part(async browser => {
   ok('giro: l\'interruzione è segnalata', /Registrazione interrotta una volta/.test(await t.text('.gap-note')));
   ok('giro: quanto è affidabile la misura', /Misura|cautela/.test(await t.text('#trust')) && /±\d°/.test(await t.text('#trust')), await t.text('#trust'));
   const cv = await t.texts('#curves .item.curve'); ok('giro: curve una per una', cv.length >= 1 && cv.every(x => /Destra · (1[89]|2\d)°/.test(x)), cv.slice(0, 3).join(' | '));
-  await page.click('#curves .item.curve'); await sleep(800);
+  // si apre la più piegata: dopo è quella che si toglie dai massimi
+  const deg = cv.map(x => +x.match(/(\d+)°/)?.[1] || 0), top = deg.indexOf(Math.max(...deg)), tie = deg.filter(d => d === deg[top]).length > 1;
+  await (await page.$$('#curves .item.curve'))[top].click(); await sleep(800);
   ok('curva: lettura e grafici', /alla corda a \d+ km\/h/.test(await t.text('#cvTxt')) && !!(await page.$('#cvS canvas')), await t.text('#cvTxt')); ok('curva: voto e consiglio', /\d/.test(await t.text('.cvote')), await t.text('.cvote'));
   // piega sbagliata: via la curva, poi rimessa. La pagina si ridisegna coi massimi nuovi (e il numero sale contando)
   const maxDx = () => t.text('.rhead .r b'), until = async (was, same) => { for (let i = 0; i < 40; i++) { const v = await maxDx(); await sleep(400); if (v && v === (await maxDx()) && (v === was) === same) return v; } return maxDx(); }, dx0 = await maxDx();
   await page.click('#cvBad'); await page.click('.sheet #ok'); const dx1 = await until(dx0, false);
-  await page.click('#moreBtn'); await page.click('#unskip'); const dx2 = await until(dx0, true); ok('piega sbagliata: tolta dai massimi e rimessa', dx0 !== dx1 && dx2 === dx0, `${dx0} → ${dx1} → ${dx2}`);
+  await page.click('#moreBtn'); await page.click('#unskip'); const dx2 = await until(dx0, true); ok('piega sbagliata: tolta dai massimi e rimessa', (dx0 !== dx1 || tie) && dx2 === dx0, `${dx0} → ${dx1} → ${dx2}`);
   await page.waitForSelector('#curves .item.curve'); await sleep(800);
   // le altre schede
   await page.click('[data-tab=guida]'); await page.waitForSelector('#gg canvas'); await sleep(700);

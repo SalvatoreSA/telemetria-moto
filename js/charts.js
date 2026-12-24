@@ -4,8 +4,10 @@
 // sul grafico non ridisegna niente. Risoluzione al massimo doppia: a 3x la tela pesa più del doppio
 // e a quella dimensione non si vede differenza.
 import { ggProfile, GG_SECTORS } from './track.js';
+import { ink } from './theme.js';
+import { $t, LOCALE } from './i18n.js';
 
-const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const css = n => ink(n.slice(2));
 const DPR = () => Math.min(2, window.devicePixelRatio || 1);
 
 // Disegni rimandati: uno per volta, dopo che la pagina è comparsa (una pagina con quattro grafici
@@ -60,7 +62,7 @@ function picker(el, x, geo, onCursor) {
 }
 
 const niceStep = v => { const p = 10 ** Math.floor(Math.log10(v)), m = v / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; };
-const num = (v, d) => (v || 0).toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
+const num = (v, d) => (v || 0).toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // xLabel: testo in basso a destra (predefinito: distanza in km; '' per nessuno, e allora sotto non resta spazio); band: [x0, x1] zona evidenziata.
 // min: valore da cui parte la scala (predefinito: zero o il minimo, se è sotto zero).
@@ -95,7 +97,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel,
     const step = niceStep((ymax - ymin) / (H < 110 ? 2.5 : 4)), k0 = Math.ceil(ymin / step - 1e-9), k1 = Math.floor(ymax / step + 1e-9), dec = step < 1 ? (step < 0.1 ? 2 : 1) : 0;
     const X = v => L + (v / xmax) * pw, Y = v => T + ph - ((v - ymin) / (ymax - ymin)) * ph;
     const muted = css('--muted');
-    if (band) { c.fillStyle = 'rgba(0,0,0,.05)'; c.fillRect(X(band[0]), T, X(band[1]) - X(band[0]), ph); }
+    if (band) { c.fillStyle = css('--hover'); c.fillRect(X(band[0]), T, X(band[1]) - X(band[0]), ph); }
     c.font = '11px Archivo, system-ui'; c.fillStyle = muted; c.strokeStyle = css('--line'); c.lineWidth = 1;
     for (let k = k0; k <= k1; k++) {
       const y = Y(k * step);
@@ -139,7 +141,7 @@ export function lineChart(box, { x, series, onCursor, yLabel, symmetric, xLabel,
 // trascina il dito per scegliere il punto; sopra c'è un cursore vero, così si usa anche da tastiera.
 export function leanRibbon(box, samples, cum, { onCursor, peaks = [] } = {}) {
   const cv = document.createElement('canvas'), line = document.createElement('i'), rng = document.createElement('input'), n = samples.length, end = cum[n - 1] || 1;
-  Object.assign(rng, { type: 'range', min: 0, max: 1000, step: 1, value: 0 }); rng.setAttribute('aria-label', 'Punto del giro'); box.classList.add('ribbon'); box.innerHTML = ''; box.append(cv, line, rng);
+  Object.assign(rng, { type: 'range', min: 0, max: 1000, step: 1, value: 0 }); rng.setAttribute('aria-label', $t('Punto del giro')); box.classList.add('ribbon'); box.innerHTML = ''; box.append(cv, line, rng);
   let size = '', alive = true, raf = 0; const at = d => { let a = 0, b = n - 1; while (a < b) { const m = (a + b) >> 1; if (cum[m] < d) a = m + 1; else b = m; } return a; };
   const draw = () => {
     const W = box.clientWidth, H = box.clientHeight; if (!alive || W < 60 || size === W + 'x' + H) return; size = W + 'x' + H;
@@ -199,14 +201,14 @@ export function ggChart(box, samples, max = 1.5) {
     const c = fit(cv, S, S);
     const r = S / 2 - EDGE, cx = S / 2, cy = S / 2;
     c.strokeStyle = css('--line'); c.fillStyle = css('--muted'); c.font = '11px Archivo, system-ui'; c.textAlign = 'center';
-    for (let g = 0.5; g <= max; g += 0.5) { c.beginPath(); c.arc(cx, cy, (g / max) * r, 0, 7); c.stroke(); c.textAlign = 'right'; c.fillText(g.toFixed(1).replace('.', ','), cx + (g / max) * r - 3, cy + 12); c.textAlign = 'center'; }
+    for (let g = 0.5; g <= max; g += 0.5) { c.beginPath(); c.arc(cx, cy, (g / max) * r, 0, 7); c.stroke(); c.textAlign = 'right'; c.fillText(num(g, 1), cx + (g / max) * r - 3, cy + 12); c.textAlign = 'center'; }
     c.beginPath(); c.moveTo(cx - r, cy); c.lineTo(cx + r, cy); c.moveTo(cx, cy - r); c.lineTo(cx, cy + r); c.stroke();
-    c.fillText('accelera', cx, EDGE - 6); c.fillText('frena', cx, S - 4);
-    c.textAlign = 'left'; c.fillText('sx', 0, cy + 4); c.textAlign = 'right'; c.fillText('dx', S, cy + 4);
+    c.fillText($t('accelera'), cx, EDGE - 6); c.fillText($t('frena'), cx, S - 4);
+    c.textAlign = 'left'; c.fillText($t('sx'), 0, cy + 4); c.textAlign = 'right'; c.fillText($t('dx'), S, cy + 4);
     // quadranti: dove si combinano piega e freno/gas
     c.font = '10px Archivo, system-ui';
     const q = r * 0.86;
-    for (const [t, y] of [['gas in piega', cy - q], ['freno in piega', cy + q + 7]]) { c.textAlign = 'left'; c.fillText(t, 0, y); c.textAlign = 'right'; c.fillText(t, S, y); }
+    for (const [t, y] of [[$t('gas in piega'), cy - q], [$t('freno in piega'), cy + q + 7]]) { c.textAlign = 'left'; c.fillText(t, 0, y); c.textAlign = 'right'; c.fillText(t, S, y); }
     // densità: celle da ~0,05 G, trasparenza in scala logaritmica del numero di campioni
     const N = Math.max(20, Math.round(r / 5)), cell = r / N, cnt = new Map();
     let top = 1;
@@ -217,12 +219,13 @@ export function ggChart(box, samples, max = 1.5) {
       cnt.set(key, v); if (v > top) top = v;
     }
     const lt = Math.log(1 + top);
+    c.fillStyle = css('--text');
     for (const [key, v] of cnt) {
       const ix = Math.round(key / 4096), iy = key - ix * 4096;
-      c.fillStyle = `rgba(17,18,20,${(0.12 + 0.88 * Math.log(1 + v) / lt).toFixed(2)})`;
+      c.globalAlpha = 0.12 + 0.88 * Math.log(1 + v) / lt;
       c.fillRect(cx + ix * cell - cell / 2, cy - iy * cell - cell / 2, cell, cell);
     }
-    c.lineJoin = 'round';
+    c.globalAlpha = 1; c.lineJoin = 'round';
     if (refEnv) { c.strokeStyle = css('--ghost'); c.lineWidth = 1.5; c.setLineDash([4, 4]); envPath(c, refEnv, cx, cy, r); c.setLineDash([]); }
     c.strokeStyle = css('--max'); c.lineWidth = 2; envPath(c, prof.env, cx, cy, r);
     c.lineWidth = 1;

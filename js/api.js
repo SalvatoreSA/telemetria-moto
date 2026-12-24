@@ -2,7 +2,9 @@
 import { SUPABASE_URL, SUPABASE_KEY, LOGIN_DOMAIN, VAPID_PUBLIC_KEY } from './config.js';
 import { encode, decode, stats } from './track.js';
 import { rideSummary } from './sketch.js';
+import { coachNotes } from './coach.js';
 import { idb } from './idb.js';
+import { $t, LANG } from './i18n.js';
 
 export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'piega_auth' },
@@ -11,27 +13,27 @@ export const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
 export const me = { id: null, profile: null, hasCode: null };
 
 const ERR = {
-  'Invalid login credentials': 'Nome utente o password sbagliati.',
-  'User already registered': 'Questo nome utente è già preso.',
-  'Database error saving new user': 'Nome utente non valido o già preso.',
-  'duplicate key value violates unique constraint "profiles_username_key"': 'Questo nome utente è già preso.',
-  invalid_code: 'Codice non valido.',
-  invite_not_found: 'Invito non più valido.',
-  not_group_member: 'Non fai parte di questo gruppo.',
-  photos_left: 'Qualche foto non si è cancellata: riprova tra poco.',
-  last_admin: 'Sei l\'unico che entra nel backoffice: prima fai entrare qualcun altro.',
+  'Invalid login credentials': $t('Nome utente o password sbagliati.'),
+  'User already registered': $t('Questo nome utente è già preso.'),
+  'Database error saving new user': $t('Nome utente non valido o già preso.'),
+  'duplicate key value violates unique constraint "profiles_username_key"': $t('Questo nome utente è già preso.'),
+  invalid_code: $t('Codice non valido.'),
+  invite_not_found: $t('Invito non più valido.'),
+  not_group_member: $t('Non fai parte di questo gruppo.'),
+  photos_left: $t('Qualche foto non si è cancellata: riprova tra poco.'),
+  last_admin: $t('Sei l\'unico che entra nel backoffice: prima fai entrare qualcun altro.'),
 };
 // la richiesta non è proprio partita: manca la rete («Load failed» è come lo dice Safari)
 export const noNet = e => /Failed to fetch|NetworkError|network|Load failed|offline|timed out|hostname/i.test((e && e.message) || String(e));
 export function errText(e) {
   const m = (e && (e.message || e.error_description || e.error)) || String(e);
   for (const k in ERR) if (m.includes(k)) return ERR[k];
-  if (noNet(e)) return 'Connessione assente: riprova quando hai rete.';
-  if (/Password should be/i.test(m)) return 'La password deve avere almeno 6 caratteri.';
+  if (noNet(e)) return $t('Connessione assente: riprova quando hai rete.');
+  if (/Password should be/i.test(m)) return $t('La password deve avere almeno 6 caratteri.');
   // un errore del codice, non del server: chi usa l'app deve sapere che non dipende da lui, e le prove devono accorgersene
-  if (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) { console.error(e); return `Errore dell'app, non tuo. Se torna, segnalalo: ${m.slice(0, 140)}`; }
+  if (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) { console.error(e); return $t`Errore dell'app, non tuo. Se torna, segnalalo: ${m.slice(0, 140)}`; }
   // una risposta del server che non conosciamo è in inglese: si dice cosa fare, e il testo resta per chi la segnala (i nostri errori non hanno codice)
-  if (e && (e.code || e.status || e.statusCode || e.context)) { console.warn(e); return `Il server non ha accettato la richiesta: riprova. Se torna, segnalalo: ${m.slice(0, 140)}`; }
+  if (e && (e.code || e.status || e.statusCode || e.context)) { console.warn(e); return $t`Il server non ha accettato la richiesta: riprova. Se torna, segnalalo: ${m.slice(0, 140)}`; }
   return m;
 }
 const chk = ({ data, error }) => { if (error) throw error; return data; };
@@ -116,10 +118,10 @@ const emailOf = u => `${u.trim().toLowerCase()}@${LOGIN_DOMAIN}`;
 export const USERNAME_RX = /^[A-Za-z0-9_.-]{3,24}$/;
 
 export async function signUp(username, password, displayName) {
-  if (!USERNAME_RX.test(username)) throw new Error('Nome utente: da 3 a 24 caratteri tra lettere, numeri, punto, trattino e trattino basso.');
+  if (!USERNAME_RX.test(username)) throw new Error($t('Nome utente: da 3 a 24 caratteri tra lettere, numeri, punto, trattino e trattino basso.'));
   forget();
   const { data: taken } = await sb.rpc('username_taken', { u: username }).then(r => r, () => ({ data: false }));
-  if (taken) throw new Error('Questo nome utente è già preso.');
+  if (taken) throw new Error($t('Questo nome utente è già preso.'));
   chk(await sb.auth.signUp({ email: emailOf(username), password,
     options: { data: { username: username.trim(), display_name: (displayName || username).trim() } } }));
   await loadMe();
@@ -137,6 +139,8 @@ export async function signOut() {
   // solo da qui, come dice la domanda; e così la sessione se ne va dal telefono anche se la rete manca
   await sb.auth.signOut({ scope: 'local' }).catch(() => {});
 }
+// Gli avvisi li scrive il server, nella lingua scritta nel profilo: la si tiene uguale a quella dell'app. Se non riesce, alla prossima apertura.
+function sayLang() { if (me.profile.lang !== LANG) sb.from('profiles').update({ lang: LANG }).eq('id', me.id).then(({ error }) => { if (!error && me.profile) { me.profile.lang = LANG; saveProfile(); } }, () => {}); }
 export async function loadMe() {
   const { data } = await sb.auth.getSession();
   const u = data.session?.user;
@@ -147,7 +151,7 @@ export async function loadMe() {
   let saved = null;
   try { const j = JSON.parse(localStorage.getItem(ME) || 'null'); if (j && j.id === u.id) saved = j.profile; } catch {}
   const q = sb.from('profiles').select('*').eq('id', u.id).maybeSingle().then(r => {
-    if (r.data && me.id === u.id) { me.profile = r.data; saveProfile(); }
+    if (r.data && me.id === u.id) { me.profile = r.data; saveProfile(); sayLang(); }
     return r.data;
   });
   if (saved) { me.profile = saved; q.catch(() => {}); }
@@ -168,10 +172,10 @@ const whole = async (n, get) => { const out = []; for (;;) { const l = chk(await
 // Tutto ciò che è proprio in un file: giri con la traccia (il formato è in js/track.js), moto con le scadenze, giudizi.
 export async function exportMine(onProgress) {
   const [rides, bikes, reviews] = await Promise.all([
-    whole(1000, i => sb.from('rides').select('*').eq('owner_id', me.id).order('started_at').order('id').range(i, i + 999)),
+    whole(1000, i => sb.from('rides').select('*, ride_coach(data)').eq('owner_id', me.id).order('started_at').order('id').range(i, i + 999)),
     sb.from('bikes').select('*, bike_services(*)').eq('owner_id', me.id).then(chk), sb.from('road_reviews').select('*').eq('user_id', me.id).then(chk)]), out = [];
-  for (const { sketch, ...r } of rides) {
-    out.push({ ...r, traccia: chk(await sb.from('ride_tracks').select('data').eq('ride_id', r.id).maybeSingle())?.data || null });
+  for (const { sketch, ride_coach, ...r } of rides) {
+    out.push({ ...r, coach: ride_coach?.data || null, traccia: chk(await sb.from('ride_tracks').select('data').eq('ride_id', r.id).maybeSingle())?.data || null });
     onProgress?.(out.length / rides.length);
   }
   return new Blob([JSON.stringify({ app: 'Piega', creato: new Date().toISOString(), profilo: me.profile, moto: bikes, strade: reviews, giri: out })], { type: 'application/json' });
@@ -203,7 +207,7 @@ async function fnError(error) {
 // Nuovo codice personale: il server lo mostra una volta sola, quello vecchio smette di valere.
 export async function createRecoveryCode() {
   const { data, error } = await sb.functions.invoke('account-recovery', { body: { action: 'create' } });
-  if (error || !data?.code) throw new Error('Non è stato possibile creare il codice: riprova quando hai rete.');
+  if (error || !data?.code) throw new Error($t('Non è stato possibile creare il codice: riprova quando hai rete.'));
   me.hasCode = true;
   changed();
   return data.code;
@@ -217,15 +221,15 @@ export async function recoverAccount(username, code, password) {
   const { error } = await sb.functions.invoke('account-recovery', { body: { action: 'reset', username: username.trim(), code, password } });
   if (!error) return;
   const k = await fnError(error);
-  throw new Error(k === 'locked' ? 'Troppi tentativi sbagliati: per questo account riprova tra un\'ora.'
-    : k === 'weak_password' ? 'La password deve avere almeno 6 caratteri.'
-    : k === 'invalid' ? 'Nome utente o codice sbagliati.'
-    : 'Servizio non raggiungibile: riprova quando hai rete.');
+  throw new Error(k === 'locked' ? $t('Troppi tentativi sbagliati: per questo account riprova tra un\'ora.')
+    : k === 'weak_password' ? $t('La password deve avere almeno 6 caratteri.')
+    : k === 'invalid' ? $t('Nome utente o codice sbagliati.')
+    : $t('Servizio non raggiungibile: riprova quando hai rete.'));
 }
 export async function setAllowReset(gid, allow) {
   const rows = chk(await sb.from('group_members').update({ allow_reset: allow }).eq('group_id', gid).eq('user_id', me.id).select('allow_reset'));
   changed();
-  if (!rows.length) throw new Error('Non fai più parte di questo gruppo.');
+  if (!rows.length) throw new Error($t('Non fai più parte di questo gruppo.'));
 }
 
 // ------------------------------------------------------------ giri
@@ -323,6 +327,7 @@ export async function skipLean(id, span) {
   chk(await sb.from('ride_tracks').update({ data }).eq('ride_id', id));
   // roads_v a zero: anche la piega sulle strade belle si ricalcola alla prossima apertura
   chk(await sb.from('rides').update({ ...st, ...rideSummary(samples), roads_v: null }).eq('id', id));
+  await saveCoach([{ id, coach: coachNotes(samples) }]).catch(() => {});
   changed();
 }
 // Ciò che manca nella riga di un proprio giro (giri di prima del 23/12/2026): traccia leggera, curve, voto.
@@ -332,6 +337,12 @@ export async function fillSummary(id, samples) {
   changed();
   return sum;
 }
+// Gli appunti del coach (js/coach.js) degli ultimi giri: piccoli, restano anche sul telefono. Stanno in una tabella loro (ride_coach), che
+// legge solo il proprietario: un giro pubblico lo vede chiunque, che cosa limita chi lo guida no.
+export const coachRides = cached('coachRides', async () => chk(await sb.from('rides').select('id, title, started_at, distance_m, moving_s, ride_coach(data)').eq('owner_id', me.id).order('started_at', { ascending: false }).limit(60))
+  .map(({ ride_coach: c, ...r }) => ({ ...r, coach: (Array.isArray(c) ? c[0] : c)?.data || null })));
+// rows: [{ id, coach }]. In silenzio, senza changed(): chi li ha fatti li ha già in mano
+export async function saveCoach(rows) { if (rows.length) chk(await sb.from('ride_coach').upsert(rows.map(r => ({ ride_id: r.id, data: r.coach, updated_at: new Date().toISOString() })))); }
 // Tutti i propri giri con la traccia leggera (non in localStorage: pesano)
 export const mySketches = cached('mySketches', async () =>
   chk(await sb.from('rides').select('id, title, place, started_at, distance_m, duration_s, moving_s, max_lean_left, max_lean_right, curves, score, lean_typ, bike_id, roads_v, sketch').eq('owner_id', me.id).order('started_at', { ascending: false }).limit(1000)),
@@ -347,8 +358,8 @@ export async function rideShares(id) {
 }
 export async function shareRideWith(id, username) {
   const p = await findUser(username);
-  if (!p) throw new Error('Nessun utente con questo nome.');
-  if (p.id === me.id) throw new Error('È già tuo.');
+  if (!p) throw new Error($t('Nessun utente con questo nome.'));
+  if (p.id === me.id) throw new Error($t('È già tuo.'));
   const { error } = await sb.from('ride_shares').insert({ ride_id: id, user_id: p.id });
   if (error && !String(error.message).includes('duplicate')) throw error;
   changed();
@@ -364,14 +375,14 @@ export async function saveRide({ id, t0, samples, title, visibility, group_id, s
   const track = encode(samples, t0, quality || null), saved = decode(track), st = stats(saved);
   delete st.cum;
   const ride = {
-    id, title: title || 'Giro', visibility: visibility || 'private',
+    id, title: title || $t('Giro'), visibility: visibility || 'private',
     group_id: group_id || null, session_id: session_id || null, bike_id: bike_id || null,
     started_at: new Date(t0).toISOString(),
     ended_at: new Date(t0 + (samples.length ? samples[samples.length - 1].t : 0)).toISOString(),
     ...st, ...rideSummary(saved),
   };
   // owner: sullo stesso telefono può poi accedere un altro account, che non deve caricarlo come suo
-  await idb.putPending({ id, owner: me.id, ride, track });
+  await idb.putPending({ id, owner: me.id, ride, track, coach: coachNotes(saved) });
   uploadPending();
   return ride;
 }
@@ -382,13 +393,13 @@ export async function myPending() {
 }
 // I giri ancora sul telefono stanno in elenco come gli altri: chi salva dove non prende deve poterli riguardare.
 export function withPending(list, pending) {
-  const got = new Set(list.map(r => r.id)), mine = pending.filter(p => !got.has(p.id)).map(p => ({ ...p.ride, id: p.id, pending: true }));
+  const got = new Set(list.map(r => r.id)), mine = pending.filter(p => !got.has(p.id)).map(p => ({ ...p.ride, id: p.id, coach: p.coach || null, pending: true }));
   return mine.length ? [...mine, ...list].sort((a, b) => new Date(b.started_at) - new Date(a.started_at)) : list;
 }
 // Cerca un posto per nome (un solo invio alla volta, quando si preme Cerca: lo chiede Nominatim)
 export async function findPlace(q) {
   const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=it,sm,va,fr,ch,at,si&accept-language=it&addressdetails=1&q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(8000) });
-  if (!r.ok) throw new Error('La ricerca dei posti non risponde: riprova tra poco.');
+  if (!r.ok) throw new Error($t('La ricerca dei posti non risponde: riprova tra poco.'));
   const seen = new Set();
   return (await r.json()).map(j => {
     const a = j.address || {}, name = j.name || a.village || a.town || a.city || String(j.display_name).split(',')[0];
@@ -433,6 +444,8 @@ export function uploadPending() {
         if (error) throw error;
         const { error: e2 } = await sb.from('ride_tracks').upsert({ ride_id: p.id, data: p.track });
         if (e2) throw e2;
+        // il giro è salvo: se gli appunti del coach non passano si rifanno aprendo la sua pagina
+        if (p.coach) await saveCoach([{ id: p.id, coach: p.coach }]).catch(() => {});
         // da qui non è più fra quelli in attesa: resta fra gli ultimi aperti, per chi perde la rete subito dopo
         await keepRide({ ride: { ...p.ride, owner_id: me.id, profiles: { display_name: me.profile?.display_name } }, track: p.track });
         await idb.delPending(p.id); sent.push(p);
@@ -554,9 +567,9 @@ export async function findUser(username) {
 }
 export async function inviteUser(gid, username) {
   const p = await findUser(username);
-  if (!p) throw new Error('Nessun utente con questo nome.');
+  if (!p) throw new Error($t('Nessun utente con questo nome.'));
   const mem = chk(await sb.from('group_members').select('user_id').eq('group_id', gid).eq('user_id', p.id));
-  if (mem.length) throw new Error(`${p.display_name} è già nel gruppo.`);
+  if (mem.length) throw new Error($t`${p.display_name} è già nel gruppo.`);
   await sb.from('group_invites').delete().eq('group_id', gid).eq('invitee_id', p.id);
   const id = crypto.randomUUID();
   chk(await sb.from('group_invites').insert({ id, group_id: gid, invitee_id: p.id }));
@@ -570,10 +583,10 @@ export async function answerInvite(id, accept) { const g = chk(await sb.rpc('ans
 export async function resetMemberPassword(user_id, password) {
   const { data, error } = await sb.functions.invoke('reset-password', { body: { user_id, password } });
   if (error) {
-    let msg = 'Non è stato possibile cambiare la password.';
+    let msg = $t('Non è stato possibile cambiare la password.');
     const k = await fnError(error);
-    if (k === 'forbidden') msg = 'Si può fare solo per i membri che lo hanno permesso nella pagina del gruppo.';
-    else if (k === 'weak_password') msg = 'La password deve avere almeno 6 caratteri.';
+    if (k === 'forbidden') msg = $t('Si può fare solo per i membri che lo hanno permesso nella pagina del gruppo.');
+    else if (k === 'weak_password') msg = $t('La password deve avere almeno 6 caratteri.');
     throw new Error(msg);
   }
   return data;
@@ -741,11 +754,11 @@ async function claimPush(sub) {
   chk(await sb.rpc('claim_push_subscription', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
 }
 export async function subscribePush() {
-  if (!pushSupported()) throw new Error('Questo browser non può ricevere avvisi.');
+  if (!pushSupported()) throw new Error($t('Questo browser non può ricevere avvisi.'));
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error('Hai negato il permesso: per gli avvisi riattivalo nelle impostazioni del browser, alla voce Notifiche.');
+  if (perm !== 'granted') throw new Error($t('Hai negato il permesso: per gli avvisi riattivalo nelle impostazioni del browser, alla voce Notifiche.'));
   const reg = await swReady();
-  if (!reg) throw new Error('Avvisi non disponibili: ricarica l\'app e riprova.');
+  if (!reg) throw new Error($t('Avvisi non disponibili: ricarica l\'app e riprova.'));
   let sub = await reg.pushManager.getSubscription();
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC_KEY) });
   await claimPush(sub);
@@ -791,71 +804,4 @@ export async function adminDiagFile(d, onProgress) {
   const bin = atob(b64), u = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
   return new Blob([u], { type: d.gz ? 'application/gzip' : 'application/json' });
-}
-
-// ------------------------------------------------------------ analisi AI (funzione edge coach)
-// La funzione risponde subito con la riga "in corso" (status pending) e la completa in sottofondo:
-// l'app rilegge la riga con aiAnalysisNow finché non è pronta.
-const AI_COLS = 'id, kind, ride_id, rides_count, last_ride_at, model, text, status, error, created_at, updated_at';
-async function aiRow(kind, rideId) {
-  let q = sb.from('ai_analyses').select(AI_COLS).eq('owner_id', me.id).eq('kind', kind);
-  if (rideId) q = q.eq('ride_id', rideId);
-  return chk(await q.maybeSingle());
-}
-// non resta sul telefono: lo stato (in corso / pronta) deve venire dal server
-export const aiAnalysis = cached('aiAnalysis', (kind, rideId = null) => aiRow(kind, rideId), { keep: false, max: 6 });
-export const aiAnalysisNow = (kind, rideId = null) => aiRow(kind, rideId);
-const AI_ERR = {
-  limite: 'Il servizio AI gratuito ha raggiunto il limite di richieste: riprova più tardi.',
-  limite_personale: 'Hai chiesto molte analisi oggi: riprova domani.',
-  pochi_giri: "Servono almeno 3 giri veri per l'analisi complessiva.",
-  ai_non_configurata: 'Analisi AI non ancora attiva.',
-  modello: 'Il modello AI non è disponibile in questo momento: riprova più tardi.',
-  credito: 'Il servizio AI non è disponibile in questo momento.',
-  lento: "L'AI gratuita è lenta o occupata in questo momento: riprova tra qualche minuto.",
-};
-export const aiErrText = code => AI_ERR[code] || "L'analisi non è riuscita: riprova più tardi.";
-// Chiede l'analisi e legge il testo mentre il modello lo scrive (righe JSON, vedi la funzione coach).
-// on: { riga(r), pezzo(testo), dacapo(), fine(r) }. Restituisce la riga finale; se il flusso si
-// interrompe a metà (schermo spento, rete) restituisce null: l'analisi continua sul server e la
-// scheda la ritrova rileggendo la riga.
-export async function requestAnalysis(body, on = {}) {
-  const { data: { session } } = await sb.auth.getSession();
-  let res;
-  try {
-    res = await fetch(`${SUPABASE_URL}/functions/v1/coach`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${session?.access_token}`, apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...body, stream: true }),
-    });
-  } catch { throw new Error('Connessione assente: riprova quando hai rete.'); }
-  if (!res.ok) {
-    let code = '';
-    try { code = (await res.json()).error; } catch {}
-    throw new Error(aiErrText(code));
-  }
-  changed();
-  // risposta normale (analisi già pronta o già in corso): nessun flusso
-  if (!(res.headers.get('content-type') || '').includes('ndjson')) return res.json();
-  const rd = res.body.getReader(), dec = new TextDecoder();
-  let buf = '', last = null;
-  try {
-    for (;;) {
-      const { value, done } = await rd.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        if (!line) continue;
-        const o = JSON.parse(line);
-        if (o.t === 'riga') { last = o.riga; on.riga?.(o.riga); }
-        else if (o.t === 'pezzo') on.pezzo?.(o.x);
-        else if (o.t === 'dacapo') on.dacapo?.();
-        else if (o.t === 'fine') { changed(); return o.riga; }
-        else if (o.t === 'errore') { changed(); throw Object.assign(new Error(aiErrText(o.error)), { ai: true }); }
-      }
-    }
-  } catch (e) { if (e.ai) throw e; }
-  return null;
 }

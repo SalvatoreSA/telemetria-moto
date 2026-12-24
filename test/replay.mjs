@@ -84,6 +84,23 @@ export function replay(data, { fresh = false, keepRaw = false } = {}) {
   }
 }
 
+// I blocchi della pagina hanno un passo? Se le distanze fra l'uno e l'altro sono tutte multiple dello stesso tempo è un lavoro fisso
+// dell'app, non il telefono né la strada (23/12/2026: 4,06 s, il video che teneva acceso lo schermo). m: istanti delle letture (ms).
+// Restituisce { n, P (ms), on } con P null se non c'è un passo.
+export function beat(m) {
+  const seg = [[]]; for (let i = 1; i < m.length; i++) { const g = m[i] - m[i - 1]; if (g > 2000) seg.push([]); else if (g > 50) seg[seg.length - 1].push(m[i]); }
+  const S = seg.filter(x => x.length > 3), n = seg.reduce((a, x) => a + x.length, 0), k = S.reduce((a, x) => a + x.length, 0); if (k < 12) return { n, P: null, on: 0 };
+  // quanto le ore dei blocchi, riportate su un giro di P, cadono tutte nello stesso punto (0-1); un'interruzione fa ripartire il giro
+  const R = P => S.reduce((a, x) => { let c = 0, d = 0; for (const t of x) { c += Math.cos(2 * Math.PI * t / P); d += Math.sin(2 * Math.PI * t / P); } return a + Math.hypot(c, d); }, 0) / k;
+  let P = 0, best = 0; for (let p = 1000; p < 15000; p *= 1.0005) { const r = R(p); if (r > best) { best = r; P = p; } }
+  if (best < Math.sqrt(12 / k)) return { n, P: null, on: 0 };
+  for (const q of [2, 3, 4]) { let r = 0, at = 0; for (let p = P * q * 0.99; p < P * q * 1.01; p *= 1.0005) { const v = R(p); if (v > r) { r = v; at = p; } } if (r > best * 0.9) { P = at; best = Math.max(best, r); break; } }
+  // passo esatto dalle distanze brevi, poi quanti blocchi ci stanno
+  const D = S.flatMap(x => x.slice(1).map((t, i) => t - x[i])).map(d => [d, Math.round(d / P)]).filter(([d, q]) => q > 0 && q <= 3 && Math.abs(d - q * P) < P * 0.15).map(([d, q]) => d / q); if (D.length > 5) P = median(D);
+  const on = seg.reduce((a, x) => a + x.filter(t => x.some(u => { const d = Math.abs(u - t), q = Math.round(d / P); return q > 0 && d < 60000 && Math.abs(d - q * P) < 60 + 12 * q; })).length, 0);
+  return { n, P, on };
+}
+
 const fmtT = ms => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const f1 = x => (x == null || !isFinite(x) ? '–' : x.toFixed(1));
 
@@ -191,7 +208,9 @@ export function report(res) {
   const q = res.quality;
   if (q) {
     say('\nQUALITÀ (come nel giro salvato)');
-    say(`  sensori: ${q.imu.hz} letture/s${q.imu.interval != null ? ` (dichiarato ${q.imu.interval} ms)` : ''}, ${q.imu.gaps} buchi oltre 50 ms (${q.imu.lost_s} s), buco massimo ${q.imu.max_ms} ms`);
+    say(`  sensori: ${q.imu.hz} letture/s${q.imu.interval != null ? ` (dichiarato ${q.imu.interval} ms)` : ''}, ${q.imu.gaps} blocchi oltre 50 ms, ${q.imu.late} solo in ritardo (letture recuperate), ${q.imu.lost_s} s persi, il più lungo ${q.imu.max_ms} ms`);
+    const bt = beat(m.map(r => r[1]));
+    say(`  passo dei blocchi: ${bt.P ? `${bt.on} su ${bt.n} a multipli di ${(bt.P / 1000).toFixed(2).replace('.', ',')} s → un lavoro fisso dell'app, da cercare (docs/SENSORI.md, «La pagina che si blocca»)` : `nessuno${bt.n ? ', sono sparsi' : ''}`}`);
     say(`  GPS: ${q.gps.hz} fix/s, ${q.gps.dup} ripetuti, precisione ${q.gps.acc50} m / ${q.gps.acc95} m (95%), ${q.gps.no_speed} senza velocità, ${q.gps.coast} estrapolati (galleria), ${q.gps.rejected} velocità scartate${q.gps.ts_age_ms != null ? `, età del fix all'arrivo ${q.gps.ts_age_ms} ms` : ''}`);
     const lg = q.gps.lag;
     say(`  ritardo della velocità GPS: ${lg.lag} s (${lg.from || 'non stimato'}${lg.r != null ? `, correlazione ${lg.r} contro ${lg.r0} senza ritardo, ${lg.n} coppie` : ''})`);

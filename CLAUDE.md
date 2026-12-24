@@ -41,6 +41,9 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 | Database, regole di accesso, funzioni edge, admin | `docs/DATI.md` | `supabase/migrations/`, `supabase/functions/`, `js/api.js` |
 | Test, pubblicazione, SQL, diagnostica, ambiente | `docs/OPERAZIONI.md` | `scripts/`, `test/` |
 | Pagine del giro, home, impostazioni, preparazione | `docs/ARCHITETTURA.md` | `js/views/ride.js`, `js/views/ride-sheets.js`, `js/views/home.js`, `js/views/settings.js`, `js/views/start.js`, `js/views/diary.js`, `js/recap.js` |
+| Coach: che cosa allenare, giro dopo giro | `docs/ARCHITETTURA.md` («Il coach») | `js/phases.js`, `js/coach.js`, `js/coach-say.js`, `js/views/coach.js`, `test/coach-tests.mjs` |
+| Un testo dell'app, le lingue | `docs/ARCHITETTURA.md` («Lingue») | `js/i18n.js`, `js/lang/`, `scripts/lingue.mjs`, `supabase/functions/_shared/testi.ts` |
+| Colori, tema scuro | `docs/ARCHITETTURA.md` («Tema scuro») | `css/app.css`, `js/theme.js`, `js/avvio.js` |
 | Voto delle curve, voce nel casco, garage | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/score.js`, `js/voice.js`, `js/garage.js`, `js/bikes.js`, `js/views/garage.js` |
 | Voce fra piloti | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/radio.js`, `js/voice-gate.js`, `api.voiceChannel` |
 | Strade belle, giro ad anello, percorsi, luoghi | `docs/STRADE.md` | `js/roads.js`, `js/roadnet.js`, `js/places.js`, `js/route.js`, `js/views/explore.js`, `js/views/road.js`, `scripts/strade.mjs` |
@@ -82,10 +85,11 @@ Se nelle skill generiche c'è un consiglio che va contro le regole o le decision
 
 ## Prima di chiudere un lavoro (checklist)
 
-- `npm test` (simulatore sensori + tracce): tutti i controlli devono passare.
+- `npm test` (simulatore sensori, tracce, coach): tutti i controlli devono passare.
 - `node scripts/controlla.mjs`: le dimenticanze che romperebbero l'app o le regole del proprietario (moduli, `SHELL`, `CACHE`, protezione
   della pagina, segreti, migrazioni, documenti). Con `--rete` guarda anche database e sito.
-- Se tocchi l'interfaccia: `node test/guarda.cjs <pagine>` (schermate e misure: scritte, tocchi, contrasti; per il cruscotto anche
+- Se aggiungi o cambi un testo: dentro `$t`, e poi nei quattro dizionari (`node scripts/lingue.mjs` dice che cosa manca).
+- Se tocchi l'interfaccia: `node test/guarda.cjs <pagine>` (schermate e misure: scritte, tocchi, contrasti; con `--scuro` e `--lingua de`; per il cruscotto anche
   `node test/cruscotto.cjs`, 65 casi in dieci secondi), poi l'e2e locale
   (`SAFE=1 node test/e2e.cjs`, con server su :8080; o solo le parti toccate, es. `node test/e2e.cjs giro pc`) e **guarda** le schermate, telefono e PC.
 - Se tocchi il database: migrazione nuova + registrata + `node test/backend.mjs` + `node scripts/consigli-db.mjs` + riassunto al proprietario.
@@ -99,6 +103,8 @@ Se nelle skill generiche c'è un consiglio che va contro le regole o le decision
 - Le viste importano `nav`/`topbar` da `js/app.js` (import circolari voluti: funzionano perché usati solo a runtime).
 - `api.cached(...)` tiene i dati anche in `localStorage` (`piega_cache`): ogni scrittura deve chiamare `changed()`.
   Gli elenchi dei propri giri passano da `api.withPending`: senza, quelli salvati dove non prende non si vedono finché non sono caricati.
+- Il modulo d'ingresso è `js/main.js`: carica la lingua, poi `app.js`. Un testo in una costante in cima a un modulo va bene solo per questo; `js/avvio.js` viene prima e ha le sue frasi.
+- Un video o un'animazione che ricomincia da capo ferma la pagina su iPhone (50-190 ms), e i sensori arrivano tardi: niente cicli brevi mentre si registra.
 - La pagina ha una protezione (Content-Security-Policy in `index.html`): un servizio esterno nuovo, uno script scritto nell'HTML o un
   `onclick="…"` vengono bloccati **in silenzio**. Il servizio nuovo va aggiunto lì; `scripts/controlla.mjs` se ne accorge.
 - `js/ui.js` e `js/map.js` li legge anche Node (`npm test`): niente `document` o `L` fuori dalle funzioni.

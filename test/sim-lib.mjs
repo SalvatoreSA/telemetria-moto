@@ -70,7 +70,7 @@ function deviceAxes(psi, phi, mount, delta = 0, pitch = 0) {
 const H = 1.0;   // altezza del telefono da terra (m)
 // side: telefono spostato di lato rispetto al centro della moto (m, + a destra)
 export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyroBias = 0.6, noise = 1, cal = true, sensors = true, calLean = 0, side = 0, diag = false, noSpeed = false,
-  order = 'xyz', gyroOrder = null, steer = false, probe = null, vibe = null, gpsLag = 0, leak = 0, course = false } = {}) {
+  order = 'xyz', gyroOrder = null, steer = false, probe = null, vibe = null, gpsLag = 0, leak = 0, course = false, stall = null } = {}) {
   const st = { x: 0, y: 0, psi: 0, phi: 0, v: 0, lat0: 45.5, lon0: 9.2, lastPhi: 0, lyingSide: 0, phoneOff: false, dist: 0, impactT: 0, P: [] };
   const crashes = [];
   const sgn = ios ? -1 : 1;
@@ -109,7 +109,10 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
   // bars: manubrio girato (gradi, + a destra), in aggiunta allo sterzo della curva (con steer)
   // gps(st): posizione da dare al posto di quella vera (null = nessun fix), per gallerie e fix sbagliati
   // gpsLag (in makeRun): il GPS riporta posizione e velocità di gpsLag secondi prima, come i telefoni veri
-  const past = [];
+  // stall (in makeRun): la pagina si blocca ogni stall.every ms per stall.ms (da, a); le letture arrivano dopo, tutte insieme, o con
+  // lost si perdono. Finché è bloccata non si muove niente: né GPS né cruscotto
+  // (con numeri casuali suoi: il rumore resta quello dello stesso giro senza blocchi, e i due si possono confrontare)
+  const past = [], queue = []; let stallAt = stall ? T + stall.every : Infinity, stallEnd = -1, sr = 11; const srnd = () => (sr = (sr * 16807) % 2147483647) / 2147483647;
   function drive(seconds, { v: vTarget, R = 0, accel = 2.5, bump = 0, impact = 0, lie = 0, phoneOff = false, hang = 0, tilt = 0, pause = false, bars = 0, gps = null, pitch = 0 }) {
     const dt = 1 / 60;
     const steps = Math.round(seconds * 60);
@@ -158,6 +161,9 @@ export function makeRun({ ios = false, mount = { tilt: 20 * RAD, roll: 0 }, gyro
       if (impact && k === 2) { const g = impact * G * sgn; r.accelerationIncludingGravity.x += g; st.impactT = T; }
       if (pause) continue;
       if (st.tap) { st.tap(r, dt); continue; }
+      if (T >= stallAt) { stallEnd = T + stall.ms[0] + srnd() * (stall.ms[1] - stall.ms[0]); stallAt = T + stall.every; }
+      if (T < stallEnd) { if (sensors && !stall.lost) queue.push(r); continue; }
+      if (queue.length) { for (const q of queue) rec.motion(q); queue.length = 0; }
       if (sensors) rec.motion(r);
       // GPS a 1 Hz con rumore
       past.push({ T, x: st.x, y: st.y, v: st.v, psi: st.psi }); while (past.length > 2 && T - past[1].T > gpsLag * 1000 + 50) past.shift();

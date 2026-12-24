@@ -27,10 +27,27 @@ Tutto in `js/recorder.js`. È la parte più delicata: **ogni modifica va provata
 - Piega `k` (richiesta dalla curva) salvata insieme a `l` (moto). Di quanto si sporge il pilota lo dice un terzo campo, `b`,
   misurato dall'accelerometro da solo: sezione «Quanto si sporge il pilota».
 - Freno o gas chiuso non si distinguono: si misura solo il rallentamento. Il freno motore dà già
-  0,1-0,25 G, quindi nei testi «freni» vale da 0,35 G (`BRAKE_G` in `js/views/rides.js`, `FRENATA_DECISA`
-  in `supabase/functions/_shared/coach-dati.ts`); sotto si dice «rallenti».
+  0,1-0,25 G, quindi nei testi «freni» vale da 0,35 G (`BRAKE_G` in `js/views/rides.js`); sotto si dice «rallenti».
 - Sotto 6-12 km/h la piega non si salva (`leanGate`): girando lo sterzo il telefono si inclina. Sul
   cruscotto invece si vede sempre (`liveLean`), anche da fermi, per controllare la calibrazione.
+
+## La pagina che si blocca (24/12/2026, v46)
+
+I due giri del 23/12 avevano 183 e 83 «buchi» oltre 50 ms nelle letture dei sensori. Non mancava niente: 265 volte su 266 le letture c'erano
+tutte, arrivate **in ritardo e tutte insieme** (tre-undici in pochi millisecondi) dopo un blocco della pagina di 50-190 ms. Il ritmo ha detto chi
+era: 258 su 266 cadono su un passo fisso di **4,06 s**, la durata del video muto da 4 secondi che dalla v18 alla v43 teneva acceso lo schermo.
+Su iPhone, ogni volta che ricominciava, il video fermava la pagina. La mappa sempre in vista (dalla v34) allungava ogni blocco, ma non ne era la
+causa: la v41, che aveva dato la colpa alla sua tela, aveva tolto l'aggravante e non il motivo.
+- **Causa tolta**: il video dura venti minuti e non ricomincia (`js/awake.js`); dalla v44 comunque si usa solo dove il blocco dello schermo non basta.
+- **Le letture in ritardo tornano al loro istante** (`pace` in `js/recorder.js`): dopo un blocco la prima porta l'ora sbagliata, e il filtro ci
+  integrava la velocità di rollio per troppo tempo. Si rimettono in fila col passo dei sensori, che si impara. Nel simulatore (tornanti, un blocco
+  ogni 4 s) l'errore dal vivo passa da 3,95° a 2,62°, contro 2,54° senza blocchi; a fine giro la differenza sui giri veri è 0,06-0,07° di mediana
+  e ±0,2° sui massimi, quindi i giri salvati non si ricalcolano. Senza blocchi non cambia niente (0,00°).
+- **Si contano per quello che sono**: `imu.late` letture arrivate tardi e rimesse a posto, `imu.gaps` tutti i blocchi, `imu.lost_s` solo il tempo di
+  cui mancano davvero i dati. I giri di prima non hanno `late`.
+- `test/replay.mjs` dice a che passo cadono i blocchi di una registrazione (`beat`): se ne trova uno, è un lavoro fisso della pagina e si cerca chi
+  gira a quel ritmo. Il simulatore li sa fare (`makeRun({ stall })` in `test/sim-lib.mjs`).
+- Non ancora visto su un telefono vero: serve un giro con la v46.
 
 ## GPS: ritardo, gallerie, fix sbagliati (dic. 2026, dai giri del 16 e 17/12)
 
@@ -336,9 +353,9 @@ annullare e notifica (`notify`). Non ancora verificato su dati veri di caduta (v
 
 ## Come verificare una modifica
 
-1. `npm test` → `test/sim-recorder.mjs` (224 controlli: Android/iPhone, supporti storti, sterzo,
+1. `npm test` → `test/sim-recorder.mjs` (229 controlli: Android/iPhone, supporti storti, sterzo,
    cadute, buche, diagnostica, vibrazioni vere, galleria con fix sbagliati, ritardo GPS, GPS assente,
-   imbardata nel rollio, rollio 3D in pendenza, velocità e posizione a fine giro, quanto si sporge il pilota) + `test/track-tests.mjs` (114).
+   imbardata nel rollio, rollio 3D in pendenza, velocità e posizione a fine giro, quanto si sporge il pilota, pagina bloccata) + `test/track-tests.mjs` (116).
 2. Ripasso del giro vero: scarica il file (admin → Diagnostica, o `./scripts/diag.sh <id>`), poi
    `node test/replay.mjs file.json.gz [--csv out.csv] [--da-zero]`. Stampa versi imparati, piega,
    quanto si sporge il pilota, urti, curve, passi di calibrazione e consumi.

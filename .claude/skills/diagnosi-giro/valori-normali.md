@@ -5,7 +5,7 @@ Aggiungi una riga quando arriva un telefono o un supporto diverso (soprattutto *
 
 | Voce del resoconto | Visto finora | Da guardare se |
 |---|---|---|
-| Letture dei sensori | 60 al secondo, 0-3 buchi oltre 50 ms (183 il 23/12: colpa della mappa, corretta nella v41) | sotto 40, o buchi a decine |
+| Letture dei sensori | 60 al secondo, 0-3 blocchi oltre 50 ms (183 e 83 il 23/12: il video dello schermo che ricominciava ogni 4 s, tolto nella v46), 0 s persi | sotto 40, blocchi a decine, o `lost_s` oltre 1 s |
 | Posizioni GPS | 0,91-1,01 al secondo, 10-95 ripetute | sotto 0,8 |
 | Precisione GPS | 8 m (metà dei punti), 10-16 m (95%) | oltre 12 e 25 |
 | Ritardo della velocità GPS | 0,75-1,23 s, correlazione 0,84-0,92 | fuori da 0,4-1,8 s o correlazione sotto 0,6 |

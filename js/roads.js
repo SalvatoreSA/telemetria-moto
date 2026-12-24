@@ -4,6 +4,7 @@ import { decodeLine } from './polyline.js';
 import { dist, bearing, curves as curvesOf } from './track.js';
 import { rideScore } from './score.js';
 import { connect } from './roadnet.js';
+import { $t } from './i18n.js';
 
 const BASE = 'data/strade/';
 export const CATALOG_V = 1;             // cambia quando si rifà il catalogo: i giri si ricontrollano
@@ -26,7 +27,7 @@ export async function roadLine(r) { return r.line ||= decodeLine((await loadCell
 export const roadLines = list => Promise.all(list.map(r => roadLine(r).catch(() => null)));
 
 // Nomi da mostrare: il passo se c'è, altrimenti da dove a dove.
-export const roadName = r => r.pass || [r.from, r.to].filter(Boolean).join(' – ') || r.ref || 'Strada senza nome';
+export const roadName = r => r.pass || [r.from, r.to].filter(Boolean).join(' – ') || r.ref || $t('Strada senza nome');
 export const roadSub = r => [r.ref, r.pass && [r.from, r.to].filter(Boolean).join(' – ')].filter(Boolean).join(' · ');
 
 const hits = (b, c) => b[0] <= c[2] && b[2] >= c[0] && b[1] <= c[3] && b[3] >= c[1];
@@ -119,7 +120,7 @@ export { lenOf };
 const ll = p => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
 export const NAVS = {
   google: { name: 'Google Maps', url: pts => { const m = pts.slice(0, -1); return `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${ll(pts[pts.length - 1])}${m.length ? '&waypoints=' + encodeURIComponent(m.slice(0, 9).map(ll).join('|')) : ''}`; } },
-  apple: { name: 'Mappe di Apple', url: pts => `https://maps.apple.com/?dirflg=d&daddr=${pts.map(ll).join('+to:')}` },
+  apple: { name: $t('Mappe di Apple'), url: pts => `https://maps.apple.com/?dirflg=d&daddr=${pts.map(ll).join('+to:')}` },
   waze: { name: 'Waze', only1: true, url: pts => `https://waze.com/ul?navigate=yes&ll=${ll(pts[0])}` },
 };
 

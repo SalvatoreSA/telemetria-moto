@@ -24,6 +24,7 @@
 
 import { dist, bearing, move } from './track.js';
 import { idb } from './idb.js';
+import { $t } from './i18n.js';
 
 const G = 9.81, RAD = Math.PI / 180;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -111,13 +112,13 @@ export function calibrate(ms = 3000, onProgress) {
       prev = [a.x, a.y, a.z];
       onProgress && onProgress(Math.min(1, p));
       if (p < 1) return;
-      if (cnt[0] < 5 || cnt[1] < 5) return finish(new Error('Sensori di movimento troppo lenti: riprova.'));
+      if (cnt[0] < 5 || cnt[1] < 5) return finish(new Error($t('Sensori di movimento troppo lenti: riprova.')));
       const m0 = scale(sums[0], 1 / cnt[0]), m1 = scale(sums[1], 1 / cnt[1]);
       const mean = scale(add(sums[0], sums[1]), 1 / (cnt[0] + cnt[1]));
       const g0 = norm(mean);
-      if (g0 < 7 || g0 > 12.5) return finish(new Error('Lettura dei sensori anomala: riprova.'));
+      if (g0 < 7 || g0 > 12.5) return finish(new Error($t('Lettura dei sensori anomala: riprova.')));
       const drift = Math.acos(clamp(dot(unit(m0), unit(m1)), -1, 1)) / RAD;
-      if (drift > 3) return finish(new Error('La moto si è mossa durante la calibrazione: tienila ferma e riprova.'));
+      if (drift > 3) return finish(new Error($t('La moto si è mossa durante la calibrazione: tienila ferma e riprova.')));
       const cal = calibrationFrom(mean, loadCalibration());
       cal.vib = n ? Math.round(Math.sqrt(sq / n) * 100) / 100 : null;
       cal.gyro0 = gn ? scale(gs, 1 / gn) : null;
@@ -125,7 +126,7 @@ export function calibrate(ms = 3000, onProgress) {
       finish(null, cal);
     };
     window.addEventListener('devicemotion', h);
-    const to = setTimeout(() => finish(new Error(cnt[0] + cnt[1] ? 'Sensori di movimento troppo lenti: riprova.' : 'Nessun dato dai sensori di movimento.')), ms + 2500);
+    const to = setTimeout(() => finish(new Error(cnt[0] + cnt[1] ? $t('Sensori di movimento troppo lenti: riprova.') : $t('Nessun dato dai sensori di movimento.'))), ms + 2500);
   });
 }
 
@@ -1141,7 +1142,9 @@ export class Recorder {
     this.hist = []; this._histT = -1e9; this._vi = 0;
     this.lastGoodSpdAt = null; this.prevSpd = null; this.goodSpd = null; this.vSig = 1;
     // qualità dei dati (frequenze reali, buchi, GPS): finisce nel giro salvato e nella diagnostica
-    this.q = { imu: 0, imuGap: 0, imuLostMs: 0, imuMaxMs: 0, interval: null, fix: 0, dup: 0, acc: [], noSpeed: 0, coast: 0, rejected: 0, tsAge: [], ng: 0 };
+    this.q = { imu: 0, imuGap: 0, imuLate: 0, imuLostMs: 0, imuMaxMs: 0, interval: null, fix: 0, dup: 0, acc: [], noSpeed: 0, coast: 0, rejected: 0, tsAge: [], ng: 0 };
+    // orologio delle letture (vedi pace): arrivo e istante dell'ultima, passo medio, da quante si è in ritardo
+    this.clk = { at: null, t: 0, T: 0, n: 0, odd: 0, late: 0, gap: 0, lost: 0 };
     this._lastRawFix = null;
     // fix GPS grezzi arrivati dall'ultimo campione salvato (per la rifinitura a fine giro, vedi refineMotion)
     this._fx = [];
@@ -1221,7 +1224,7 @@ export class Recorder {
     const rf = lastRefine();
     return {
       v: 1,
-      imu: { n: Q.imu, hz: dur ? r1(Q.imu / dur) : null, interval: Q.interval, gaps: Q.imuGap, lost_s: r1(Q.imuLostMs / 1000), max_ms: Math.round(Q.imuMaxMs) },
+      imu: { n: Q.imu, hz: dur ? r1(Q.imu / dur) : null, interval: Q.interval, gaps: Q.imuGap, late: Q.imuLate, lost_s: r1(Q.imuLostMs / 1000), max_ms: Math.round(Q.imuMaxMs) },
       gps: { n: Q.fix, hz: dur ? Math.round(Q.fix / dur * 100) / 100 : null, dup: Q.dup, acc50: r1(pct(Q.acc, 0.5)), acc95: r1(pct(Q.acc, 0.95)), no_speed: Q.noSpeed, coast: Q.coast,
         rejected: Q.rejected, ts_age_ms: Q.tsAge.length ? Math.round(pct(Q.tsAge, 0.5)) : null, lag: this.gpsLag.summary() },
       blind: Q.ng, leak: rf ? { used: rf.leak, fit: rf.fit, first: rf.first ?? null, steps: rf.steps ?? 0, failed: !!rf.failed } : null,
@@ -1286,7 +1289,7 @@ export class Recorder {
 
   gpsError(e) {
     if (this.diag) this.diag.event('gpsErr', e.code);
-    this.onState && this.onState({ gpsError: e.code === 1 ? 'Permesso GPS negato.' : 'Segnale GPS assente.' });
+    this.onState && this.onState({ gpsError: e.code === 1 ? $t('Permesso GPS negato.') : $t('Segnale GPS assente.') });
   }
 
   // Storia recente (ogni 50 ms, 4 s): velocità, posizione e velocità integrata dall'accelerometro.
@@ -1474,9 +1477,27 @@ export class Recorder {
     this.adoptCal(mean, now);
   }
 
+  // Orologio delle letture. Quando la pagina si blocca un attimo (il telefono è occupato a disegnare, un video ricomincia) le letture
+  // non si perdono: arrivano in ritardo, tutte insieme. Giri veri del 23/12: 266 blocchi da 50-190 ms, 265 senza una lettura in meno.
+  // Con l'ora d'arrivo la prima varrebbe tutto il blocco e le altre niente, e in un cambio di piega veloce sono gradi: qui ognuna torna
+  // al suo passo. Se dopo il blocco la raffica non c'è (un browser che le letture in ritardo le butta), alla lettura dopo si recupera il
+  // tempo mancante, com'era prima. Il passo si misura, non si legge dal telefono: c'è chi lo dichiara in secondi e chi in millisecondi.
+  pace(now) {
+    const c = this.clk, gap = c.at == null ? 0 : now - c.at, first = c.at == null;
+    c.at = now; c.gap = gap; c.lost = 0;
+    if (first || gap > 2000 || gap < 0) { c.late = 0; return (c.t = now); }            // si riparte (app in secondo piano): niente da recuperare
+    if (c.n < 60) { c.T += (gap - c.T) / ++c.n; return (c.t = now); }
+    if (gap > c.T / 2 && gap < c.T * 1.5) { c.T += (gap - c.T) / 300; c.odd = 0; } else if (++c.odd > 60) { c.n = 0; c.odd = 0; }      // passo cambiato davvero: si rimisura
+    const want = c.t + c.T;
+    if (now - want <= c.T * 0.75) { c.late = 0; return (c.t = now); }
+    if (!c.late++ || gap < c.T / 2) return (c.t = want);                                // in ritardo, o dentro la raffica
+    c.lost = now - c.t; c.late = 0; return (c.t = now);                                 // niente raffica: quel tempo non l'ha visto nessuno
+  }
+
   motion(e, now = performance.now()) {
     const ag = e.accelerationIncludingGravity, rr = e.rotationRate;
     if (!ag || ag.x == null) return;
+    now = this.pace(now);
     if (!this._firstMotion) this._firstMotion = now;
     const a = [ag.x, ag.y, ag.z];
     this.accMag = norm(a) / G;
@@ -1485,13 +1506,14 @@ export class Recorder {
     // Senza calibrazione i sensori non entrano nella fusione: lastMotion resta fermo così
     // fix() ed emit() usano il solo GPS (altrimenti la posizione non avanzerebbe).
     if (!cal) return;
-    // qualità: letture, buchi oltre 50 ms (a 60 Hz ne arriva una ogni 16-17 ms), intervallo dichiarato
+    // qualità: letture, blocchi oltre 50 ms (a 60 Hz ne arriva una ogni 16-17 ms) e quanti solo in ritardo, intervallo dichiarato
     const Q = this.q;
     Q.imu++;
     if (Q.interval == null && isFinite(e.interval)) Q.interval = Math.round(e.interval * 100) / 100;
     if (this.lastMotion) {
-      const gap = now - this.lastMotion;
-      if (gap > 50 && gap < 5000) { Q.imuGap++; Q.imuLostMs += gap; }
+      const { gap, lost } = this.clk;
+      if (gap > 50 && gap < 5000) { Q.imuGap++; Q.imuLate++; if (gap > 2000) { Q.imuLate--; Q.imuLostMs += gap; } }
+      if (lost > 50) { Q.imuLate--; Q.imuLostMs += lost; }        // il blocco contato alla lettura prima non era un ritardo: le letture mancano
       if (gap < 5000) { Q.imuMaxMs = Math.max(Q.imuMaxMs, gap); Q.activeMs = (Q.activeMs || 0) + gap; }
     }
     const dt = this.lastMotion ? Math.min(0.1, Math.max(0.001, (now - this.lastMotion) / 1000)) : 0.016;

@@ -9,8 +9,9 @@ export const V = (x, y, z) => new T.Vector3(x, y, z), P = ([f, u, r = 0]) => V(r
 const near = (a, b) => a.distanceToSquared(b) < 1e-12;
 
 // Superficie, contorno sottile, contorno esterno e spigoli: quattro materiali per tutta una moto. Il contorno esterno si disegna prima delle
-// superfici e senza profondità: resta solo dove dietro non c'è altro della stessa moto (ordine in `lay`).
-export function inks(ink = '#111214', { section = 0.42, edge = 0.62 } = {}) {
+// superfici e senza profondità: resta solo dove dietro non c'è altro della stessa moto (ordine in `lay`). outer: il suo colore, che sulla carta nera
+// è chiaro mentre i tratti sulle superfici restano neri.
+export function inks(ink = '#111214', { section = 0.42, edge = 0.62, outer = ink } = {}) {
   const c = new T.Color(ink), all = [];
   const face = new T.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   face.onBeforeCompile = s => {
@@ -27,7 +28,7 @@ float ruled(float x, float w) { float f = fwidth(x); return (1.0 - smoothstep(w 
     m.onBeforeCompile = s => { s.uniforms.uEdge = uEdge; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aHull; uniform float uEdge;').replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += aHull * uEdge * ${px.toFixed(2)};`); };
     m.customProgramCacheKey = () => 'contorno' + px; return m;
   };
-  const thin = hull(0.55), out = hull(1.35, { depthWrite: false }), line = new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: edge });
+  const thin = hull(0.55), out = hull(1.35, { depthWrite: false, color: outer }), line = new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: edge });
   all.push(face, thin, out, line);
   return { face, thin, out, line, ink: c, dispose() { for (const m of all) m.dispose(); }, fade(k) { for (const m of all) { m.transparent = m === line || k < 1; m.opacity = (m === line ? edge : 1) * k; } } };
 }

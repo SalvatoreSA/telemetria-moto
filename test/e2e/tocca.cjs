@@ -1,11 +1,12 @@
 // Tocca tutto: in ogni pagina prova ogni comando che si vede, uno alla volta, e poi quelli del pannello che si apre.
 // Le altre parti vanno da una pagina all'altra con l'indirizzo e toccano solo ciò che serve loro: così il 23/12/2026 nessuna si
 // è accorta che, dopo Impostazioni o un gruppo, ogni tocco sulla barra dava un errore del codice (l'ha visto il proprietario).
+// LINGUA=de-DE la stessa cosa in un'altra lingua (o en-GB, fr-FR, es-ES): un testo confrontato con una parola italiana qui si romperebbe.
 // Qui non si controlla che un comando faccia la cosa giusta, solo che non risponda con un errore e non lasci la pagina vuota.
 const { part, ok, open, signup, saveRide, sleep, flat } = require('./lib.cjs');
 
 // non si toccano: ciò che cancella o fa uscire, il replay 3D e la registrazione (hanno le loro parti), i siti degli altri
-const SKIP = /elimina|esci|togli|cancella|scarta|3d|fermare/i, HOT = '#startBtn, [data-radio]';
+const SKIP = /elimina|esci|togli|cancella|scarta|3d|fermare|delete|log out|leave|remove|discard|löschen|abmelden|verlassen|entfernen|verwerfen|supprimer|déconnecter|quitter|retirer|enlever|jeter|eliminar|cerrar|salir|quitar|descartar/i, HOT = '#startBtn, [data-radio]';
 const LIST = `a[href], button, select, summary, input[type=checkbox], input[type=radio], [role=tab], [role=button]`;
 const CODE = /is not a function|is not defined|undefined|null is not|Cannot read|Errore dell'app|\[object/;
 
@@ -43,7 +44,9 @@ part(async browser => {
       return false;
     }, [LIST, root, c.k, c.n]);
     const look = async () => {
-      await sleep(200); const s = await page.evaluate(() => ({ toast: document.querySelector('.toast')?.textContent || '', err: document.querySelector('#app .err')?.textContent || '', text: document.body.innerText.trim().length, sheet: !!document.querySelector('.sheet'), over: !!document.querySelector('.alarm, .r3d, .dash, .shotbox, .viewer'), hash: location.hash }));
+      // un comando può ricaricare la pagina (la lingua): si guarda quando è tornata
+      await sleep(200); await page.waitForFunction(() => document.readyState === 'complete' && document.body.innerText.trim().length > 4, null, { timeout: 8000 }).catch(() => {});
+      const s = await page.evaluate(() => ({ toast: document.querySelector('.toast')?.textContent || '', err: document.querySelector('#app .err')?.textContent || '', text: document.body.innerText.trim().length, sheet: !!document.querySelector('.sheet'), over: !!document.querySelector('.alarm, .r3d, .dash, .shotbox, .viewer'), hash: location.hash }));
       if (CODE.test(s.toast)) say(s.toast); if (CODE.test(s.err)) say(s.err); if (s.text < 5) say('pagina vuota'); return s;
     };
     while (queue.length) {

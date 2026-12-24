@@ -657,6 +657,31 @@ for (const ios of [false, true]) {
 }
 try { localStorage.removeItem('piega_cal'); } catch {}
 
+// ---------------------------------------------------------------- la pagina che si blocca: letture in ritardo, non perse
+// 23/12/2026: 183 e 83 blocchi da 50-190 ms in due giri, uno ogni 4,06 s, per un video di 4 secondi che ricominciava (js/awake.js). Il
+// telefono consegna dopo, tutte insieme, le letture del blocco: con l'ora d'arrivo la prima valeva tutto il blocco e le altre niente
+{
+  const rms = a => Math.sqrt(mean(a.map(x => x * x))), run = (stall, ios = true) => {
+    const L = [], F = []; let q = null, clk = null;
+    for (const sd of [100, 294, 488, 682]) {
+      clock.reset(); setSeed(sd);
+      const { rec, drive, log } = makeRun({ ios, vibe: 'real', stall, gpsLag: 1, course: true, mount: { tilt: 25 * RAD, roll: 4 * RAD }, probe: { tilt: 6, bars: 30, hold: 1.5 } });
+      drive(4, { v: 0 }); drive(12, { v: 60 / 3.6 }); for (let i = 0; i < 8; i++) { drive(4, { v: 35 / 3.6, R: i % 2 ? -14 : 14, accel: 4 }); drive(3, { v: 55 / 3.6, accel: 4 }); }
+      const fin = new Map(rec.finalize().map(p => [p.t, p.l])), at = log.filter(p => p.t > 18000 && fin.has(p.t)); q = rec.quality().imu; clk = rec.clk;
+      L.push(rms(at.map(p => p.live - p.trueLean))); F.push(rms(at.map(p => fin.get(p.t) - p.trueLean)));
+    }
+    return { live: mean(L), fin: mean(F), q, clk };
+  };
+  const none = run(null), late = run({ every: 2000, ms: [180, 190] }), lost = run({ every: 4060, ms: [50, 190], lost: true }, false), f = r => `dal vivo ${r.live.toFixed(2)}°, a fine giro ${r.fin.toFixed(2)}°`;
+  check('pagina che si blocca: la piega è quella di un giro senza blocchi', late.live < none.live * 1.15 && late.fin < none.fin * 1.15, `${f(late)}; senza blocchi ${f(none)}`);
+  check('pagina che si blocca: contati, e nessuna lettura persa', late.q.gaps > 25 && late.q.late >= late.q.gaps - 1 && late.q.lost_s < 0.3, `${late.q.gaps} blocchi, ${late.q.late} solo in ritardo, ${late.q.lost_s} s persi`);
+  check('letture perse davvero: riconosciute, e il tempo si recupera', lost.q.gaps > 10 && lost.q.late <= 1 && lost.q.lost_s > 1 && lost.fin < none.fin * 1.5, `${lost.q.gaps} blocchi, ${lost.q.late} in ritardo, ${lost.q.lost_s} s persi; ${f(lost)}`);
+  check('senza blocchi l\'orologio delle letture non tocca niente', none.q.gaps === 0 && none.clk.late === 0 && Math.abs(none.clk.T - 1000 / 60) < 0.01, `passo ${none.clk.T.toFixed(3)} ms`);
+  // un telefono che cambia passo a metà giro (risparmio energetico: da 60 a 30 letture al secondo): si rimisura, non lo si scambia per un ritardo
+  clock.reset(); setSeed(5); const { rec } = makeRun({}); let t = 0; const out = []; for (let i = 0; i < 900; i++) out.push(t - rec.pace(t += i < 300 ? 1000 / 60 : 1000 / 30));
+  check('passo dei sensori che cambia: misurato di nuovo', Math.abs(rec.clk.T - 1000 / 30) < 0.5 && out.slice(-300).every(d => Math.abs(d) < 1e-6 || d <= 0), `${rec.clk.T.toFixed(1)} ms`);
+}
+
 const fails = results.filter(r => !r.ok);
 console.log(`\n${results.length - fails.length}/${results.length} controlli superati`);
 process.exit(fails.length ? 1 : 0);

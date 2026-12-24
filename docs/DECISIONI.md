@@ -64,6 +64,10 @@ Le più recenti in fondo.
 | Senza calibrazione si parte lo stesso; l'avvio resta un tocco | Si calibra da sola. Il permesso dei sensori su iPhone chiede un tocco: niente avvio automatico, ma i minuti fermi si tagliano. |
 | Frase guida: "Un grado alla volta" | Criterio per decidere cosa mostrare: ogni schermata dice di quanto sei migliorato, o dove. Non uno slogan da stampare ovunque. |
 | Nome Piega anche all'estero, con riga descrittiva nella lingua di chi legge | L'italiano in moto è un titolo di merito; i concorrenti hanno nomi inglesi con "lean". Da verificare prima di registrare marchio e dominio: esiste un marchio svizzero di diffusori audio "Piega". |
+| **Tema scuro a scelta, chiaro di base** (24/12/2026) | Richiesta del proprietario. Il foglio chiaro è l'identità dell'app e non cambia da solo sul telefono di chi la usa già: Impostazioni, Aspetto: Chiaro, Scuro, Come il telefono. Lo scuro è lo stesso foglio su carta nera, 3D compreso; l'immagine del riepilogo resta chiara. |
+| **Cinque lingue: italiano, inglese, tedesco, francese, spagnolo** (24/12/2026) | Richiesta del proprietario («tutte le lingue che conviene aggiungere»). Sono quelle dei cinque mercati della moto più grandi d'Europa (immatricolazioni ACEM 2025: Italia 331.634, Spagna 242.580, Francia 179.225, Germania 159.764, Regno Unito circa 89.600). Ogni lingua in più è un dizionario da tenere aggiornato a ogni frase nuova: se ne aggiunge un'altra quando c'è chi la usa. |
+| La lingua è quella del telefono, si cambia in Impostazioni e nella pagina di accesso | Chi arriva da un link non deve cercare niente. Se il telefono è in un'altra lingua ancora, inglese. |
+| Il backoffice resta in italiano; le unità restano km/h e metri | Il backoffice lo usa solo il proprietario. Le miglia servirebbero solo nel Regno Unito: si vedrà se qualcuno le chiede. |
 
 ## Tecniche
 
@@ -88,7 +92,11 @@ Le più recenti in fondo.
 | Three.js in `vendor/`, fuori da `SHELL` (22/12/2026) | 173 kB compressi che servono solo a chi apre il replay 3D: si scarica alla prima apertura e poi resta in cache. |
 | Ogni pubblicazione cambia `CACHE` in `sw.js` | Altrimenti i telefoni restano sulla versione vecchia. |
 | Prima di ricalcolare un giro salvato, copia in `ride_tracks_backup` | Si può tornare indietro. |
-| Analisi AI da istruttore di guida sportiva, senza riferimenti alla sicurezza (18/12/2026) | Il proprietario vuole migliorare la guida sportiva; su strada si tiene conto solo che non tutte le curve si possono fare forte (si giudicano le più impegnate, una curva lenta non è un errore). |
+| **Il coach è un calcolo, non un'AI** (24/12/2026, v46) | Richiesta del proprietario. Le analisi AI aspettavano minuti, a volte non arrivavano (il server le chiudeva a 150 s) e ogni volta dicevano altro. I conti danno sempre la stessa risposta agli stessi dati, subito e senza rete, e di ogni frase si vede il numero da cui viene. Resta l'impostazione da istruttore di guida sportiva: si giudicano solo le curve impegnate, una curva lenta non è un errore. |
+| Il coach dice «ti limita» solo se è probabile almeno all'80% | Tre curve corrette su dieci possono essere un caso. Un consiglio sbagliato toglie fiducia a tutti gli altri: meglio «poche curve» che un'accusa a vuoto (0 falsi limiti su 420 giudizi col pilota pulito simulato). |
+| **Un esercizio alla volta**, con un obiettivo vicino, seguito giro dopo giro | È quello che l'AI non faceva: sapere se il consiglio di prima è servito. Raggiunto con due giri buoni di fila; dopo quattro senza cambiamenti si allena in un altro modo, dopo otto si passa ad altro. |
+| Gli appunti del coach in una tabella a parte, che legge solo chi ha guidato | Un giro pubblico lo vede chiunque: che cosa ti limita no. |
 | Calibrazione in passi separati, con l'esito di ognuno (18/12/2026) | Prima i passi partivano di seguito e non si capiva cosa era stato rilevato. |
 | Telefono sullo sterzo: mediana delle rotazioni da fermi; il passo «gira il manubrio» conta di più (18/12/2026) | Da fermi si muove anche la moto (asse verticale): la media sbagliava (18/12 mattina 6,8° contro 20,3° del passo). |
 | Quota d'imbardata nel rollio solo per il giro, mai riportata né usata dal vivo | 17/12/2026: cambia da giro a giro sullo stesso telefono; verificata con le strade di OpenStreetMap invece che con una prova in moto. |
+| Traduzioni senza libreria: la chiave è la frase italiana intera | `$t` in `js/i18n.js`, 40 righe. Il codice resta leggibile in italiano, chi usa l'italiano non scarica niente, una frase che manca si vede in italiano invece di rompere la pagina. La frase va intera, coi suoi valori: a pezzi, in tedesco le parole non tornano al loro posto. |

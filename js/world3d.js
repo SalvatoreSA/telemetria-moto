@@ -9,12 +9,12 @@ import { between } from './path3d.js';
 import { loadTile, lonToX, latToY } from './mvt.js';
 import { terrainTile } from './terrain.js';
 import { Z, prepare, frame, tilesOf, netFor, fitPath, roadWidth, spline } from './roadfit.js';
+import { INK } from './theme.js';
+import { fmt1 } from './ui.js';
 
 const E = 4096, LEN = 2500, MARGIN = 500, SIDE = 320, RAD = Math.PI / 180;
 const LAYERS = ['transportation', 'water', 'place', 'mountain_peak'];
 export const CREDIT = '© OpenStreetMap, OpenFreeMap, Mapterhorn';
-// i colori della carta (css/app.css, :root): il 3D non legge le variabili
-export const INK = { paper: '#f7f7f4', text: '#111214', muted: '#66686d', grid: '#e0e0da', tick: '#c4c4be', tick2: '#8f9196', left: '#1c66d0', right: '#a85200', max: '#ff2a3d', road: '#b9bbb9', other: '#e3e3de', side: '#ecece7', line: '#ffffff', water: '#dfe5ea' };
 const ROADS = /^(motorway|trunk|primary|secondary|tertiary|minor|service|track|raceway|busway)$/;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 
@@ -179,8 +179,8 @@ export class World {
     // il bordo è un righello: una tacca ogni 10 m, lunga ogni 100 coi chilometri del giro
     { const Q = quads(), N = quads(); every(10, (d, k) => {
       const a = at(d - 0.04) || at(d), b = at(d + 0.04) || a; if (!a || a.lv > 0) return; const L = k % 10 ? 0.55 : 1.7; for (const s of [-1, 1]) Q.put(on(a, s * (a.w + 0.04), 0.012), on(a, s * (a.w + L), 0.012), on(b, s * (b.w + L), 0.012), on(b, s * (b.w + 0.04), 0.012));
-      if (k % 10) return; const t = (d / 1000).toFixed(1).replace('.', ','), W = 0.52, H = 1.5; let x = 0.55; const e = at(d + 0.35), f = at(d + 0.35 + H); if (!e || !f) return;
-      for (const c of t) { const u = GLYPH.indexOf(c), w = c === ',' ? W * 0.55 : W; N.put(on(e, a.w + x, 0.015), on(e, a.w + x + w, 0.015), on(f, a.w + x + w, 0.015), on(f, a.w + x, 0.015)); const pad = c === ',' ? 0.225 : 0; N.uv.push((u + pad) / 11, 0, (u + 1 - pad) / 11, 0, (u + 1 - pad) / 11, 1, (u + pad) / 11, 1); x += w; }
+      if (k % 10) return; const t = fmt1(d / 1000), W = 0.52, H = 1.5; let x = 0.55; const e = at(d + 0.35), f = at(d + 0.35 + H); if (!e || !f) return;
+      for (const c of t) { const u = GLYPH.indexOf(c), dot = c === ',' || c === '.', w = dot ? W * 0.55 : W; N.put(on(e, a.w + x, 0.015), on(e, a.w + x + w, 0.015), on(f, a.w + x + w, 0.015), on(f, a.w + x, 0.015)); const pad = dot ? 0.225 : 0, G = GLYPH.length; N.uv.push((u + pad) / G, 0, (u + 1 - pad) / G, 0, (u + 1 - pad) / G, 1, (u + pad) / G, 1); x += w; }
     }); Q.mesh(M.tick); N.mesh(M.text); }
     // ventaglio: ogni 4 m un'asta inclinata dei gradi misurati lì; fra un'asta e l'altra un velo
     const f = new T.Group(), Q = quads(), V = quads(), H = 1.35, cL = new T.Color(INK.left), cR = new T.Color(INK.right), tip = (q, r, h) => { const s = Math.sin(q.l * RAD), c = Math.cos(q.l * RAD); return [q.x + q.rx * (q.o + s * h + c * r), q.y + 0.03 + c * h - s * r, q.z + q.rz * (q.o + s * h + c * r)]; }; f.k = p.k;
@@ -271,7 +271,7 @@ export class World {
         const [tx, ty] = key.split('/').map(Number), [a, b] = this.F.toXZ(tx * E, ty * E), [c1, d1] = this.F.toXZ((tx + 1) * E, (ty + 1) * E), k = (c1 - a) / E; if (c1 < x0 || a > x0 + W || d1 < z0 || b > z0 + W) continue;
         g.save(); g.setTransform(k, 0, 0, (d1 - b) / E, a - x0, b - z0); g.beginPath(); g.rect(0, 0, E, E); g.clip();
         g.fillStyle = INK.water; for (const f of t.water?.feats || []) if (f.type === 3) g.fill(rings(f.g), 'evenodd');
-        for (const f of t.transportation?.feats || []) { if (f.type !== 2 || !ROADS.test(f.p.class)) continue; g.strokeStyle = f.p.class === 'track' || f.p.class === 'service' ? '#e0e0da' : INK.tick; g.lineWidth = Math.max(2.4, roadWidth(f.p.class, f.p.oneway || 0, f.p.ramp) * 0.8) / k; g.stroke(rings(f.g, false)); }
+        for (const f of t.transportation?.feats || []) { if (f.type !== 2 || !ROADS.test(f.p.class)) continue; g.strokeStyle = f.p.class === 'track' || f.p.class === 'service' ? INK.track : INK.tick; g.lineWidth = Math.max(2.4, roadWidth(f.p.class, f.p.oneway || 0, f.p.ramp) * 0.8) / k; g.stroke(rings(f.g, false)); }
         g.restore();
       }
       const line = (a, b, col, w) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); let d = -1e9, sg = -1; for (let i = a; i <= b; i++) { if (A.cum[i] - d < 2.5 && i !== b && A.seg[i] === sg) continue; d = A.cum[i]; if (A.seg[i] !== sg) g.moveTo(A.x[i] - x0, A.z[i] - z0); else g.lineTo(A.x[i] - x0, A.z[i] - z0); sg = A.seg[i]; } g.stroke(); };
@@ -282,17 +282,17 @@ export class World {
     c.save(); c.beginPath(); c.rect(X, Y, size, size); c.clip(); c.fillStyle = INK.paper; c.fillRect(X, Y, size, size); c.drawImage(m.cv, X + h - (p.x - m.x + W / 2) * k, Y + h - (p.z - m.z + W / 2) * k, W * k, W * k);
     c.translate(X + h, Y + h); c.rotate(p.hd); c.beginPath(); c.moveTo(0, -7.5 * u); c.lineTo(5 * u, 5.6 * u); c.lineTo(0, 2.8 * u); c.lineTo(-5 * u, 5.6 * u); c.closePath(); c.fillStyle = INK.text; c.strokeStyle = INK.paper; c.lineWidth = 2.6 * u; c.stroke(); c.fill(); c.restore();
     c.save(); c.strokeStyle = INK.tick; c.lineWidth = u; c.strokeRect(X + u / 2, Y + u / 2, size - u, size - u);
-    const px = X + 8 * u, py = Y + size - 8 * u, b = 100 * k; c.fillStyle = 'rgba(247,247,244,.86)'; c.fillRect(px - 4 * u, py - 17 * u, b + 8 * u, 21 * u); c.fillStyle = c.strokeStyle = INK.text; c.lineWidth = 1.4 * u; c.beginPath(); c.moveTo(px, py - 4 * u); c.lineTo(px, py); c.lineTo(px + b, py); c.lineTo(px + b, py - 4 * u); c.stroke();
+    const px = X + 8 * u, py = Y + size - 8 * u, b = 100 * k; c.fillStyle = INK.veil; c.fillRect(px - 4 * u, py - 17 * u, b + 8 * u, 21 * u); c.fillStyle = c.strokeStyle = INK.text; c.lineWidth = 1.4 * u; c.beginPath(); c.moveTo(px, py - 4 * u); c.lineTo(px, py); c.lineTo(px + b, py); c.lineTo(px + b, py - 4 * u); c.stroke();
     c.font = `600 ${11 * u}px Archivo, "Arial Narrow", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText('100 m', px + b / 2, py - 5 * u); c.textAlign = 'right'; c.fillText('N', X + size - 7 * u, Y + 14 * u); c.restore();
   }
   // cosa si vede oltre alla strada: il ventaglio della piega e i cartelli alla corda
   show(fan, marks) { for (const f of this.fans) f.visible = fan; for (const m of this.marks) m.visible = marks; }
   dispose() { this.dead = true; this.M.text.map.dispose(); this.tiles.clear(); this.dems.clear(); this.gmemo.clear(); }
 }
-const NEAR = 5, GLYPH = '0123456789,';
+const NEAR = 5, GLYPH = '0123456789,.';      // in inglese il decimale è un punto
 // le cifre dei chilometri sul bordo della strada: una striscia sola per tutte
 function digits() {
-  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 11 * 64; c.height = 128; g.fillStyle = '#fff'; g.font = '700 128px Archivo, "Arial Narrow", sans-serif'; try { g.fontStretch = 'extra-condensed'; } catch {} g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = GLYPH.length * 64; c.height = 128; g.fillStyle = '#fff'; g.font = '700 128px Archivo, "Arial Narrow", sans-serif'; try { g.fontStretch = 'extra-condensed'; } catch {} g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   [...GLYPH].forEach((d, k) => g.fillText(d, k * 64 + 32, 112, 60)); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 const breathe = () => new Promise(r => setTimeout(r, 0));

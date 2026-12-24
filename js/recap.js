@@ -3,12 +3,15 @@
 import { readSketch } from './sketch.js';
 import { colorAt } from './map.js';
 import { fmtInt, fmt1 } from './ui.js';
+import { $t, LOCALE } from './i18n.js';
 
-export const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+const month = new Intl.DateTimeFormat(LOCALE, { month: 'long' }), monthYear = new Intl.DateTimeFormat(LOCALE, { month: 'long', year: 'numeric' });
+export const MONTHS = Array.from({ length: 12 }, (_, m) => month.format(new Date(2026, m, 1)));
 const two = n => String(n).padStart(2, '0');
 // Periodo di un giro nell'ora del telefono: '2026' oppure '2026-06'
 export const keyOf = (iso, month) => { const d = new Date(iso); return d.getFullYear() + (month ? '-' + two(d.getMonth() + 1) : ''); };
-export const periodName = k => (k.length > 4 ? `${MONTHS[+k.slice(5) - 1]} ${k.slice(0, 4)}` : k);
+export const monthName = k => (+k.slice(0, 4) === new Date().getFullYear() ? MONTHS[+k.slice(5) - 1] : periodName(k));      // un mese di quest'anno: l'anno non serve
+export const periodName = k => (k.length > 4 ? monthYear.format(new Date(+k.slice(0, 4), +k.slice(5) - 1, 1)) : k);
 const sum = a => a.reduce((x, y) => x + y, 0);
 const lean = r => Math.max(r.max_lean_left || 0, r.max_lean_right || 0);
 
@@ -76,14 +79,14 @@ export async function recapImage({ title, who, rides, s, roads, leanMax = 45 }) 
   // numeri
   g.fillStyle = INK; g.fillRect(M, 826, W - 2 * M, 2.5);
   const km = fmtInt(s.m / 1000), w = text(km, M, 1010, 210, { max: 400 }); text('km', M + w + 14, 1010, 70, { color: MUTED });
-  [[fmtInt(s.n), s.n === 1 ? 'giro' : 'giri'], [fmtInt(s.curves), 'curve'], s.score != null ? [fmt1(s.score), 'voto'] : null, roads ? [fmtInt(roads), roads === 1 ? 'strada bella' : 'strade belle'] : null].filter(Boolean).forEach(([v, l], k) => { const x = 650 + (k % 2) * 210, y = 916 + (k >> 1) * 102; const q = text(v, x, y, 74, { max: 130 }); text(l, x + q + 10, y, 25, { tight: false, color: MUTED, max: 200 - q }); });
+  [[fmtInt(s.n), s.n === 1 ? $t('giro') : $t('giri')], [fmtInt(s.curves), $t('curve')], s.score != null ? [fmt1(s.score), $t('voto')] : null, roads ? [fmtInt(roads), roads === 1 ? $t('strada bella') : $t('strade belle')] : null].filter(Boolean).forEach(([v, l], k) => { const x = 650 + (k % 2) * 210, y = 916 + (k >> 1) * 102; const q = text(v, x, y, 74, { max: 130 }); text(l, x + q + 10, y, 25, { tight: false, color: MUTED, max: 200 - q }); });
   // la scala della piega coi due massimi
   if (s.left || s.right) {
     const y = 1130, x = a => W / 2 + a / 60 * (W / 2 - M); g.lineWidth = 2;
     for (let a = -60; a <= 60; a += 10) { g.strokeStyle = a ? '#a9aaa8' : INK; g.beginPath(); g.moveTo(x(a), y - (a % 30 ? 9 : 16)); g.lineTo(x(a), y + 16); g.stroke(); }
     g.fillStyle = LEFT; g.fillRect(x(-s.left), y - 5, x(0) - x(-s.left), 10); g.fillStyle = RIGHT; g.fillRect(x(0), y - 5, x(s.right) - x(0), 10); g.fillStyle = MAX; for (const a of [-s.left, s.right]) if (a) g.fillRect(x(a) - 3.5, y - 26, 7, 52);
-    text(`${fmtInt(s.left)}°`, M, y + 116, 100, { color: LEFT }); text(`${fmtInt(s.right)}°`, W - M, y + 116, 100, { color: RIGHT, align: 'right' }); text(`piega massima${s.typ ? `, tipica ${fmtInt(s.typ)}°` : ''}`, W / 2, y + 100, 28, { tight: false, color: MUTED, align: 'center' });
+    text(`${fmtInt(s.left)}°`, M, y + 116, 100, { color: LEFT }); text(`${fmtInt(s.right)}°`, W - M, y + 116, 100, { color: RIGHT, align: 'right' }); text($t`piega massima${s.typ ? $t`, tipica ${fmtInt(s.typ)}°` : ''}`, W / 2, y + 100, 28, { tight: false, color: MUTED, align: 'center' });
   }
-  g.fillStyle = INK; g.fillRect(M, 1276, W - 2 * M, 2.5); text('Piega', M, 1326, 46); text([who, 'telemetria per moto'].filter(Boolean).join(' · '), W - M, 1322, 26, { tight: false, color: MUTED, align: 'right', max: 760 });
+  g.fillStyle = INK; g.fillRect(M, 1276, W - 2 * M, 2.5); text('Piega', M, 1326, 46); text([who, $t('telemetria per moto')].filter(Boolean).join(' · '), W - M, 1322, 26, { tight: false, color: MUTED, align: 'right', max: 760 });
   return new Promise(r => cv.toBlob(r, 'image/png'));
 }

@@ -1,5 +1,6 @@
 // Mappe con Leaflet: traccia colorata per velocità, piega o G.
 import { CARTO_KEY } from './config.js';
+import { $t } from './i18n.js';
 
 // Sfondo: con la chiave di CARTO la sua mappa chiara; senza, OpenStreetMap standard. Tutte e due in
 // bianco e nero con un filtro CSS (classe tiles; invertita nel cruscotto, che è nero). Niente "detectRetina" su OpenStreetMap: quadruplicherebbe le tile
@@ -54,8 +55,8 @@ export function legendControl(map) {
 }
 
 export const METRICS = {
-  speed: { label: 'Velocità', get: p => p.s, unit: 'km/h' },
-  lean: { label: 'Piega', get: p => Math.abs(p.l), unit: '°' },
+  speed: { label: $t('Velocità'), get: p => p.s, unit: 'km/h' },
+  lean: { label: $t('Piega'), get: p => Math.abs(p.l), unit: '°' },
   g: { label: 'G', get: p => Math.hypot(p.gx, p.gy), unit: 'G' },
 };
 

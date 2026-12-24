@@ -1,7 +1,7 @@
 // Registrazione: cruscotto di guida, allarme caduta, salvataggio. La preparazione è in start.js.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, curvesText, fmtDur, fmtKm, staleText, STALE_S, I, addFromShare } from '../ui.js';
+import { esc, go, toast, sheet, confirmBox, share, fmt1, fmtInt, curvesText, fmtDur, fmtKm, staleText, STALE_S, I, addFromShare, fmtTime } from '../ui.js';
 import { Recorder, finishStored, loadCalibration, loadGyroOrder } from '../recorder.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { Ghost, ghostRef } from '../ghost.js';
@@ -15,6 +15,7 @@ import { RIDER_COLORS } from '../map.js';
 import { startDiag, linkDiag } from '../diag.js';
 import { awake, keepAwake, releaseAwake, readyAwake } from '../awake.js';
 import { goBack } from '../app.js';
+import { $t, LOCALE } from '../i18n.js';
 
 // --------------------------------------------------------------- cruscotto
 // Orientamento fermo durante il giro. In piega forte il telefono "crede" di essere stato girato e il
@@ -86,7 +87,7 @@ export async function dashNotice(n) {
   const id = (n.url || '').split('/').pop();
   if (dash._grp && await dash._grp.hasAlert(id)) return true;
   const bad = /caduta/i.test(n.title || '');
-  dashNote(dash, `<b>${esc(n.title || 'Avviso')}</b><span>${esc(n.body || '')}</span><span class="row"><button class="btn sm" id="dnOk">Ho visto</button></span>`, { bad });
+  dashNote(dash, `<b>${esc(n.title || $t('Avviso'))}</b><span>${esc(n.body || '')}</span><span class="row"><button class="btn sm" id="dnOk">${$t('Ho visto')}</button></span>`, { bad });
   box.querySelector('#dnOk').onclick = () => { box.hidden = true; };
   if (bad) { try { navigator.vibrate && navigator.vibrate([600, 200, 600, 200, 600]); } catch {} }
   return true;
@@ -101,9 +102,9 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   const ghosts = ghost === 'off' ? null : ghostRider(ghost);
   dash.className = 'dash' + (session ? ' has-grp' : '') + (ghosts ? ' has-gh' : '');
   dash.innerHTML = cockpitHTML({
-    mode: session ? 'Gruppo' : 'Solo', ghost: !!ghosts,
-    bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">Cerco GPS…</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden>Solo GPS</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span>`,
-    acts: `${followToken ? `<button class="btn sm" id="shareLink">${I.share}<span>Link</span></button>` : ''}${canTalk ? '<button class="btn sm" id="talk"></button>' : ''}<button class="hold" id="stop"><i></i><span>${canTalk || followToken ? 'Tieni per fermare' : 'Tieni premuto per fermare'}</span></button>`,
+    mode: session ? $t('Gruppo') : $t('Solo'), ghost: !!ghosts,
+    bar: `<span><i class="dot" id="gpsDot"></i><span id="gpsTxt">${$t('Cerco GPS…')}</span></span><span class="num" id="clock">0:00</span><span id="liveTxt"><span class="pill" id="gpsOnly" hidden>${$t('Solo GPS')}</span> ${session || followToken ? '<span class="pill live">Live</span>' : ''}</span>`,
+    acts: `${followToken ? `<button class="btn sm" id="shareLink">${I.share}<span>Link</span></button>` : ''}${canTalk ? '<button class="btn sm" id="talk"></button>' : ''}<button class="hold" id="stop"><i></i><span>${canTalk || followToken ? $t('Tieni per fermare') : $t('Tieni premuto per fermare')}</span></button>`,
   });
   document.body.appendChild(dash);
   const releaseOrient = holdOrientation(dash);
@@ -112,7 +113,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   keepAwake({ moving: () => last?.s > 15, change: (yes, how) => diagLog?.event('schermo', [yes, how]) });
   // «Indietro» mentre si registra (basta un gesto col guanto) non porta via niente: si torna alla voce messa qui
   if (!history.state?.dash) history.pushState({ ...history.state, dash: 1 }, '', location.href);
-  const onPop = () => { if (!history.state || history.state.dash) return; history.forward(); toast('Il giro continua. Per fermarlo tieni premuto il pulsante in basso.', 4000); };
+  const onPop = () => { if (!history.state || history.state.dash) return; history.forward(); toast($t('Il giro continua. Per fermarlo tieni premuto il pulsante in basso.'), 4000); };
   window.addEventListener('popstate', onPop);
   // Interruzioni: con lo schermo spento o l'app in secondo piano il telefono ferma tutto (GPS,
   // sensori, rilevamento caduta, posizione live). Al ritorno lo si dice al pilota.
@@ -128,8 +129,8 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     const len = ms < 90000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
     const nb = dash.querySelector('#dnote');
     // non si copre un avviso importante (allarme di un amico): basta un messaggio breve
-    if (!nb || (!nb.hidden && !nb.classList.contains('ok'))) { toast(`Registrazione ferma per ${len}`, 5000); return; }
-    dashNote(dash, `<b>Registrazione ferma per ${len}</b><span>Lo schermo si è spento o Piega era in secondo piano: in quel tratto niente dati${crash ? ' e niente rilevamento caduta' : ''}${session || followToken ? ', e la tua posizione non è arrivata a chi ti segue' : ''}. Tieni Piega aperta sul supporto.</span><span class="row"><button class="btn sm" id="gapOk">Ok</button></span>`);
+    if (!nb || (!nb.hidden && !nb.classList.contains('ok'))) { toast($t`Registrazione ferma per ${len}`, 5000); return; }
+    dashNote(dash, `<b>${$t`Registrazione ferma per ${len}`}</b><span>${$t('Lo schermo si è spento o Piega era in secondo piano: in quel tratto mancano i dati.')}${crash ? ' ' + $t('Nemmeno il rilevamento caduta ha funzionato.') : ''}${session || followToken ? ' ' + $t('La tua posizione non è arrivata a chi ti segue.') : ''} ${$t('Tieni Piega aperta sul supporto.')}</span><span class="row"><button class="btn sm" id="gapOk">Ok</button></span>`);
     nb.querySelector('#gapOk').onclick = () => { nb.hidden = true; };
     try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
   }
@@ -161,8 +162,8 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     const st = fol.update(s.la, s.lo, s.s > 8 ? heading : null), say = t => { if (nar && !talk?.busy && !document.querySelector('.alarm')) speak(t); };
     road.route(fol.line, st.i); ui.route(st, heading);
     // fuori strada per qualche secondo: lo si dice una volta sola, finché non si rientra
-    if (st.begun && !st.on) { if (++lost === 4) say('Fuori percorso'); } else { if (lost >= 4 && st.on) say('Sei sul percorso'); lost = 0; }
-    if (st.end) { fol = null; say('Percorso finito'); clearRoute(); setTimeout(() => { road.route(null); ui.route(null); }, 20000); }
+    if (st.begun && !st.on) { if (++lost === 4) say($t('Fuori percorso')); } else { if (lost >= 4 && st.on) say($t('Sei sul percorso')); lost = 0; }
+    if (st.end) { fol = null; say($t('Percorso finito')); clearRoute(); setTimeout(() => { road.route(null); ui.route(null); }, 20000); }
   }
   // registrazione diagnostica: copia dei dati grezzi (calibrazione letta adesso, prima che il
   // registratore la aggiorni)
@@ -203,8 +204,8 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       const go1 = r.autoProgress, pill = el('gpsOnly');
       pill.hidden = r.sensorsActive && !!r.cal;
       if (!pill.hidden) {
-        pill.textContent = go1 ? `Mi calibro ${go1[0]}/${go1[1]}` : 'Solo GPS';
-        pill.title = go1 ? 'Vai dritto per qualche secondo: poi compaiono piega e forze G' : 'Sensori di movimento non attivi: niente piega, forze G e rilevamento caduta';
+        pill.textContent = go1 ? $t`Mi calibro ${go1[0]}/${go1[1]}` : $t('Solo GPS');
+        pill.title = go1 ? $t('Vai dritto per qualche secondo: poi compaiono piega e forze G') : $t('Sensori di movimento non attivi: niente piega, forze G e rilevamento caduta');
       }
       // posizione live: ogni 10 s durante le uscite, ogni 15 s in solitaria
       const now = Date.now();
@@ -215,12 +216,12 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
       }
     },
     onState: st => {
-      if (st.autocal) { toast(st.autocal === 'new' ? 'Calibrato: da adesso misuro la piega' : 'Il telefono si è spostato: mi sono ricalibrato', 4000); return; }
+      if (st.autocal) { toast(st.autocal === 'new' ? $t('Calibrato: da adesso misuro la piega') : $t('Il telefono si è spostato: mi sono ricalibrato'), 4000); return; }
       const acc = st.accuracy;
       if (st.gpsError) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = st.gpsError; return; }
       if (acc != null) {
         el('gpsDot').className = 'dot ' + (acc <= 10 ? 'ok' : acc <= 30 ? 'mid' : '');
-        el('gpsTxt').textContent = acc > 50 ? 'GPS debole' : `GPS ±${Math.round(acc)} m`;
+        el('gpsTxt').textContent = acc > 50 ? $t('GPS debole') : `GPS ±${Math.round(acc)} m`;
       }
     },
     onCrash: () => crashAlarm({ rec, session, notifyIds, followToken }),
@@ -230,7 +231,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
   dash._grp = grp;
   // voce: coi compagni dell'uscita, o con chi segue il link
   talk = canTalk ? radioButton(dash.querySelector('#talk'), {
-    make: onChange => new Radio({ channel: api.voiceChannel(session ? { session_id: session.id } : { token: followToken }), uid: me.id, name: me.profile?.display_name || 'Pilota', onChange }),
+    make: onChange => new Radio({ channel: api.voiceChannel(session ? { session_id: session.id } : { token: followToken }), uid: me.id, name: me.profile?.display_name || $t('Pilota'), onChange }),
     onPeople: list => { if (grp) grp.voice(); else dash.querySelector('#glist').innerHTML = list.map(voiceItem).join(''); },
   }) : null;
   if (radio) talk?.on();
@@ -255,7 +256,7 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     dim = awake() ? 0 : dim + 1;
     if (!dim) { if (mine) nb.hidden = true; return; }
     if (dim < 3 || told || !nb.hidden || document.visibilityState !== 'visible') return;
-    dashNote(dash, `<b>Lo schermo può spegnersi</b><span>E a schermo spento la registrazione si ferma. Se «Riprova» non basta, ${addFromShare ? 'in Impostazioni, Schermo e luminosità, metti Blocco automatico su Mai' : 'allunga lo spegnimento automatico nelle impostazioni del telefono'}.</span><span class="row"><button class="btn sm primary" id="awTry">Riprova</button><button class="btn sm" id="awOk">Ho visto</button></span>`, { k: 'schermo' });
+    dashNote(dash, `<b>${$t('Lo schermo può spegnersi')}</b><span>${addFromShare ? $t('E a schermo spento la registrazione si ferma. Se «Riprova» non basta, in Impostazioni, Schermo e luminosità, metti Blocco automatico su Mai.') : $t('E a schermo spento la registrazione si ferma. Se «Riprova» non basta, allunga lo spegnimento automatico nelle impostazioni del telefono.')}</span><span class="row"><button class="btn sm primary" id="awTry">${$t('Riprova')}</button><button class="btn sm" id="awOk">${$t('Ho visto')}</button></span>`, { k: 'schermo' });
     nb.querySelector('#awTry').onclick = () => { nb.hidden = true; dim = 0; };
     nb.querySelector('#awOk').onclick = () => { nb.hidden = told = true; };
   };
@@ -266,11 +267,11 @@ export async function startRide(app, { session, shareLive, crash, diag, notifyId
     if (now - beat > 15000 && document.visibilityState === 'visible' && !hiddenAt) interrupted(now - beat);
     beat = now; sleepy();
     const quiet = rec.lastFix ? performance.now() - rec.lastFix.t : 0;
-    if (quiet > 6000) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = `GPS perso da ${quiet < 90000 ? Math.round(quiet / 1000) + ' s' : Math.round(quiet / 60000) + ' min'}`; }
+    if (quiet > 6000) { el('gpsDot').className = 'dot'; el('gpsTxt').textContent = $t`GPS perso da ${quiet < 90000 ? Math.round(quiet / 1000) + ' s' : Math.round(quiet / 60000) + ' min'}`; }
   }, 1000);
   await idb.setMeta('rec', { t0: rec.t0, active: true, owner: me.id, session_id: session?.id || null, session: session && { id: session.id, name: session.name, group_id: session.group_id, groups: session.groups }, shareLive, crash, diag: !!diag, notifyIds, followToken, ghost, voice, radio, route: !!route });
 
-  if (followToken) el('shareLink').onclick = () => share({ title: 'Dove sono', text: `Segui il mio giro in moto su Piega`, url: location.origin + location.pathname + '#/segui/' + followToken });
+  if (followToken) el('shareLink').onclick = () => share({ title: $t('Dove sono'), text: $t`Segui il mio giro in moto su Piega`, url: location.origin + location.pathname + '#/segui/' + followToken });
 
   // Stop: tenere premuto 1,5 s per evitare tocchi accidentali con i guanti
   const stopBtn = el('stop'), fill = stopBtn.querySelector('i');
@@ -313,7 +314,7 @@ function groupTracker(dash, session, road, inVoice) {
   api.groupMembers(session.group_id).then(m => {
     members = m; m.forEach((x, i) => { colorOf[x.user_id] = RIDER_COLORS[i % RIDER_COLORS.length]; }); draw();
   }).catch(() => {});
-  const nameOf = p => p.profiles?.display_name || members.find(m => m.user_id === p.user_id)?.profiles?.display_name || 'Compagno';
+  const nameOf = p => p.profiles?.display_name || members.find(m => m.user_id === p.user_id)?.profiles?.display_name || $t('Compagno');
   const kmTxt = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${fmt1(m / 1000)} km`;
   const arrow = deg => `<svg class="arrow" viewBox="0 0 24 24" style="transform:rotate(${Math.round(deg)}deg)" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="currentColor"/></svg>`;
 
@@ -330,8 +331,8 @@ function groupTracker(dash, session, road, inVoice) {
     if (al) {
       const d = mine && al.lat != null ? dist(mine.la, mine.lo, al.lat, al.lon) : null;
       box.hidden = false;
-      box.innerHTML = `<b>${esc(al.profiles?.display_name || 'Un compagno')} potrebbe essere caduto</b><span>${d != null ? kmTxt(d) + ' da te · ' : ''}${new Date(al.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
-        <span class="row">${al.lat != null ? `<button class="btn sm" id="alSee">Vedi sulla mappa</button><a class="btn sm primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${al.lat},${al.lon}">Portami lì</a>` : ''}</span>`;
+      box.innerHTML = `<b>${$t`${esc(al.profiles?.display_name || $t('Un compagno'))} potrebbe essere caduto`}</b><span>${d != null ? $t`${kmTxt(d)} da te` + ' · ' : ''}${fmtTime(al.created_at)}</span>
+        <span class="row">${al.lat != null ? `<button class="btn sm" id="alSee">${$t('Vedi sulla mappa')}</button><a class="btn sm primary" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${al.lat},${al.lon}">${$t('Portami lì')}</a>` : ''}</span>`;
       const see = q('#alSee');
       if (see) see.onclick = () => road.overview([[al.lat, al.lon]]);
       if (!warned.has(al.id)) {
@@ -346,7 +347,7 @@ function groupTracker(dash, session, road, inVoice) {
       if (age < 60 || (p.speed || 0) < 10 || quiet.has(p.user_id)) continue;
       if (!q('#dnote').hidden) continue;                 // riquadro occupato: lo si dirà appena si libera
       quiet.add(p.user_id);
-      const nb = dashNote(dash, `<b>${esc(nameOf(p))} ${staleText(p.updated_at)}</b><span>Stava andando a ${fmtInt(p.speed)} km/h${d != null ? `, ultima posizione a ${kmTxt(d)} da te` : ''}. Può avere l'app chiusa o lo schermo spento, o essere senza rete.</span><span class="row"><button class="btn sm" id="qSee">Vedi sulla mappa</button><button class="btn sm" id="qOk">Ok</button></span>`);
+      const nb = dashNote(dash, `<b>${esc(nameOf(p))} ${staleText(p.updated_at)}</b><span>${$t`Stava andando a ${fmtInt(p.speed)} km/h${d != null ? $t`, ultima posizione a ${kmTxt(d)} da te` : ''}. Può avere l'app chiusa o lo schermo spento, o essere senza rete.`}</span><span class="row"><button class="btn sm" id="qSee">${$t('Vedi sulla mappa')}</button><button class="btn sm" id="qOk">Ok</button></span>`);
       nb.querySelector('#qOk').onclick = () => { nb.hidden = true; };
       nb.querySelector('#qSee').onclick = () => { nb.hidden = true; road.overview([[p.lat, p.lon]]); };
       try { navigator.vibrate && navigator.vibrate(200); } catch {}
@@ -358,7 +359,7 @@ function groupTracker(dash, session, road, inVoice) {
         <span class="marker-dot" style="background:${colorOf[p.user_id] || '#fff'}"></span><b>${esc(nameOf(p))}</b>${of(p.user_id) ? (of(p.user_id).muted ? I.micoff : I.mic) : ''}
         <span class="gd">${rel != null ? arrow(rel) : ''}${d != null ? kmTxt(d) : '–'}</span></div>`).join('')
       + (list.length > 3 ? `<div class="gitem more">+${list.length - 3}</div>` : '')
-      + (!list.length ? `<div class="gitem none">${closed ? 'Uscita chiusa' : 'Nessun compagno in giro'}</div>` : '')
+      + (!list.length ? `<div class="gitem none">${closed ? $t('Uscita chiusa') : $t('Nessun compagno in giro')}</div>` : '')
       + vo.filter(v => !top.some(t => t.p.user_id === v.uid)).slice(0, 4).map(voiceItem).join('');
     road.others(list.map(({ p, age }) => ({ id: p.user_id, lat: p.lat, lon: p.lon, color: colorOf[p.user_id] || '#fff', name: nameOf(p), stale: age > STALE_S })));
   }
@@ -373,7 +374,7 @@ function groupTracker(dash, session, road, inVoice) {
     else if (pos && !closed && alone++ % 3 === 0) {
       const s = await api.getSession(session.id).catch(() => undefined);
       if (s === undefined) alone = 0;                    // niente rete: si richiede al prossimo giro
-      else if (!s || s.ended_at) { closed = true; toast('L\'uscita è stata chiusa: non vi vedete più sulla mappa. Il tuo giro continua.', 8000); }
+      else if (!s || s.ended_at) { closed = true; toast($t('L\'uscita è stata chiusa: non vi vedete più sulla mappa. Il tuo giro continua.'), 8000); }
     }
     if (al) alerts = al.filter(a => a.user_id !== me.id);
     draw();
@@ -431,7 +432,7 @@ function ghostRider(sel) {
 }
 function ghostSummary(g) {
   const t = Math.abs(g.gap);
-  return `<div class="vote-sum"><b>${t < 60 ? fmt1(t) + ' s' : fmtDur(t)}</b><p>di ${g.gap >= 0 ? 'vantaggio' : 'ritardo'} sul fantasma in ${fmtKm(g.meters)} km di strada in comune, soste escluse${g.curves ? `. Più svelto in ${curvesText(g.faster)} su ${g.curves}` : ''}.</p></div>`;
+  return `<div class="vote-sum"><b>${t < 60 ? fmt1(t) + ' s' : fmtDur(t)}</b><p>${g.gap >= 0 ? $t`di vantaggio sul fantasma in ${fmtKm(g.meters)} km di strada in comune, soste escluse.` : $t`di ritardo sul fantasma in ${fmtKm(g.meters)} km di strada in comune, soste escluse.`}${g.curves ? ' ' + $t`Più svelto in ${curvesText(g.faster)} su ${g.curves}.` : ''}</p></div>`;
 }
 
 // Giro finito senza salvarlo: si torna dove si era prima della partenza (chi ha ripreso un giro interrotto è già lì)
@@ -446,23 +447,23 @@ async function saveDialog({ t0, samples, session, quality = null, ghost = null }
   const lastBike = localStorage.getItem('piega_bike');
   if (samples.length < 20) {
     await idb.clearChunks(); await idb.delMeta('rec');
-    toast('Giro troppo corto: non salvato.');
+    toast($t('Giro troppo corto: non salvato.'));
     return leave();
   }
   const d = new Date(t0);
-  const defTitle = session ? session.name : `Giro del ${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}`;
+  const defTitle = session ? session.name : $t`Giro del ${d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long' })}`;
   const st = stats(samples), lean = Math.max(st.max_lean_left, st.max_lean_right);
-  sheet(`<form id="sv" class="stack"><h2>Salva il giro</h2>
-    <p class="sub">${[`${fmtKm(st.distance_m)} km`, fmtDur(st.duration_s), lean >= 1 && `piega ${fmtInt(st.max_lean_left)}° a sinistra, ${fmtInt(st.max_lean_right)}° a destra`].filter(Boolean).join(' · ')}</p>
+  sheet(`<form id="sv" class="stack"><h2>${$t('Salva il giro')}</h2>
+    <p class="sub">${[`${fmtKm(st.distance_m)} km`, fmtDur(st.duration_s), lean >= 1 && $t`piega ${fmtInt(st.max_lean_left)}° a sinistra, ${fmtInt(st.max_lean_right)}° a destra`].filter(Boolean).join(' · ')}</p>
     ${ghost ? ghostSummary(ghost) : ''}
-    <label class="f">Titolo<input type="text" id="tt" maxlength="100" value="${esc(defTitle)}"></label>
-    ${session ? '<p class="small muted">Il giro sarà visibile a tutto il gruppo.</p>' : `<label class="f">Chi può vederlo<select id="vis"><option value="private">Solo io (posso condividerlo dopo)</option><option value="public">Pubblico: chiunque lo trova in Esplora</option></select></label>`}
-    ${bikes.length ? `<label class="f">Moto<select id="bk">${bikes.map((b, i) => `<option value="${b.id}" ${lastBike === b.id || (!bikes.some(x => x.id === lastBike) && lastBike !== 'none' && !i) ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}<option value="" ${lastBike === 'none' ? 'selected' : ''}>Nessuna di queste</option></select></label>` : ''}
-    ${cutMin ? `<p class="small muted">Ho tolto ${cutMin} ${cutMin === 1 ? 'minuto' : 'minuti'} da fermo all'inizio e alla fine.</p>` : ''}
-    <div class="row end"><button type="button" class="btn danger" id="drop">Scarta</button><button class="btn primary grow">Salva</button></div></form>`,
+    <label class="f">${$t('Titolo')}<input type="text" id="tt" maxlength="100" value="${esc(defTitle)}"></label>
+    ${session ? `<p class="small muted">${$t('Il giro sarà visibile a tutto il gruppo.')}</p>` : `<label class="f">${$t('Chi può vederlo')}<select id="vis"><option value="private">${$t('Solo io (posso condividerlo dopo)')}</option><option value="public">${$t('Pubblico: chiunque lo trova in Esplora')}</option></select></label>`}
+    ${bikes.length ? `<label class="f">${$t('Moto')}<select id="bk">${bikes.map((b, i) => `<option value="${b.id}" ${lastBike === b.id || (!bikes.some(x => x.id === lastBike) && lastBike !== 'none' && !i) ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}<option value="" ${lastBike === 'none' ? 'selected' : ''}>${$t('Nessuna di queste')}</option></select></label>` : ''}
+    ${cutMin ? `<p class="small muted">${cutMin === 1 ? $t('Ho tolto un minuto da fermo all\'inizio e alla fine.') : $t`Ho tolto ${cutMin} minuti da fermo all'inizio e alla fine.`}</p>` : ''}
+    <div class="row end"><button type="button" class="btn danger" id="drop">${$t('Scarta')}</button><button class="btn primary grow">${$t('Salva')}</button></div></form>`,
     (el, close) => {
       el.querySelector('#drop').onclick = async () => {
-        if (!(await confirmBox('Scartare il giro? Non si potrà recuperare.', 'Scarta', true))) return;
+        if (!(await confirmBox($t('Scartare il giro? Non si potrà recuperare.'), $t('Scarta'), true))) return;
         await idb.clearChunks(); await idb.delMeta('rec'); close(); leave();
       };
       el.querySelector('#sv').onsubmit = async e => {
@@ -476,7 +477,7 @@ async function saveDialog({ t0, samples, session, quality = null, ghost = null }
         await linkDiag(recT0, id, ride.title).catch(() => {});
         await idb.clearChunks(); await idb.delMeta('rec');
         close();
-        toast(navigator.onLine ? 'Giro salvato' : 'Salvato sul telefono: verrà caricato appena c\'è rete.');
+        toast(navigator.onLine ? $t('Giro salvato') : $t('Salvato sul telefono: verrà caricato appena c\'è rete.'));
         // la pagina del giro si apre già col confronto contro il fantasma (rides.js)
         if (ghost && ghost.refs.length === 1) sessionStorage.setItem('piega_cmp', id + '|' + ghost.refs[0]);
         go('#/giro/' + id, { replace: starting() });       // al posto della partenza: Indietro non riporta a «Via»
@@ -498,8 +499,8 @@ export async function checkInterrupted() {
   const stopLive = () => { if (meta.shareLive || meta.session_id) api.stopPosition().catch(() => {}); };
   // l'uscita di gruppo in cui si era: se la rete non c'è o non risponde vale quella di quando si è partiti
   const outing = async () => (meta.session_id ? api.soon(api.getSession(meta.session_id), meta.session || null) : null);
-  sheet(`<h2>Registrazione interrotta</h2><p>Il giro iniziato ${new Date(meta.t0).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} non è stato fermato: i dati fino all'interruzione ci sono.</p>
-    <div class="stack"><button class="btn primary" id="res">Riprendi a registrare</button><button class="btn" id="sav">Fermalo e salvalo</button><button class="btn danger" id="dis">Scartalo</button></div>`,
+  sheet(`<h2>${$t('Registrazione interrotta')}</h2><p>${$t`Il giro iniziato ${new Date(meta.t0).toLocaleString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} non è stato fermato: i dati fino all'interruzione ci sono.`}</p>
+    <div class="stack"><button class="btn primary" id="res">${$t('Riprendi a registrare')}</button><button class="btn" id="sav">${$t('Fermalo e salvalo')}</button><button class="btn danger" id="dis">${$t('Scartalo')}</button></div>`,
     (el, close) => {
       el.querySelector('#res').onclick = async () => {
         keepAwake(); close();
@@ -513,7 +514,7 @@ export async function checkInterrupted() {
         saveDialog({ t0: meta.t0, samples: finishStored(chunks.flat()), session });
       };
       el.querySelector('#dis').onclick = async () => {
-        if (!(await confirmBox('Scartare il giro interrotto?', 'Scarta', true))) return;
+        if (!(await confirmBox($t('Scartare il giro interrotto?'), $t('Scarta'), true))) return;
         await idb.clearChunks(); await idb.delMeta('rec'); close(); stopLive(); offDash();
       };
     });
@@ -533,7 +534,7 @@ export function crashAlarm({ rec, session, notifyIds, followToken, test }) {
   box.className = 'alarm'; box.setAttribute('role', 'alertdialog');
   let left = 30, done = false;
   let ctx = null; try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
-  box.innerHTML = `<h1>${test ? 'Prova allarme' : 'Sei caduto?'}</h1><div class="count" id="cnt">${left}</div><p>${test ? 'È solo una prova: allo zero non viene avvisato nessuno.' : (session ? 'Allo zero avviso il gruppo con la tua posizione.' : (notifyIds && notifyIds.length ? 'Allo zero avviso le persone che hai scelto, con la tua posizione.' : 'Non hai scelto nessuno da avvisare: allo zero non parte nessun avviso.'))}</p><button class="cancel" id="ok">STO BENE</button>`;
+  box.innerHTML = `<h1>${test ? $t('Prova allarme') : $t('Sei caduto?')}</h1><div class="count" id="cnt">${left}</div><p>${test ? $t('È solo una prova: allo zero non viene avvisato nessuno.') : (session ? $t('Allo zero avviso il gruppo con la tua posizione.') : (notifyIds && notifyIds.length ? $t('Allo zero avviso le persone che hai scelto, con la tua posizione.') : $t('Non hai scelto nessuno da avvisare: allo zero non parte nessun avviso.')))}</p><button class="cancel" id="ok">${$t('STO BENE')}</button>`;
   document.body.appendChild(box);
   const tick = setInterval(async () => {
     left--; box.querySelector('#cnt').textContent = left;
@@ -541,29 +542,29 @@ export function crashAlarm({ rec, session, notifyIds, followToken, test }) {
     if (ctx) beep(ctx);
     if (left <= 0 && !done) { done = true; clearInterval(tick); send(); }
   }, 1000);
-  box.querySelector('#ok').onclick = () => { done = true; clearInterval(tick); rec?.diag && rec.diag.event('alarm', 'cancel'); box.remove(); ctx && ctx.close(); toast('Allarme annullato'); };
+  box.querySelector('#ok').onclick = () => { done = true; clearInterval(tick); rec?.diag && rec.diag.event('alarm', 'cancel'); box.remove(); ctx && ctx.close(); toast($t('Allarme annullato')); };
 
   async function send() {
     ctx && ctx.close();
     rec?.diag && rec.diag.event('alarm', test ? 'test' : 'sent');
-    if (test) { box.remove(); toast('Prova finita: nessun avviso inviato.'); return; }
+    if (test) { box.remove(); toast($t('Prova finita: nessun avviso inviato.')); return; }
     const p = rec?.pos || [null, null];
     // stesso id a ogni tentativo: dopo una caduta la rete può mancare, si riprova finché non parte
     const id = crypto.randomUUID();
     let retry = null;
     const attempt = async () => {
-      box.innerHTML = '<h1>Invio avviso…</h1>';
+      box.innerHTML = $t('<h1>Invio avviso…</h1>');
       try {
         const { result } = await api.raiseAlert({ id, session_id: session?.id, lat: p[0], lon: p[1], notify_ids: notifyIds, follow_token: followToken });
         box.classList.add('sent');
-        box.innerHTML = `<h1>Avviso inviato</h1><p>${result && result.notified ? `${result.notified === 1 ? 'Avvisata una persona' : `Avvisate ${result.notified} persone`}.` : 'Nessuno da avvisare.'}</p><button class="cancel" id="fine">STO BENE</button><button class="btn" id="keep">Lascia l'avviso aperto</button>`;
-        box.querySelector('#fine').onclick = async () => { await api.resolveAlert(id, true).catch(() => {}); box.remove(); toast('Ho avvisato che stai bene.'); };
+        box.innerHTML = `<h1>${$t('Avviso inviato')}</h1><p>${result && result.notified ? (result.notified === 1 ? $t('Avvisata una persona.') : $t`Avvisate ${result.notified} persone.`) : $t('Nessuno da avvisare.')}</p><button class="cancel" id="fine">${$t('STO BENE')}</button><button class="btn" id="keep">${$t`Lascia l'avviso aperto`}</button>`;
+        box.querySelector('#fine').onclick = async () => { await api.resolveAlert(id, true).catch(() => {}); box.remove(); toast($t('Ho avvisato che stai bene.')); };
         box.querySelector('#keep').onclick = () => box.remove();
       } catch (e) {
-        box.innerHTML = `<h1>Avviso non inviato</h1><p>${esc(api.errText(e))}</p><p>Riprovo tra 15 secondi.</p><button class="cancel" id="x">STO BENE</button>`;
+        box.innerHTML = `<h1>${$t('Avviso non inviato')}</h1><p>${esc(api.errText(e))}</p><p>${$t('Riprovo tra 15 secondi.')}</p><button class="cancel" id="x">${$t('STO BENE')}</button>`;
         retry = setTimeout(attempt, 15000);
         box.querySelector('#x').onclick = () => {
-          clearTimeout(retry); box.remove(); toast('Avviso annullato');
+          clearTimeout(retry); box.remove(); toast($t('Avviso annullato'));
           api.resolveAlert(id, false).catch(() => {});  // l'allarme può essere già stato inserito
         };
       }

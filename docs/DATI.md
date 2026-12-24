@@ -26,11 +26,15 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `recovery_codes` | hash del codice di recupero, tentativi, blocco | nessuno (solo funzioni) |
 | `diag_uploads`, `diag_parts` | diagnostica inviata (base64 di gzip a pezzi da ~1 MB), ultime 5 per persona | solo il proprio |
 | `ride_tracks_backup` | copie prima di ricalcolare un giro; se il giro si cancella vanno via anche loro | nessuno (solo SQL di amministrazione) |
-| `ai_analyses` | analisi AI: `kind` ride (una per giro) o history (una per persona), `status` pending/done/error, `input` inviato, `text`, `model`, `error`, `attempts` | solo il proprietario (scrive solo la funzione `coach`) |
+| `ride_coach` | appunti del coach (`js/coach.js`), un giro per riga: per ogni abilità curve, media e deviazione a sinistra e a destra (`data`, meno di 1 kB). A parte da `rides` perché un giro pubblico lo vede chiunque, che cosa limita chi lo guida no | solo il proprietario |
+| `ai_analyses` | **ferma dalla v46**: le analisi AI di prima. L'app non la legge e nessuno ci scrive; si toglie quando lo dice il proprietario | solo il proprietario |
 | `admins` | chi è amministratore | nessuno (solo `is_admin()` e funzioni admin) |
 
 Login: l'email tecnica è `<username>@users.piega.app` (senza conferma); `handle_new_user` crea il profilo
 dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
+
+`profiles.lang` (it, en, de, fr, es): la lingua in cui il server scrive a quella persona. Ognuno cambia solo la propria (permesso per colonna:
+`display_name` e `lang`, nient'altro).
 
 ## Funzioni SQL (RPC) principali
 
@@ -59,7 +63,7 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   pubblico) il suo `share_token` cambia, quindi **l'app lo rilegge** prima di mandare il link (`api.rideLink`); i compagni leggono le posizioni solo
   finché l'uscita è aperta (`open_session_group`) e nessuno le vede dopo 12 ore dall'ultimo punto, nemmeno col link «Segui».
 - **Permessi stretti** (`20261224020000`): il link di un giro cambia anche quando **si apre** (chi lo aveva letto da compagno di gruppo non lo ritrova
-  valido); le analisi AI non si cancellano dall'app, perché il limite di 10 al giorno conta le righe; agli avvisi ci si iscrive solo con
+  valido); agli avvisi ci si iscrive solo con
   `claim_push_subscription`; chi non è entrato non ha il permesso di scrivere in nessuna tabella. Tabella nuova: niente permessi ad `anon` oltre alla lettura.
 - Account: `username_taken`, `has_recovery_code`, `recovery_check`, `claim_push_subscription`.
 - **Cancellarsi**: `delete_my_account(prova)` toglie l'utente e, a cascata, tutto il suo. I gruppi che ha creato passano a chi c'è da più tempo (che
@@ -79,38 +83,10 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   chiama sia l'autore dell'evento. Usa la service role (segreto di Supabase).
 - `account-recovery`: crea/usa il codice di recupero. Pubblicata con `--no-verify-jwt` (la usa chi non è entrato). 5 errori → blocco 1 h.
 - `reset-password`: il creatore di un gruppo reimposta la password di un membro che l'ha permesso (`allow_reset`), con notifica.
-- `coach`: consigli di guida con l'AI tramite OpenRouter (`_shared/coach-ai.ts`: istruzioni e modelli gratuiti
-  in `MODELLI`, provati in ordine se uno è al limite). Due richieste: `{tipo:'ride', ride_id, curve}` (le curve le
-  calcola l'app con `rideCurveSummary` in `js/coach.js`, con le stesse funzioni del dettaglio curva; riepilogo
-  del giro e media dei giri precedenti li legge la funzione). `_shared/coach-dati.ts` trasforma tutto in parole
-  (chiavi già italiane, niente nomi di campi da ricopiare) e sceglie le curve da citare: le 5 più impegnate
-  (più piega: è lì che si giudica la tecnica, perché su strada non tutte le curve si possono fare in modo
-  sportivo), al massimo 3 per frenata e ingresso (seconda frenata da 0,35 G dopo la corda; frenata da
-  0,35 G portata oltre 8° di piega, cioè trail braking: tecnica, da guardare per il rilascio) e 2 per
-  l'uscita (gas riaperto 1,5-4 s dopo la corda). Dal 18/12/2026 le istruzioni sono quelle di un
-  istruttore di guida sportiva (prima erano impostate sulla prudenza: niente più riferimenti alla sicurezza). Il telefono misura solo il rallentamento: sotto 0,35 G può essere solo gas chiuso (freno motore),
-  quindi si dice «rallenti» e non è mai un errore.
-  È strada, non pista: le curve non si ripetono, quindi i consigli sono sullo **stile** (abitudini), non
-  su una curva. `stile()` descrive la curva tipica fase per fase (prima della curva: senza rallentare,
-  rallentando poco o frenando deciso, con G e durata tipiche; dall'ingresso alla corda; dopo la corda;
-  uscita col gas) e una frase con la «sequenza tipica»; le curve per numero restano solo come esempi da
-  andare a vedere. Le verifiche proposte usano solo ciò che l'app mostra (frase del dettaglio curva,
-  cerchio G, «Quanto ti sporgi»). Di quanto si sporge il pilota arriva in centimetri coi margini (`corpo_cm`; le app non ancora aggiornate mandano
-  `corpo_gradi`, che si legge ancora): sotto i 4 cm una differenza non vuol dire niente, e su strada non si consiglia mai di uscire dalla sella. Sezioni: giro «In breve / Frenata e ingresso / Piega e uscita / Prossimo giro»,
-  andamento «In breve / Andamento / Cosa ti limita / Da allenare». `FORMATO`
-  (in `coach-ai.ts` e `js/coach.js`) è la data delle istruzioni: le analisi più vecchie si possono rifare
-  (pulsante «Rifai con la nuova analisi»); va cambiata insieme alle istruzioni. e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).
-  Le prove (meno di 1 km o 2 minuti in movimento) non contano, né qui né nell'app (`realRide` in `js/coach.js`).
-  Salva in `ai_analyses` e non rifà un'analisi se i dati non sono cambiati; massimo 10 nuove al giorno per persona.
-  Con `stream:true` (l'app) risponde con righe JSON mentre il modello scrive: `riga` (in corso), `pezzo`,
-  `dacapo` (si riparte con un altro modello), `attesa` (ogni 5 s, tiene aperta la connessione), `fine` o `errore`; il testo compare man mano. Il lavoro gira
-  comunque in sottofondo (`EdgeRuntime.waitUntil`) e si salva anche se il telefono si stacca. Senza `stream`
-  risponde subito (202) con la riga «in corso».
-  Sette modelli gratuiti (l'ultimo è `openrouter/free`), provati due volte con 8 s di pausa;
-  un modello si scarta se resta muto 50 s (quelli che ragionano scrivono anche dopo un minuto); nessun modello
-  nuovo dopo 125 s. In `attempts` restano i modelli provati con esito e secondi (diagnostica). L'app rilegge la riga ogni 4 s e conta i
-  secondi; se si esce e si torna l'attesa riprende. Una riga «in corso» da più di 3 minuti si può rifare.
-  Mai la posizione, solo numeri. Segreto `OPENROUTER_API_KEY`.
+- `_shared/testi.ts`: le frasi degli avvisi nelle cinque lingue. `deliver` scrive a ognuno nella sua (`profiles.lang`, che l'app tiene uguale a
+  quella che mostra: `sayLang` in `js/api.js`). Una frase nuova va qui, non nella funzione che la manda. I due avvisi scritti dal database quando
+  qualcuno si cancella stanno in `delete_my_account` (`in_lingua`).
+- La funzione `coach` (consigli con l'AI, OpenRouter) non c'è più dalla v46: i conti li fa il telefono (`docs/ARCHITETTURA.md`, «Il coach»).
 - `_shared/push.ts`: invio web push (chiavi VAPID nei segreti di Supabase; la pubblica è in `js/config.js`).
 
 ## Regole per modificarlo
