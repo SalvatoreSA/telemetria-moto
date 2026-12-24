@@ -1,8 +1,9 @@
 // Analisi AI: dati inviati per il singolo giro e scheda con i consigli.
 // L'analisi del giro sta nel dettaglio del giro, quella cumulativa in homepage.
 import * as api from './api.js';
-import { $, esc, toast, fmtDate } from './ui.js';
-import { curves, ggProfile, bodyLean, gaps, curveBrakes, reopenAfter } from './track.js';
+import { $, esc, fmtDate } from './ui.js';
+import { curves, ggProfile, gaps, curveBrakes, reopenAfter } from './track.js';
+import { rideBody } from './body.js';
 
 // Le prove (meno di 1 km o di 2 minuti in movimento) non contano: stessa regola della funzione coach.
 export const realRide = r => r.distance_m >= 1000 && (r.moving_s || 0) >= 120;
@@ -12,11 +13,11 @@ const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 // Numeri sulle curve del giro (niente posizione): li calcola il telefono dalla traccia, con le
 // stesse funzioni del dettaglio curva della pagina del giro. Quali curve citare lo decide la
 // funzione coach (supabase/functions/coach): qui solo i numeri.
-export function rideCurveSummary(samples, cv = curves(samples)) {
+export function rideCurveSummary(samples, cv = curves(samples), look = null) {
   const side = d => cv.filter(c => c.dir === d);
   const mean = a => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0);
   const dx = side(1), sx = side(-1);
-  const inLean = ggProfile(samples).inLean, body = bodyLean(samples);
+  const inLean = ggProfile(samples).inLean, body = rideBody(samples, cv, look), cm = q => q && Math.round(q.cm);
   const holes = gaps(samples).reduce((a, g) => a + g.ms, 0);
   // al massimo 60 curve: se sono di più si tengono le più piegate e le frenate più forti
   let pick = cv.map((c, k) => ({ c, n: k + 1 }));
@@ -29,7 +30,7 @@ export function rideCurveSummary(samples, cv = curves(samples)) {
     piega_media_dx: r1(mean(dx.map(c => c.lean))), piega_media_sx: r1(mean(sx.map(c => c.lean))),
     in_piega_frena_pct: inLean ? Math.round(inLean.brake * 100) : null,
     in_piega_accel_pct: inLean ? Math.round(inLean.accel * 100) : null,
-    corpo_gradi: body == null ? null : r1(body),
+    corpo_cm: body.all && { sinistra: cm(body.left), destra: cm(body.right), margine: body.all.err },      // + dentro la curva
     registrazione_interrotta_s: Math.round(holes / 1000),
     elenco: pick.map(({ c, n }) => {
       const br = curveBrakes(samples, c), gas = reopenAfter(samples, c);
@@ -87,8 +88,8 @@ export async function coachCard(box, opts) {
     const stale = a && a.text && (old || (opts.stale && opts.stale(a)));
     if (live != null && busy) {
       // il testo compare man mano che il modello lo scrive
-      box.innerHTML = `<div class="card ai-card"><div class="ai-head"><b>${esc(opts.title)}</b><span class="small muted">sta scrivendo…</span></div>
-        <div class="ai-text" id="aiLive">${liveHtml(live)}</div>${NOTE}</div>`;
+      box.innerHTML = `<h3 class="mh"><span>${esc(opts.title)}</span><small>sta scrivendo…</small></h3>
+        <div class="ai-text" id="aiLive">${liveHtml(live)}</div>${NOTE}`;
       return;
     }
     const showBtn = !busy && (!a || !a.text || stale || err);
@@ -97,13 +98,12 @@ export async function coachCard(box, opts) {
       box.innerHTML = `<h3>${esc(opts.title)}</h3><div class="item"><div class="grow"><div class="s wrap">${esc(opts.intro)}</div></div><button class="btn sm" id="aiGo">Chiedi l'analisi</button></div>`;
       $('#aiGo', box).onclick = ask; return;
     }
-    box.innerHTML = `<div class="card ai-card">
-      <div class="ai-head"><b>${esc(opts.title)}</b>${a && a.text ? `<span class="small muted">${fmtDate(a.created_at)}</span>` : ''}</div>
-      ${a && a.text ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost ai-more" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : busy ? '' : `<p class="small muted" style="margin:6px 0 10px">${esc(opts.intro)}</p>`}
-      ${busy ? `<p class="small ai-wait"><span class="spin"></span><span>Analisi in corso… <b id="aiSec">${since(a)}</b> s. Con l'AI gratuita può volerci un paio di minuti: puoi anche uscire e tornare più tardi.</span></p>` : ''}
-      ${err ? `<p class="small ai-err">${esc(err)}</p>` : ''}
-      ${showBtn ? `<button class="btn ${a && a.text ? '' : 'primary '}block" id="aiGo">${err ? 'Riprova' : a && a.text ? (old ? 'Rifai con la nuova analisi' : 'Aggiorna con i giri nuovi') : 'Analizza con l\'AI'}</button>` : ''}
-      ${NOTE}</div>`;
+    box.innerHTML = `<h3 class="mh"><span>${esc(opts.title)}</span>${a && a.text ? `<small>${fmtDate(a.created_at)}</small>` : ''}</h3>
+      ${a && a.text ? `<div class="ai-text${open ? '' : ' short'}">${analysisHtml(a.text)}</div><button class="btn sm ghost" id="aiMore">${open ? 'Mostra meno' : 'Leggi tutto'}</button>` : busy ? '' : `<p class="muted">${esc(opts.intro)}</p>`}
+      ${busy ? `<p class="wait"><span>Analisi in corso… <b id="aiSec">${since(a)}</b> s. Con l'AI gratuita può volerci un paio di minuti: puoi anche uscire e tornare più tardi.</span></p>` : ''}
+      ${err ? `<p class="err">${esc(err)}</p>` : ''}
+      ${showBtn ? `<button class="btn block" id="aiGo">${err ? 'Riprova' : a && a.text ? (old ? 'Rifai con la nuova analisi' : 'Aggiorna con i giri nuovi') : 'Analizza con l\'AI'}</button>` : ''}
+      ${NOTE}`;
     const more = $('#aiMore', box);
     if (more) more.onclick = () => { open = !open; draw(); };
     const b = $('#aiGo', box);

@@ -11,7 +11,7 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
 const MIC = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'];
 
 let fails = 0, count = 0;
-const errs = [], users = [], pages = new Map();
+const errs = [], users = [], pages = new Map(), hanging = new Map();     // hanging: le richieste nostre ancora senza risposta, con l'ora di partenza
 const ok = (label, v, extra = '') => { count++; if (!v) fails++; console.log(`${v ? 'OK  ' : 'FAIL'} ${label}${extra !== '' ? '  ·  ' + String(extra).replace(/\s+/g, ' ').slice(0, 220) : ''}`); return !!v; };
 const flat = s => (s || '').replace(/\s+/g, ' ').trim();
 
@@ -21,6 +21,7 @@ const flat = s => (s || '').replace(/\s+/g, ' ').trim();
 const OURS = u => u.startsWith(BASE) || /\.supabase\.co\//.test(u);
 function watch(page, who, allow) {
   pages.set(who, page);
+  page.on('request', r => OURS(r.url()) && !/realtime/.test(r.url()) && hanging.set(r, [who, Date.now()])); for (const e of ['requestfinished', 'requestfailed']) page.on(e, r => hanging.delete(r));
   page.on('pageerror', e => errs.push(`${who}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !/^Failed to load resource|WebSocket connection/.test(m.text()) && !(allow && allow.test(m.text()))) errs.push(`${who}: ${m.text().slice(0, 200)}`); });
   page.on('requestfailed', r => { if (OURS(r.url()) && !/ERR_ABORTED|ERR_INTERNET_DISCONNECTED/.test(r.failure()?.errorText || '') && !(allow && allow.test(r.url()))) errs.push(`${who}: non riuscita ${r.url()} ${r.failure()?.errorText}`); });
@@ -40,6 +41,17 @@ async function open(browser, { who = 'telefono', pc = false, state, geo = { lati
     permissions: ['geolocation', ...(pc ? [] : ['accelerometer', 'gyroscope'])], geolocation: { accuracy: 5, ...geo }, storageState: state, ...extra,
   });
   if (!pc) await ctx.addInitScript(() => Object.defineProperty(window, 'orientation', { configurable: true, get: () => window.__ang || 0 }));  // verso dello schermo: 0 dritto, 90/270 girato
+  // Schermo acceso (js/awake.js) con la regola di Safari: il primo sì solo dentro un tocco, poi anche da solo; a pagina nascosta si
+  // perde. Il browser senza schermo direbbe sempre di no. __schermo: i blocchi attivi; __schermoNo: li rifiuta tutti.
+  if (!pc) await ctx.addInitScript(() => {
+    let yes = false; const held = window.__schermo = [];
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+      if (window.__schermoNo || document.visibilityState !== 'visible' || !(yes ||= navigator.userActivation.isActive)) throw new DOMException('Permission was denied', 'NotAllowedError');
+      const l = Object.assign(new EventTarget(), { released: false, release: async () => { if (l.released) return; l.released = true; held.splice(held.indexOf(l), 1); l.dispatchEvent(new Event('release')); } });
+      held.push(l); return l;
+    } } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') [...held].forEach(l => l.release()); });
+  });
   if (SAFE && !pc) await ctx.addInitScript(css => addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s); }), SAFE);
   const page = await ctx.newPage(); watch(page, who, allow);
   // cambio pagina: quella di prima si segna, così sel si cerca solo in quella nuova
@@ -52,7 +64,7 @@ async function open(browser, { who = 'telefono', pc = false, state, geo = { lati
   const shot = async (name, full) => {
     if (!SS) return;
     // la pagina scorre dentro #app: per la foto intera lo si stende per un attimo
-    if (full) await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}#app{position:static!important;overflow:visible!important}.nav{position:absolute!important}@media(min-width:960px){body:has(.nav:not([hidden])) #app{margin-left:var(--side)!important}}' }).then(h => h.evaluate(e => { e.id = 'shotfull'; }));
+    if (full) await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}html{position:relative}#app{position:static!important;overflow:visible!important}.has-nav #app{margin-left:var(--side,0)!important}.nav{position:absolute!important}@media(min-width:960px),(orientation:landscape){.nav{bottom:auto!important;height:100vh}}.stick,.tabs,.gobar{position:static!important}' }).then(h => h.evaluate(e => { e.id = 'shotfull'; }));
     await page.screenshot({ path: path.join(SS, name + '.png'), fullPage: !!full });
     if (full) await page.evaluate(() => document.getElementById('shotfull')?.remove());
   };
@@ -134,6 +146,8 @@ async function part(fn, { args = [] } = {}) {
     ok('la prova arriva in fondo', false, e.message.split('\n')[0] + ' ' + ((e.stack || '').match(/e2e\/\w+\.cjs:\d+/g) || []).filter(x => !/lib/.test(x)).slice(0, 2).join(' '));
     for (const [who, p] of pages) if (SS && !p.isClosed()) await p.screenshot({ path: path.join(SS, `rotta-${name}-${who}.png`) }).catch(() => {});
     for (const [who, p] of pages) if (!p.isClosed()) console.log(`     ${who}: ${p.url()} · ${flat(await p.textContent('body').catch(() => '')).slice(0, 160)}`);
+    // una pagina ferma per colpa della rete si riconosce da qui
+    for (const [r, [who, at]] of hanging) if (Date.now() - at > 3000) console.log(`     ${who}: senza risposta da ${Math.round((Date.now() - at) / 1000)} s ${r.method()} ${r.url().slice(0, 130)}`);
   }
   ok('nessun errore nelle pagine', !errs.length, errs.slice(0, 6).join(' | '));
   console.log(`— ${name}: ${count - fails}/${count} in ${Math.round((Date.now() - t0) / 1000)} s · utenti ${users.join(', ') || 'nessuno'}`);

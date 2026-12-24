@@ -2,9 +2,9 @@
 // e i tre modi di andarci: il navigatore fino all'inizio, la linea sul cruscotto, il link a un amico.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, share, shareFile, fmtInt, fmt1, fmtDate, I, afterPaint, isComputer } from '../ui.js';
+import { $, esc, share, shareFile, fmtInt, fmt1, fmtDate, I, afterPaint, isComputer, waitBox, emptyBox } from '../ui.js';
 import { nav, topbar } from '../app.js';
-import { makeMap, dotIcon } from '../map.js';
+import { makeMap, dotIcon, endIcon } from '../map.js';
 import { lineChart } from '../charts.js';
 import { loadRoads, roadLine, roadLines, roadName, roadSub, roadPoints, near } from '../roads.js';
 import { terrainFor, TERRAIN_CREDIT } from '../terrain.js';
@@ -16,26 +16,26 @@ const start = () => { try { return JSON.parse(localStorage.getItem('piega_esplor
 
 export async function viewRoad(app, { params: [id] }) {
   const { list, byId } = await loadRoads(), r = byId.get(id);
-  if (!r) { app.innerHTML = `<div class="page">${topbar('Strada', '#/esplora')}<p class="empty">Questa strada non è più nel catalogo.</p></div>${me.id ? nav('explore') : ''}`; return; }
-  const [info, my] = await Promise.all([api.roadInfo(id).catch(() => null), me.id ? api.myRoads().catch(() => ({})) : {}, roadLine(r)]);
+  if (!r) { app.innerHTML = `<div class="page">${topbar('Strada', '#/esplora')}${emptyBox('Questa strada non è più nel catalogo.', '<a class="btn" href="#/esplora">Cerca una strada</a>')}</div>${me.id ? nav('explore') : ''}`; return; }
+  const [info, my] = await Promise.all([api.soon(api.roadInfo(id), null), me.id ? api.soon(api.myRoads(), {}) : {}, roadLine(r)]);
   const at = start(), name = roadName(r), L0 = r.line, far = p => (at ? dist(at.lat, at.lon, p[0], p[1]) : 0);
   let rev = far(L0[L0.length - 1]) < far(L0[0]), dead = false, map = null, chart = null, dot = null, prof = null; const pc = isComputer();
   const mine = my[id], x = info || {};
   const ends = () => (rev ? [r.to, r.from] : [r.from, r.to]);
   const stat = (v, u, l) => `<div class="stat"><b class="cu">${v}${u ? `<small>${u}</small>` : ''}</b><span>${l}</span></div>`;
   app.innerHTML = `<div class="page">
-    <div class="top"><a class="btn icon ghost" href="#/esplora" aria-label="Indietro">${I.back}</a><h1>${esc(name)}</h1><button class="btn icon ghost" id="sh" aria-label="Condividi">${I.share}</button></div>
-    ${roadSub(r) ? `<p class="muted small sub">${esc(roadSub(r))}</p>` : ''}
+    ${topbar(name, me.id ? '#/esplora' : '#/', { acts: `<button class="btn icon ghost" id="sh" aria-label="Condividi">${I.share}</button>` })}
+    ${roadSub(r) ? `<p class="sub">${esc(roadSub(r))}</p>` : ''}
     <div class="roadg"><div class="ra"><div class="map" id="map"></div>
       <div class="dirrow"><span id="dir"></span><button class="btn sm" id="flip">${I.swap} Inverti</button></div>
-      <div class="row two-b"><button class="btn primary grow" id="nav">${I.pin} Portami lì</button>${pc ? '<button class="btn grow" id="gpx">GPX per il navigatore</button>' : me.id ? '<button class="btn grow" id="fol">Seguila sul cruscotto</button>' : ''}</div>
+      <div class="row two"><button class="btn primary grow" id="nav">${I.pin} Portami lì</button>${pc ? '<button class="btn grow" id="gpx">GPX per il navigatore</button>' : me.id ? '<button class="btn grow" id="fol">Seguila sul cruscotto</button>' : ''}</div>
     </div>
     <div class="rb stats">${stat(fmt1(r.km), 'km', 'Lunghezza')}${stat(fmtInt(r.curves), '', 'Curve')}${stat(fmt1(r.curves / r.km), '', 'Curve al km')}${stat(fmtInt(r.hair), '', r.hair === 1 ? 'Tornante' : 'Tornanti')}${stat(fmtInt(r.hi), 'm', 'Quota più alta')}<div class="stat"><b id="up"></b><span>Salita</span></div></div>
-    <div class="rc"><h3>Profilo</h3><div class="chart prof" id="prof"><p class="empty">Carico il rilievo…</p></div></div>
+    <div class="rc"><h3>Profilo</h3><div class="chart prof" id="prof">${waitBox('Carico il rilievo…')}</div></div>
     <div class="rd2"><h3>Com'è</h3><div id="rev"></div><h3>Chi ci è passato</h3><div id="who"></div></div></div>
     <h3>Lì vicino</h3><div class="list" id="near"></div>
-    <p class="small muted" style="margin-top:16px">Tratto scelto da un calcolo sulla forma della strada, non da una guida turistica: curve, lunghezza e salita sono misurate sulla mappa, il fondo lo dicono i piloti. Prima di partire controlla che sia aperta: alcuni passi chiudono d'inverno. Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, quote ${TERRAIN_CREDIT}.</p>
-    ${me.id ? '' : '<p class="banner info" style="margin-top:16px">Piega misura la piega, le curve e le G dal telefono. <a href="#/accedi">Crea un account</a></p>'}
+    <p class="note small">Tratto scelto da un calcolo sulla forma della strada, non da una guida turistica: curve, lunghezza e salita sono misurate sulla mappa, il fondo lo dicono i piloti. Prima di partire controlla che sia aperta: alcuni passi chiudono d'inverno. Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, quote ${TERRAIN_CREDIT}.</p>
+    ${me.id ? '' : '<p class="banner info">Piega misura la piega, le curve e le G dal telefono. <a href="#/accedi">Crea un account</a></p>'}
   </div>${me.id ? nav('explore') : ''}`;
 
   const drawDir = () => {
@@ -60,7 +60,7 @@ export async function viewRoad(app, { params: [id] }) {
   let mk = null;
   const marks = () => {
     if (!map) return; mk?.remove(); const P = rev ? [L0[L0.length - 1], L0[0]] : [L0[0], L0[L0.length - 1]];
-    mk = L.layerGroup([L.marker(P[0], { icon: dotIcon('#6fe0a0'), interactive: false }), L.marker(P[1], { icon: dotIcon('#ff6b6b'), interactive: false })]).addTo(map);
+    mk = L.layerGroup([L.marker(P[0], { icon: endIcon(false), interactive: false }), L.marker(P[1], { icon: endIcon(true), interactive: false })]).addTo(map);
   };
   const drawProf = () => {
     if (!prof || dead) return; chart?.destroy(); const X = prof.x, n = X.length, y = rev ? prof.y.slice().reverse() : prof.y, xs = rev ? X.map((_, i) => X[n - 1] - X[n - 1 - i]) : X;
@@ -75,7 +75,7 @@ export async function viewRoad(app, { params: [id] }) {
     fillShapes($('#near'), around.map(n => n.r), my); fillInfo($('#near'), around.map(n => n.r.id)); await roadLines(around.map(n => n.r));
     const q = await terrainFor(r.box, { z: 12, max: 8 }).catch(() => null);
     if (dead) return;
-    if (!q) { $('#prof').innerHTML = '<p class="empty">Rilievo non disponibile senza rete.</p>'; return; }
+    if (!q) { $('#prof').innerHTML = emptyBox('Il rilievo arriva dalla rete: riprova quando c\'è segnale.'); return; }
     // un punto ogni 40 m, lisciato su circa 200 m (il rilievo non sa di ponti e gallerie)
     const at2 = [], xs = []; let m = 0;
     for (let i = 1; i < L0.length; i++) { const a = L0[i - 1], b = L0[i], d = dist(a[0], a[1], b[0], b[1]), k = Math.max(1, Math.round(d / 40)); for (let j = 0; j < k; j++) { at2.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k]); xs.push(m + d * j / k); } m += d; }

@@ -57,22 +57,32 @@ Il GPS sbaglia di qualche metro e taglia i tornanti; la mappa no. `js/roadfit.js
 con un Viterbi (distanza, direzione, metri percorsi contro metri di strada) e la moto corre sulla strada disegnata alla
 velocità misurata, al centro della sua corsia. Dove nessuna strada torna (piazzali, sterrati non mappati) resta il GPS.
 
-`js/world3d.js` costruisce il mondo a tratti di 2,5 km attorno alla moto: strada, altre strade, case, boschi, acqua,
-rilievo, sole all'ora del giro. Tutto è in metri (1 unità = 1 metro), moto comprese. Senza rete: traccia GPS su terreno liscio.
+`js/world3d.js` disegna il **foglio di misura** a tratti di 2,5 km attorno alla moto: la strada percorsa con la sua larghezza, le altre strade appena
+accennate, l'acqua, il rilievo a curve di livello. Tutto è in metri (1 unità = 1 metro), moto e pilota compresi. Senza rete: traccia del GPS su un foglio liscio.
 
-- **Vero** (dai dati): forma e posizione della strada, incroci, case, contorni di boschi e acqua, quote, nomi, ora e
-  posizione del sole, piega, velocità e G.
-- **Disegno nostro**: larghezza dell'asfalto (tipica per tipo di strada: la mappa quasi mai la dice), posizione nella
-  corsia, singoli alberi, colori, e quasi sempre **l'altezza delle case**: vedi sotto.
+- **Vero** (dai dati): forma e posizione della strada, incroci, acqua, quote, nomi di paesi e cime, piega, velocità e G.
+- **Stimato**: di quanto si sporge il pilota (`docs/SENSORI.md`).
+- **Disegno nostro**: larghezza dell'asfalto (tipica per tipo di strada: la mappa quasi mai la dice), posizione nella corsia, il gesto con cui il pilota
+  arriva a sporgersi di quei centimetri. Lo dice anche l'app, sotto i comandi.
+- **La scala si legge**: quadretti da 1 e 10 m sulla carta, tacche ogni 10 m sul bordo della strada, chilometri scritti a terra, righello nella mappa piccola. Sui muri una riga a ogni metro.
+- **Il terreno accanto alla strada** (`ground` e `nearRoad`): il rilievo ha un punto ogni 13 m e taglia la strada, quindi vicino all'asfalto si corregge come si fa
+  in cantiere, scavo e riporto. Ogni strada lo tiene a filo per 5 m e poi lo lascia tornare al suo posto lungo una scarpata sempre più ripida; dove due bracci di
+  tornante si contendono lo stesso punto vince quello sotto, e quello sopra sta sul suo muro. La distanza si misura dalla strada, non dal punto più vicino della traccia.
+
+### Perché non ci sono più case, alberi e cielo (dicembre 2026)
+
+Al proprietario strada e pilota non sembravano in scala e l'insieme era fuori dallo stile dell'app. Le misure della moto e della strada erano giuste; tre cose le facevano
+sembrare sbagliate, e sono state tolte:
+- **l'obiettivo largo** (62°): da due metri gonfia la moto e allarga la strada. Ora è lungo (30° o meno; largo solo dal casco) e la telecamera sta più lontana;
+- **le case**: per il 94-99% la mappa non ne dà l'altezza (76% su un passo alpino) e la fonte mette 5 m a tutte, quindi un palazzo di sei piani veniva alto come una villetta;
+- **alberi, cielo e sole**: disegni nostri, che facevano sembrare finto anche quello che è misurato.
 
 ### Quanto è preciso (misurato il 23/12/2026 su sei giri veri)
 
 - Il 96-100% della strada è agganciato alla mappa; la metà dei punti si sposta di 4-8 m rispetto al GPS, il 95% di meno di 11-18 m.
-- Le moto sono giuste: 2,07-2,42 m di lunghezza, 1,65-1,97 m col pilota.
-- **Le case no**: per il 94-99% la mappa non dà l'altezza (76% su un passo alpino) e la fonte mette 5 m a tutte. In città un palazzo di sei
-  piani viene alto come una villetta, e i muri senza porte né finestre non danno il senso della misura: è il motivo per cui la
-  moto sembra fuori scala. Oltre 200 m (120 in città fitta) le case sono solo dipinte a terra.
-- Le strade laterali si spezzano agli incroci e in città mancano marciapiedi, muretti e lampioni.
+- Le moto sono in scala: 2,07-2,42 m di lunghezza; il pilota è alto 1,78 m in piedi.
+- La larghezza della strada è quella tipica del suo tipo (comunale 5,4 m, provinciale 6,2-7, statale 7,5, autostrada 11 per carreggiata): su una singola strada può essere
+  sbagliata di un metro o due.
 
 Il lavoro è diviso in pezzi, al massimo uno per fotogramma: altrimenti il replay scatta quando entra un tratto nuovo.
 

@@ -12,7 +12,7 @@ Fonte di verità: `supabase/migrations/*.sql` (in ordine di nome). Questo è il 
 | `group_invites` | inviti per nome utente | invitato e chi invita |
 | `group_sessions` | uscite di gruppo (`ended_at` null = in corso) | membri |
 | `rides` | riepilogo del giro (distanza, massimi, bbox, `visibility` private/public, `share_token`, `link_shared`, gruppo/uscita) e, da v39, i conti per elenchi e mappe: `sketch` (traccia leggera con la piega, `js/sketch.js`), `curves`, `score` (voto medio), `lean_typ` (piega tipica), `weather` (meteo alla partenza), `roads_v` (versione del catalogo con cui si sono cercate le strade belle) | `can_view_ride`: proprietario, pubblico, gruppo, condivisi |
-| `ride_tracks` | traccia codificata (`js/track.js`, formato `v:1`, differenze intere; da dic. 2026 anche `w` imbardata, `q` precisione GPS, `ng` senza GPS e `quality`, la qualità dei dati (con `yaw_lean`, uso della piega dalla rotazione in curva, `height`, altezza del telefono stimata, e `motion`, rifinitura di velocità e posizione a fine giro): campi in più nel JSON, nessuna migrazione) | come il giro |
+| `ride_tracks` | traccia codificata (`js/track.js`, formato `v:1`, differenze intere; da dic. 2026 anche `w` imbardata, `q` precisione GPS, `ng` senza GPS, da v44 `b` angolo fra la forza e il piano della moto (solo in curva: quanto si sporge il pilota) e `quality`, la qualità dei dati (con `yaw_lean`, uso della piega dalla rotazione in curva, `height`, altezza del telefono stimata, e `motion`, rifinitura di velocità e posizione a fine giro): campi in più nel JSON, nessuna migrazione) | come il giro |
 | `bikes` | moto: nome, `kind` (8 tipi, `js/bikes.js`), `color`, `tyre_w` (gomma dietro, mm), contachilometri `odo_km` letto in data `odo_at` (da lì si sommano i giri) | solo il proprietario; chi vede un giro riceve solo tipo e colore (`bike_look`) |
 | `bike_services` | scadenze: `every_km` e/o `every_months`, ultima volta `last_km`, `last_on` | solo il proprietario della moto |
 | `ride_shares` | condivisione con persone | proprietario e destinatario |
@@ -92,7 +92,8 @@ dai metadati della registrazione. Gli utenti di prova si chiamano `zz_…`.
   rallentando poco o frenando deciso, con G e durata tipiche; dall'ingresso alla corda; dopo la corda;
   uscita col gas) e una frase con la «sequenza tipica»; le curve per numero restano solo come esempi da
   andare a vedere. Le verifiche proposte usano solo ciò che l'app mostra (frase del dettaglio curva,
-  cerchio G, nota sul corpo). Sezioni: giro «In breve / Frenata e ingresso / Piega e uscita / Prossimo giro»,
+  cerchio G, «Quanto ti sporgi»). Di quanto si sporge il pilota arriva in centimetri coi margini (`corpo_cm`; le app non ancora aggiornate mandano
+  `corpo_gradi`, che si legge ancora): sotto i 4 cm una differenza non vuol dire niente, e su strada non si consiglia mai di uscire dalla sella. Sezioni: giro «In breve / Frenata e ingresso / Piega e uscita / Prossimo giro»,
   andamento «In breve / Andamento / Cosa ti limita / Da allenare». `FORMATO`
   (in `coach-ai.ts` e `js/coach.js`) è la data delle istruzioni: le analisi più vecchie si possono rifare
   (pulsante «Rifai con la nuova analisi»); va cambiata insieme alle istruzioni. e `{tipo:'history'}` (andamento degli ultimi giri, tutto calcolato nella funzione, servono 3 giri veri).

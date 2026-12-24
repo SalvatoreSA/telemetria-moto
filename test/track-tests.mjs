@@ -9,7 +9,10 @@ import { RouteFollower, routeGPX } from '../js/route.js';
 import { VoiceGate, Down, pack, unpack, PCM } from '../js/voice-gate.js';
 
 import { Ghost, ghostRef } from '../js/ghost.js';
-import { buildPath, centreline, pairer, locate, poseAt } from '../js/path3d.js';
+import { buildPath, centreline, pairer, locate, poseAt, between } from '../js/path3d.js';
+import { bikeSpec, bodyCm, rideBody, bodyTrack, bodyWord } from '../js/body.js';
+import { posture, centre } from '../js/rider3d.js';
+import { BIKES } from '../js/bikes.js';
 import { fitPath, netFor, prepare, spline } from '../js/roadfit.js';
 import { sums, columns, keyOf, uniqueKm } from '../js/recap.js';
 import { edgeLeft } from '../js/tyre.js';
@@ -227,7 +230,33 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   check('due moto: vicine alla corda, distacco dal via della curva', g.length === 2 && g.every((o, k) => o && o.gap > 0 && o.gap < 1.5 && P.cum[cv[k].apex] - o.d < 25), g.map(o => o && `${o.gap.toFixed(2)} s`).join(', '));
   const t0 = pr.anchors[1], s0 = pr.at(P.t[t0.iA], t0.iA);
   check('due moto: al via affiancate', Math.abs(s0.gap) < 0.02 && Math.abs(P.cum[t0.iA] - s0.d) < 0.5, `${(P.cum[t0.iA] - s0.d).toFixed(2)} m`);
+  // fra due campioni si sta sulla curva, non sulla corda: due punti a 16 m su un arco di raggio 80, la corda sbaglia di 40 cm
+  { const a = [0, 0.2], Q = { x: a.map(h => 80 - 80 * Math.cos(h)), z: a.map(h => -80 * Math.sin(h)), hd: a }, off = Math.max(...[0.25, 0.5, 0.75].map(f => { const [x, z] = between(Q, 0, 1, f); return Math.abs(Math.hypot(x - 80, z) - 80); })), j = between({ ...Q, hd: [0, 3] }, 0, 1, 0.5);
+    check('strada 3D: fra due campioni segue la curva', off < 0.01, `${(100 * off).toFixed(1)} cm`); check('strada 3D: direzioni che non tornano, resta la corda', Math.abs(j[0] - Q.x[1] / 2) < 1e-9 && Math.abs(j[1] - Q.z[1] / 2) < 1e-9); }
   const { i: li, f } = locate(P.t, 5050); check('replay: istante tra due campioni', li === 50 && Math.abs(f - 0.5) < 1e-9 && Math.abs(poseAt(P, { i: li, f }).s - 57.6) < 1);
+}
+
+// ---------------------------------------------------------------- quanto ci si sporge (js/body.js) e il pilota che lo mostra (js/rider3d.js)
+{
+  const look = { kind: 'naked' }, sp = bikeSpec(look), rt = route([[300, 0], ...Array.from({ length: 8 }, (_, i) => [[90, i % 2 ? -70 : 70], [120, 0]]).flat()]), base = ride(rt, () => 15);
+  // al contrario: che angolo fra forza e moto dà chi si sporge di cm centimetri
+  const offOf = (cm, lean) => { let a = -20, b = 20; for (let k = 0; k < 40; k++) { const m = (a + b) / 2; if (bodyCm(m, lean, sp) < cm) a = m; else b = m; } return (a + b) / 2; };
+  const S = base.map(p => { const k = p.l, d = Math.sign(k); if (Math.abs(k) < 8) return { ...p, k }; let l = Math.abs(k); for (let i = 0; i < 20; i++) l = Math.abs(k) - offOf(d > 0 ? 12 : 4, l); return { ...p, k, l: d * l, b: Math.round(10 * d * (Math.abs(k) - l)) / 10 }; });
+  const T = decode(encode(S, 0)), cv = curves(T), r = rideBody(T, cv, look);
+  check('corpo: la misura si salva e si rilegge', T.filter(p => p.b != null).length > 100 && T.every((p, i) => (p.b ?? null) === (S[i].b ?? null) || Math.abs(p.b - S[i].b) < 0.051));
+  check('corpo: 12 cm dentro a destra, 4 a sinistra', cv.length === 8 && !r.rough && Math.abs(r.right.cm - 12) < 0.8 && Math.abs(r.left.cm - 4) < 0.8, `dx ${r.right.cm.toFixed(1)}, sx ${r.left.cm.toFixed(1)}`);
+  check('corpo: in linea con la moto la forza passa di lato (gomma tonda)', Math.abs(offOf(0, 30)) > 1.5 && Math.abs(offOf(0, 30)) < 4, `${offOf(0, 30).toFixed(1)}° a 30° di piega`);
+  const tr = bodyTrack(T, cv, r), a0 = cv.find(c => c.dir > 0), a1 = cv.find(c => c.dir < 0);
+  let jump = 0; for (let i = 1; i < tr.length; i++) jump = Math.max(jump, Math.abs(tr[i] - tr[i - 1]));
+  check('corpo: il pilota del replay va dentro e torna, senza scatti', tr[a0.apex] > 10 && tr[a1.apex] < -2.5 && Math.abs(tr[0]) < 0.01 && jump < 2.5, `${tr[a0.apex].toFixed(1)} e ${tr[a1.apex].toFixed(1)} cm, al massimo ${(10 * jump).toFixed(0)} cm/s`);
+  // giri di prima (senza b): stima larga dalla differenza fra piega richiesta e misurata, dichiarata
+  const old = rideBody(T.map(({ b, ...p }) => p), cv, look);
+  check('corpo: un giro senza la misura nuova dà una stima dichiarata larga', old.rough && old.right.err > r.right.err && Math.abs(old.right.cm - old.left.cm - 8) < 2, `dx ${old.right.cm.toFixed(1)} ±${old.right.err}, sx ${old.left.cm.toFixed(1)}`);
+  check('corpo: senza curve non si inventa niente', rideBody(ride(route([[800, 0]]), () => 20), [], look).all === null);
+  check('corpo: le parole', bodyWord(6.4) === '6 cm dentro' && bodyWord(-3) === '3 cm fuori' && bodyWord(0.3) === 'in linea con la moto');
+  // il pilota disegnato: il baricentro del corpo va dove dicono i dati, su ogni tipo di moto, e le mani restano sulle manopole
+  let worst = 0, hands = 0; for (const { rider } of Object.values(BIKES)) for (let s = -12; s <= 30; s += 3) { const o = posture(rider, s / 100, 30), z = posture(rider, 0, 0); worst = Math.max(worst, Math.abs(100 * centre(o) - s)); hands = Math.max(hands, o.gl.distanceTo(z.gl), o.gr.distanceTo(z.gr)); }
+  check('corpo: il pilota disegnato è spostato dei centimetri stimati', worst < 0.3 && hands < 1e-6, `scarto massimo ${worst.toFixed(2)} cm su ${Object.keys(BIKES).length} tipi di moto`);
 }
 
 // ---------------------------------------------------------------- minuti fermi, voto, voce, garage
@@ -412,6 +441,31 @@ function ride(rt, vOf, { from = 0, to = rt.len, t0 = 0, stops = [] } = {}) {
   Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: () => new Promise(r => { give = r; }) } });
   const r = new Radio({ channel: { join() {}, send() {}, leave() {} } }), started = r.start(); r.stop(); give({ getTracks: () => [{ stop: () => { freed++; } }] }); await started;
   check('voce: uscire durante la richiesta del permesso non lascia il microfono acceso', r.state === 'off' && freed === 1, `${r.state}, ${freed}`);
+}
+
+// schermo acceso (js/awake.js) con un telefono finto: il blocco si chiede nel tocco; dove dice di sì ma lo schermo si spegne lo stesso si
+// impara a usare il video; una telefonata non inganna chi l'ha già visto funzionare
+{
+  let T = 1000, lock = null; const on = {}, store = new Map(), real = { now: performance.now, fetch: globalThis.fetch };
+  const video = { paused: true, setAttribute() {}, addEventListener() {}, remove() {}, pause() { this.paused = true; }, play() { this.paused = false; return Promise.resolve(); } };
+  performance.now = () => T; globalThis.fetch = async () => ({ blob: async () => new Blob([]) });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) } });
+  globalThis.document = { visibilityState: 'visible', addEventListener: (e, f) => (on[e] ||= []).push(f), createElement: () => video, body: { appendChild() {} } };
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => (lock = Object.assign(new EventTarget(), { released: false, release: async () => { lock.released = true; lock.dispatchEvent(new Event('release')); } })) } });
+  const A = await import('../js/awake.js'), pause = () => new Promise(r => setTimeout(r, 0)), says = () => store.get('piega_schermo') || '';
+  const view = async v => { document.visibilityState = v; if (v === 'hidden') { lock.released = true; lock.dispatchEvent(new Event('release')); } on.visibilitychange.forEach(f => f()); await pause(); };
+  const start = async (moving = true) => { store.clear(); A.keepAwake({ moving: () => moving }); await pause(); };
+  const off = async s => { T += s * 1000; await view('hidden'); T += 5000; await view('visible'); };      // tot secondi dopo lo schermo si spegne, e poi torna
+  await start(); const first = A.awake(); A.releaseAwake(); const free = lock.released;
+  check('schermo acceso: chiesto alla partenza, lasciato alla fine', first && free);
+  Object.defineProperty(navigator, 'audioSession', { configurable: true, value: { type: 'auto' } });
+  await start(); await off(10); const soon = says(); await off(60); const learnt = says(); A.keepAwake(); await pause();
+  check('schermo acceso: spento da solo in marcia, si passa al video', !soon && learnt === '1' && !video.paused && navigator.audioSession.type === 'ambient' && A.awake(), `dopo 10 s «${soon}», dopo 60 s «${learnt}»`); A.releaseAwake();
+  await start(); T += 331e3; await view('visible'); const proof = says(); await off(60); const once = says(); await off(60); const twice = says(); A.releaseAwake();
+  check('schermo acceso: dove si è visto che il blocco funziona ci vogliono due episodi', proof === '0' && !once && twice === '1', `«${proof}», «${once}», «${twice}»`);
+  await start(false); await off(60); const still = says(); A.releaseAwake(); delete navigator.audioSession; await start(); await off(60); const other = says(); A.releaseAwake();
+  check('schermo acceso: da fermi, o dove il video fermerebbe la musica, non si impara niente', !still && !other);
+  performance.now = real.now; globalThis.fetch = real.fetch; delete globalThis.document; delete globalThis.localStorage; delete navigator.wakeLock;
 }
 
 const fails = results.filter(r => !r.ok).length;

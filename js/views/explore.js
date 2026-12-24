@@ -2,8 +2,8 @@
 // degli altri. Una mappa sola in alto e una partenza sola («Da dove parti») per tutte e tre le schede.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, shareFile, sheet, segNav, fmtInt, fmt1, I, shape, afterPaint, isComputer } from '../ui.js';
-import { nav, topbar } from '../app.js';
+import { $, $$, esc, go, toast, shareFile, sheet, segNav, fmtInt, fmt1, I, shape, afterPaint, isComputer, emptyBox, waitBox } from '../ui.js';
+import { nav, topbar, remember, recall } from '../app.js';
 import { makeMap, colorAt, dotIcon, legendControl, GRADIENT } from '../map.js';
 import { loadRoads, roadLines, roadName, roadSub, inBox, near, loops, linkLoop, loopLine, loopPoints, NAVS } from '../roads.js';
 import { loadTile, TILE_CREDIT } from '../mvt.js';
@@ -21,7 +21,7 @@ const save = s => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch 
 // ------------------------------------------------------------------ pezzi in comune
 // Da dove si parte: il posto scelto l'ultima volta, altrimenti dove è cominciato l'ultimo giro
 export const homeBase = (rides, S = load()) => { const r = rides.find(x => x.start_lat != null); return S.at || (r ? { lat: r.start_lat, lon: r.start_lon, name: r.place ? r.place.split(',')[0] : 'l\'ultimo giro' } : null); };
-export const facts = r => [`${fmt1(r.km).replace(/,0$/, '')} km`, r.hair ? `${r.hair} ${r.hair === 1 ? 'tornante' : 'tornanti'}` : '', r.hi >= 300 ? `fino a ${fmtInt(r.hi)} m` : ''].filter(Boolean).join(' · ');
+export const facts = r => [`${fmt1(r.km).replace(/,0$/, '')} km`, r.hair ? `${r.hair} ${r.hair === 1 ? 'tornante' : 'tornanti'}` : '', r.hi >= 300 ? `fino a ${fmtInt(r.hi)} m` : ''].filter(Boolean).map(t => t.replace(/ /g, '\u00a0')).join(' · ');      // numero e unità non si separano a fine riga
 export function roadItem(r, { d = null, my = null } = {}) {
   const sub = roadSub(r);
   return `<a class="item rd" href="#/strada/${r.id}"><span class="shp" data-shp="${r.id}">${shape(r.line, { color: my ? leanColor(my.lean) : INK })}</span>
@@ -70,7 +70,7 @@ export function reviewBox(el, r, x, { quiet = false, onAll } = {}) {
 // Il navigatore lo sceglie chi guida: l'ultimo usato è il primo. Sono collegamenti veri, si aprono con un tocco.
 export function openNav(points, title, note = '') {
   const last = localStorage.getItem('piega_nav'), keys = Object.keys(NAVS).sort((a, b) => (b === last) - (a === last));
-  sheet(`<h2>${esc(title)}</h2>${note ? `<p class="small muted">${esc(note)}</p>` : ''}<div class="stack" style="margin-top:12px">${keys.map((k, i) => `<a class="btn ${i ? '' : 'primary'}" data-nav="${k}" target="_blank" rel="noopener" href="${esc(NAVS[k].url(NAVS[k].only1 ? points.slice(0, 1) : points))}">${NAVS[k].name}${NAVS[k].only1 && points.length > 1 ? ' (solo fino alla prima strada)' : ''}</a>`).join('')}<button class="btn ghost" data-close>Annulla</button></div>`,
+  sheet(`<h2>${esc(title)}</h2>${note ? `<p class="muted">${esc(note)}</p>` : ''}<div class="stack">${keys.map((k, i) => `<a class="btn ${i ? '' : 'primary'}" data-nav="${k}" target="_blank" rel="noopener" href="${esc(NAVS[k].url(NAVS[k].only1 ? points.slice(0, 1) : points))}">${NAVS[k].name}${NAVS[k].only1 && points.length > 1 ? ' (solo fino alla prima strada)' : ''}</a>`).join('')}</div>`,
     (el, close) => el.querySelectorAll('[data-nav]').forEach(a => a.onclick = () => { localStorage.setItem('piega_nav', a.dataset.nav); setTimeout(close, 300); }));
 }
 export async function follow(route) {
@@ -147,7 +147,7 @@ function placeField(form, { roads, near, onPlace, onRoad }) {
       const first = (await suggest(q, roads, near()).catch(() => []))[0]; if (first) return pick(first);
       const got = await api.findPlace(q); if (!got.length) return toast('Nessun posto con questo nome.');
       close(); inp.blur(); if (got.length === 1) return onPlace(got[0]);
-      sheet(`<h2>Quale?</h2><div class="list">${got.map((g, i) => `<button class="item" data-i="${i}"><div class="grow"><div class="t">${esc(g.name)}</div><div class="s">${esc(g.sub)}</div></div></button>`).join('')}</div>`,
+      sheet(`<h2>Quale?</h2><div class="list one">${got.map((g, i) => `<button class="item" data-i="${i}"><div class="grow"><div class="t">${esc(g.name)}</div><div class="s">${esc(g.sub)}</div></div></button>`).join('')}</div>`,
         (el, done) => el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { done(); onPlace(got[+b.dataset.i]); }));
     } catch (er) { toast(/fetch|network|load failed/i.test(er.message) ? 'Senza rete trovo solo città, paesi e passi.' : api.errText(er)); }
   };
@@ -157,12 +157,11 @@ function placeField(form, { roads, near, onPlace, onRoad }) {
 const TABS = [['strade', 'Strade belle', '#/esplora'], ['anello', 'Giro ad anello', '#/esplora/anello'], ['giri', 'Giri dei piloti', '#/esplora/giri']];
 export async function viewExplore(app, { params: [tab0] }) {
   const tab = TABS.some(t => t[0] === tab0) ? tab0 : 'strade', S = load();
-  const [{ list }, rides, my] = await Promise.all([loadRoads(), api.myRides().catch(() => []), api.myRoads().catch(() => ({}))]);
+  const [{ list }, rides, my] = await Promise.all([loadRoads(), api.soon(api.myRides(), []), api.soon(api.myRoads(), {})]);
   // senza una partenza scelta si parte da dove è cominciato l'ultimo giro: nessuna richiesta di posizione all'apertura
   let at = homeBase(rides, S);
   let dead = false, map = null, layer = null, over = null, atMk = null, seq = 0;
-  app.innerHTML = `<div class="page xp">${topbar('Esplora')}
-    ${segNav('Esplora', tab, TABS)}
+  app.innerHTML = `<div class="page">${topbar('Esplora', '', { tabs: segNav('Esplora', tab, TABS) })}
     <div class="xgrid">
       <form id="from" class="from" role="search"><label for="place">Da dove</label><input type="search" id="place" autocomplete="off" enterkeyhint="search" placeholder="Paese, città o passo" value="${esc(at?.name || '')}" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="sugg"><button type="button" class="btn icon" id="here" aria-label="Usa la mia posizione">${I.target}</button><div class="sugg" id="sugg" role="listbox" hidden></div></form>
       <div class="xmap"><div class="map" id="map"></div><button class="btn sm primary" id="hereMap" hidden>Cerca in questa zona</button><div id="pick" class="mcard" hidden></div></div>
@@ -171,7 +170,9 @@ export async function viewExplore(app, { params: [tab0] }) {
     </div>
   </div>${nav('explore')}`;
 
-  const setAt = (p, redraw = true) => { at = p; S.at = p; save(S); $('#place').value = p.name; $('#hereMap').hidden = true; if (redraw) run(); };
+  // ricerca cambiata: l'elenco si riapre dal principio, e dei giri ad anello si guarda il primo
+  const anew = () => { save(S); remember('n', shownN = 12); remember('loop', 0); };
+  const setAt = p => { at = S.at = p; anew(); $('#place').value = p.name; $('#hereMap').hidden = true; run(); };
   placeField($('#from'), { roads: list, near: () => at, onPlace: p => setAt({ lat: p.lat, lon: p.lon, name: p.name }), onRoad: r => go('#/strada/' + r.id) });
   $('#here').onclick = async () => {
     const b = $('#here'); b.disabled = true;
@@ -185,7 +186,7 @@ export async function viewExplore(app, { params: [tab0] }) {
 
   const pickCard = r => {
     const el = $('#pick'); if (!r) { el.hidden = true; layer?.select?.(null); return; }
-    el.hidden = false; el.innerHTML = roadItem(r, { my: my[r.id] }) + `<button class="btn icon ghost sm" aria-label="Chiudi">×</button>`;
+    el.hidden = false; el.innerHTML = roadItem(r, { my: my[r.id] }) + `<button class="btn icon ghost" aria-label="Chiudi">${I.close}</button>`;
     el.querySelector('button').onclick = () => pickCard(null);
     layer.select(r); fillShapes(el, [r], my); fillInfo(el, [r.id]);
   };
@@ -207,26 +208,26 @@ export async function viewExplore(app, { params: [tab0] }) {
   const chips = (name, vals, cur, fmt) => `<div class="chips" role="group" aria-label="${name}">${vals.map(v => `<button class="chip${v === cur ? ' on' : ''}" aria-pressed="${v === cur}" data-v="${v}">${fmt(v)}</button>`).join('')}</div>`;
 
   // ---------------------------------------------------------------- strade belle
-  let shownN = 12;
+  let shownN = recall('n', 12);
   function strade() {
     if (!layer) {
       layer = roadsLayer(map, list, { my, onPick: pickCard });
       const leg = legendControl(map), some = Object.keys(my).length;
-      leg.set(`<span class="thick"><i></i><i></i><i></i> più spessa, più bella</span>${some ? `<b style="margin-top:6px">Già fatte: piega tipica</b><i class="grad" style="background:${GRADIENT}"></i><span class="ends"><span>0°</span><span>${LEAN_MAX}°</span></span>` : ''}`);
+      leg.set(`<span class="thick"><i></i><i></i><i></i> più spessa, più bella</span>${some ? `<b class="sep">Già fatte: piega tipica</b><i class="grad" style="background:${GRADIENT}"></i><span class="ends"><span>0°</span><span>${LEAN_MAX}°</span></span>` : ''}`);
     }
     $('#ctl').innerHTML = `${at ? chips('Quanto lontano', [30, 60, 100, 150], S.km, v => v + ' km') : ''}`;
-    $$('#ctl .chip').forEach(b => b.onclick = () => { S.km = +b.dataset.v; save(S); shownN = 12; strade(); });
+    $$('#ctl .chip').forEach(b => b.onclick = () => { S.km = +b.dataset.v; anew(); strade(); });
     if (at) { markAt(S.km); map.fitBounds(L.latLng(at.lat, at.lon).toBounds(S.km * 1700), { animate: false }); }
     listRoads();
   }
   function listRoads() {
     const all = at ? near(list, at.lat, at.lon, S.km, S.sort) : list.slice(0, 60).map(r => ({ r, d: null })), some = all.slice(0, shownN);
     $('#res').innerHTML = `<div class="xh"><p class="small muted">${!at ? 'Le più belle d\'Italia. Scrivi da dove parti, o tocca una strada sulla mappa.' : all.length ? `<b>${all.length === 1 ? 'Una strada' : all.length + ' strade'}</b> entro ${S.km} km ${esc(from())}, in linea d'aria` : ''}</p>${at && all.length > 1 ? '<select id="sort" aria-label="Ordine"><option value="best">Più belle</option><option value="curves">Più curve al km</option><option value="near">Più vicine</option></select>' : ''}</div>
-      ${all.length ? `<div class="list">${some.map(x => roadItem(x.r, { d: x.d, my: my[x.r.id] })).join('')}</div>` : `<p class="empty">Nessuna strada con abbastanza curve entro ${S.km} km. Allarga la distanza.</p>`}
-      ${all.length > shownN ? '<button class="btn block" id="more" style="margin-top:10px">Mostrane altre</button>' : ''}
-      <p class="small muted" style="margin-top:16px">Tratti scelti da un calcolo sulla forma delle strade: tante curve buone, fuori dagli abitati, asfaltate. Com'è il fondo lo dicono i piloti. Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</p>`;
-    if ($('#sort')) { $('#sort').value = S.sort; $('#sort').onchange = e => { S.sort = e.target.value; save(S); shownN = 12; listRoads(); }; }
-    if ($('#more')) $('#more').onclick = () => { shownN += 24; listRoads(); };
+      ${all.length ? `<div class="list">${some.map(x => roadItem(x.r, { d: x.d, my: my[x.r.id] })).join('')}</div>` : emptyBox(`Nessuna strada con abbastanza curve entro ${S.km} km. Allarga la distanza.`)}
+      ${all.length > shownN ? '<button class="btn block" id="more">Mostrane altre</button>' : ''}
+      <p class="note small">Tratti scelti da un calcolo sulla forma delle strade: tante curve buone, fuori dagli abitati, asfaltate. Com'è il fondo lo dicono i piloti. Dati © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</p>`;
+    if ($('#sort')) { $('#sort').value = S.sort; $('#sort').onchange = e => { S.sort = e.target.value; anew(); listRoads(); }; }
+    if ($('#more')) $('#more').onclick = () => { remember('n', shownN += 24); listRoads(); };
     fillShapes($('#res'), some.map(x => x.r), my); fillInfo($('#res'), some.map(x => x.r.id));
   }
   const where = () => (at.name === 'Dove sono adesso' ? 'dove sei' : at.name === 'Zona sulla mappa' ? 'questo punto' : at.name);
@@ -238,13 +239,13 @@ export async function viewExplore(app, { params: [tab0] }) {
     if (!over) over = L.layerGroup().addTo(map);
     over.clearLayers(); markAt(0);
     $('#ctl').innerHTML = chips('Quanto lungo', [80, 120, 160, 220, 300], S.loop, v => v + ' km');
-    $$('#ctl .chip').forEach(b => b.onclick = () => { S.loop = +b.dataset.v; save(S); anello(); });
-    if (!at) { $('#res').innerHTML = '<p class="empty">Scrivi da dove parti, o usa la tua posizione: ti preparo tre giri che partono e tornano lì, passando dalle strade più belle.</p>'; return; }
-    $('#res').innerHTML = '<p class="empty">Cerco le strade…</p>';
+    $$('#ctl .chip').forEach(b => b.onclick = () => { S.loop = +b.dataset.v; anew(); anello(); });
+    if (!at) { $('#res').innerHTML = emptyBox('Scrivi da dove parti, o usa la tua posizione: ti preparo tre giri che partono e tornano lì, passando dalle strade più belle.'); return; }
+    $('#res').innerHTML = waitBox('Cerco le strade…');
     const home = [at.lat, at.lon], P = await loops(list, at.lat, at.lon, S.loop, { max: 4 });
     if (dead || n !== seq) return;
-    if (!P.length) { $('#res').innerHTML = `<p class="empty">Con ${S.loop} km da qui non si arriva a una strada bella e ritorno. Prova un giro più lungo.</p>`; return; }
-    let sel = 0, touched = false; map.once('dragstart', () => { touched = true; });
+    if (!P.length) { $('#res').innerHTML = emptyBox(`Con ${S.loop} km da qui non si arriva a una strada bella e ritorno. Prova un giro più lungo.`); return; }
+    let sel = Math.min(recall('loop', 0), P.length - 1), touched = false; map.once('dragstart', () => { touched = true; });
     const title = l => { const s = [...l.stops].sort((a, b) => b.r.pts * b.r.km - a.r.pts * a.r.km); return roadName(s[0].r) + (s.length > 1 ? ` e ${s.length === 2 ? roadName(s[1].r) : s.length - 1 === 2 ? 'altre due' : 'altre tre'}` : ''); };
     const hrs = h => { const m = Math.round(h * 60 / 10) * 10; return `${Math.floor(m / 60)}\u00a0h${m % 60 ? '\u00a0' + m % 60 : ''}`; };
     const draw = () => {
@@ -253,10 +254,10 @@ export async function viewExplore(app, { params: [tab0] }) {
         <button class="lhead" data-l="${i}" aria-expanded="${i === sel}">${shape(loopLine(l), { color: INK })}<span class="grow"><b class="t">${esc(title(l))}</b><span class="s">${l.good} km di strade belle, ${l.curves} curve${l.hours ? ` · circa ${hrs(l.hours)} di guida` : ''}</span></span><span class="k"><b>${l.km}</b><span>km</span></span></button>
         ${i !== sel ? '' : `<ol class="stops">${l.stops.map(s => `<li><a href="#/strada/${s.r.id}"><b>${esc(roadName(s.r))}</b><span class="small muted">${fmt1(s.r.km).replace(/,0$/, '')} km · ${s.r.curves} curve</span></a></li>`).join('')}</ol>
         <button class="btn primary block" data-go>${I.pin} Portami col navigatore</button>
-        <div class="row" style="margin-top:8px">${isComputer() ? '' : `<button class="btn grow" data-fol ${l.legs ? '' : 'disabled'}>Seguilo sul cruscotto</button>`}<button class="btn ${isComputer() ? 'grow' : ''}" data-gpx aria-label="GPX per il navigatore della moto" ${l.legs ? '' : 'disabled'}>GPX${isComputer() ? ' per il navigatore' : ''}</button></div>
+        <div class="row two">${isComputer() ? '' : `<button class="btn grow" data-fol ${l.legs ? '' : 'disabled'}>Seguilo sul cruscotto</button>`}<button class="btn ${isComputer() ? 'grow' : ''}" data-gpx aria-label="GPX per il navigatore della moto" ${l.legs ? '' : 'disabled'}>GPX${isComputer() ? ' per il navigatore' : ''}</button></div>
         ${l.legs && !l.exact ? '<p class="small muted">Un collegamento è in linea d\'aria (tratteggiato): lì la strada la sceglie il navigatore.</p>' : ''}`}</section>`).join('')
-        + `<p class="small muted" style="margin-top:16px">Collegamenti senza autostrade, calcolati sul telefono. Tempo di guida stimato, soste escluse. Strade: ${TILE_CREDIT}.</p>`;
-      $$('#res [data-l]').forEach(b => b.onclick = () => { sel = +b.dataset.l; draw(); show(true); });
+        + `<p class="note small">Collegamenti senza autostrade, calcolati sul telefono. Tempo di guida stimato, soste escluse. Strade: ${TILE_CREDIT}.</p>`;
+      $$('#res [data-l]').forEach(b => b.onclick = () => { remember('loop', sel = +b.dataset.l); draw(); show(true); });
       const l = P[sel], q = s => $('#res').querySelector(s);
       if (q('[data-go]')) q('[data-go]').onclick = () => openNav(loopPoints(l, home), 'Apri il giro con', 'Il navigatore riceve l\'ingresso e l\'uscita di ogni strada bella. Fra una e l\'altra può scegliere un\'altra via: impostalo per evitare le autostrade.');
       if (q('[data-fol]')) q('[data-fol]').onclick = () => follow({ name: title(l), kind: 'loop', line: loopLine(l) });
@@ -305,8 +306,8 @@ export async function viewExplore(app, { params: [tab0] }) {
     const got = await api.searchPublic({ q: S.q || null, sort: S.rsort === 'near' && !at ? 'recent' : S.rsort, min_km: 0.5, lim: 30, off, near_lat: at?.lat ?? null, near_lon: at?.lon ?? null, since: S.period === 'all' ? null : new Date(Date.now() - (+S.period) * 864e5).toISOString() });
     if (dead || n !== seq) return;
     rows = rows.concat(got); off += got.length;
-    $('#res').innerHTML = rows.length ? `<p class="small muted">I giri che i piloti hanno reso pubblici.${at ? ` Distanze ${esc(from())}.` : ''}</p><div class="list">${rows.map(r => rideItem(r, { showOwner: true, extra: r.km_away != null ? `a ${fmtInt(r.km_away)} km` : '' })).join('')}</div>${got.length === 30 ? '<button class="btn block" id="more" style="margin-top:10px">Altri giri</button>' : ''}`
-      : `<p class="empty">${S.q || S.period !== 'all' ? 'Nessun giro con questi filtri.' : 'Ancora nessun giro pubblico.'}</p>`;
+    $('#res').innerHTML = rows.length ? `<p class="small muted">I giri che i piloti hanno reso pubblici.${at ? ` Distanze ${esc(from())}.` : ''}</p><div class="list">${rows.map(r => rideItem(r, { showOwner: true, extra: r.km_away != null ? `a ${fmtInt(r.km_away)} km` : '' })).join('')}</div>${got.length === 30 ? '<button class="btn block" id="more">Altri giri</button>' : ''}`
+      : emptyBox(S.q || S.period !== 'all' ? 'Nessun giro con questi filtri.' : 'Ancora nessun giro pubblico. Il tuo lo rendi pubblico dalla sua pagina, in «Altre azioni».');
     if ($('#more')) $('#more').onclick = () => giri(true);
     rides2map(!more);
   }
@@ -326,7 +327,7 @@ export async function viewExplore(app, { params: [tab0] }) {
     if (fit && all.length) map.fitBounds(L.latLngBounds(at && S.rsort === 'near' ? all.concat([[at.lat, at.lon]]) : all).pad(0.08), { animate: false, maxZoom: 13 });
   }
   function card(r) {
-    const el = $('#pick'); el.hidden = false; el.innerHTML = rideItem(r, { showOwner: true }) + '<button class="btn icon ghost sm" aria-label="Chiudi">×</button>';
+    const el = $('#pick'); el.hidden = false; el.innerHTML = rideItem(r, { showOwner: true }) + `<button class="btn icon ghost" aria-label="Chiudi">${I.close}</button>`;
     el.querySelector('button').onclick = () => { el.hidden = true; chosen = null; rides2map(false); };
   }
 
@@ -334,7 +335,7 @@ export async function viewExplore(app, { params: [tab0] }) {
   afterPaint(async () => {
     if (dead) return;
     drawMap(); if (tab === 'giri') map.on('click', () => { if (chosen) { chosen = null; rides2map(false); } });
-    try { await run(); } catch (e) { if (!dead) $('#res').innerHTML = `<p class="err">${esc(api.errText(e))}</p>`; }
+    try { await run(); } catch (e) { if (!dead) $('#res').innerHTML = emptyBox(`<span class="err">${esc(api.errText(e))}</span>`); }
   });
   return () => { dead = true; layer?.remove?.(); map?.remove(); };
 }

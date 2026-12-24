@@ -203,8 +203,10 @@ export function curveInParole(c: any) {
     out["curve dove riapri il gas tra 1,5 e 4 s dopo la corda"] = gasOk.filter((g) => g >= GAS_TARDI && g <= GAS_TROPPO).length;
     out["curve fatte a gas costante o in rilascio fino all'uscita (spesso dipende dalla strada)"] = conGas.length - gasOk.filter((g) => g <= GAS_TROPPO).length;
   }
-  const corpo = num(c.corpo_gradi), frena = num(c.in_piega_frena_pct), accel = num(c.in_piega_accel_pct), buchi = num(c.registrazione_interrotta_s);
-  if (corpo != null) out["corpo rispetto alla moto in curva, ° (positivo = dentro la curva, negativo = fuori)"] = corpo;
+  // le app di prima mandano ancora i gradi (corpo_gradi)
+  const cm = c.corpo_cm as Record<string, unknown> | null | undefined, corpo = num(c.corpo_gradi), frena = num(c.in_piega_frena_pct), accel = num(c.in_piega_accel_pct), buchi = num(c.registrazione_interrotta_s);
+  if (cm && (num(cm.sinistra) != null || num(cm.destra) != null)) out["quanto si sporge in curva, cm (baricentro del corpo rispetto alla moto: positivo = dentro la curva)"] = { "a sinistra": num(cm.sinistra), "a destra": num(cm.destra), "margine, ± cm": num(cm.margine) };
+  else if (corpo != null) out["corpo rispetto alla moto in curva, ° (positivo = dentro la curva, negativo = fuori)"] = corpo;
   if (frena != null) out["tempo in piega (oltre 12°) passato rallentando (gas chiuso o freno), %"] = frena;
   if (accel != null) out["tempo in piega (oltre 12°) passato accelerando, %"] = accel;
   if (buchi) out["secondi di registrazione persi"] = buchi;

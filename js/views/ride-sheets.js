@@ -1,8 +1,8 @@
 // Pannelli della pagina del giro: scelta del giro da confrontare, altre azioni, condivisione.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, esc, go, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmt1, I } from '../ui.js';
-import { refresh } from '../app.js';
+import { $, esc, toast, sheet, confirmBox, promptBox, share, shareFile, fmtKm, fmtDate, fmtInt, fmt1, I, waitBox } from '../ui.js';
+import { refresh, goBack } from '../app.js';
 import { toGPX, toCSV } from '../track.js';
 
 // Scelta di un giro da mettere a confronto; not: quelli già a confronto. cb riceve il giro, o null se si
@@ -20,18 +20,16 @@ export async function pickCompare(ride, not, cb) {
   const all = [...group, ...mine, ...shared].filter(r => !seen.has(r.id) && seen.add(r.id))
     .map(r => ({ ...r, near: near(r) })).sort((a, b) => (b.near - a.near) || (new Date(b.started_at) - new Date(a.started_at)));
   if (!all.length) { toast('Non ci sono altri giri da confrontare.'); return cb(null); }
-  sheet(`<h2>Confronta con</h2><p class="small muted">Il confronto trova i tratti di strada percorsi da entrambi i giri, nello stesso verso, e misura chi ci ha messo meno.</p><div class="list">${all.map(r => `<button class="item" data-id="${r.id}" style="text-align:left;width:100%"><div class="grow"><div class="t">${esc(r.title)}${r.near ? ' <span class="pill">stessa zona</span>' : ''}</div><div class="s">${esc([fmtDate(r.started_at), r.profiles?.display_name, r.lean_typ ? `piega tipica ${fmtInt(r.lean_typ)}°` : '', r.score != null ? `voto ${fmt1(r.score)}` : ''].filter(Boolean).join(' · '))}</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></button>`).join('')}</div><button class="btn block" data-close style="margin-top:12px">Annulla</button>`,
-    (el, close) => {
-      el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { close(); cb(all.find(r => r.id === b.dataset.id)); });
-      el.parentElement.addEventListener('click', e => { if (e.target === el.parentElement || e.target.closest('[data-close]')) cb(null); });
-    });
+  let chosen = null;
+  sheet(`<h2>Confronta con</h2><p class="muted">Il confronto trova i tratti di strada percorsi da entrambi i giri, nello stesso verso, e misura chi ci ha messo meno.</p><div class="list one">${all.map(r => `<button class="item" data-id="${r.id}"><div class="grow"><div class="t">${esc(r.title)}${r.near ? ' <span class="pill">stessa zona</span>' : ''}</div><div class="s">${esc([fmtDate(r.started_at), r.profiles?.display_name, r.lean_typ ? `piega tipica ${fmtInt(r.lean_typ)}°` : '', r.score != null ? `voto ${fmt1(r.score)}` : ''].filter(Boolean).join(' · '))}</div></div><div class="k"><b>${fmtKm(r.distance_m)}</b><span>km</span></div></button>`).join('')}</div>`,
+    (el, close) => el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { chosen = all.find(r => r.id === b.dataset.id); close(); }), { onClose: () => cb(chosen) });
 }
 
 // Qualità dei dati registrata col giro (giri da dicembre 2026): frequenze reali e GPS.
 function qualityHtml(q) {
   const n = (x, d = 0) => x == null ? '–' : Number(x).toLocaleString('it-IT', { maximumFractionDigits: d });
   const lag = q.gps?.lag;
-  return `<details class="small muted"><summary>Qualità dei dati</summary><p style="margin:6px 0 0">
+  return `<details class="small muted"><summary>Qualità dei dati</summary><p>
     Sensori di movimento: ${n(q.imu?.hz, 1)} letture al secondo, ${q.imu?.gaps === 1 ? 'un buco' : n(q.imu?.gaps) + ' buchi'} oltre 50 ms (${n(q.imu?.lost_s, 1)} s).<br>
     GPS: ${n(q.gps?.hz, 2)} posizioni al secondo, precisione ${n(q.gps?.acc50, 1)} m (metà dei punti) / ${n(q.gps?.acc95, 1)} m (95%),
     ${n(q.gps?.no_speed)} senza velocità, ${n(q.gps?.coast)} estrapolate (galleria), ${n(q.gps?.rejected)} velocità scartate${lag ? `, ritardo ${n(lag.lag, 2)} s` : ''}.<br>
@@ -42,16 +40,14 @@ function qualityHtml(q) {
 // Azioni meno usate, in un pannello: GPX e CSV per tutti, il resto solo per il proprietario.
 export function moreSheet(ride, { own, samples, track }) {
   const quality = track?.quality;
-  sheet(`<h2>Giro</h2><div class="stack">
-    ${samples.length >= 2 ? `<button class="btn" id="gpxBtn">${I.share} Esporta GPX</button><button class="btn" id="csvBtn">${I.share} Esporta CSV (tutti i canali)</button>` : ''}
-    ${quality ? qualityHtml(quality) : ''}
-    ${own ? `<button class="btn" id="ren">Rinomina</button>
+  sheet(`<h2>Altre azioni</h2><div class="stack">
+    ${own ? `<label class="check"><input type="checkbox" id="pub" ${ride.visibility === 'public' ? 'checked' : ''}><span><b>Pubblico</b><span class="small muted">Chiunque lo trova in Esplora.${ride.group_id ? ' È di un\'uscita: il gruppo lo vede comunque.' : ''}</span></span></label>
     <div id="bikeBox"></div>
-    ${track?.skip?.length ? '<button class="btn" id="unskip">Rimetti le pieghe tolte</button>' : ''}
-    ${ride.group_id ? '<p class="small muted" style="margin:0">Giro di gruppo: lo vedono tutti i membri del gruppo.</p>' : ''}
-    <label class="check"><input type="checkbox" id="pub" ${ride.visibility === 'public' ? 'checked' : ''}><span><b>Pubblico</b><span class="small muted">Chiunque lo trova in Esplora.</span></span></label>
-    <button class="btn danger" id="del">${I.trash} Elimina il giro</button>` : ''}
-    <button class="btn" data-close>Chiudi</button></div>`, (el, close) => {
+    <button class="btn" id="ren">Rinomina</button>
+    ${track?.skip?.length ? '<button class="btn" id="unskip">Rimetti le pieghe tolte</button>' : ''}` : ''}
+    ${samples.length >= 2 ? `<div class="row"><button class="btn grow" id="gpxBtn">Esporta GPX</button><button class="btn grow" id="csvBtn">Esporta CSV</button></div><p class="small muted">GPX: la traccia, per navigatori e altre app. CSV: tutti i canali, per un foglio di calcolo.</p>` : ''}
+    ${quality ? qualityHtml(quality) : ''}
+    ${own ? `<button class="btn danger" id="del">${I.trash} Elimina il giro</button>` : ''}</div>`, (el, close) => {
     const q = s => el.querySelector(s);
     const name = (ride.title || 'giro').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'giro';
     if (q('#gpxBtn')) q('#gpxBtn').onclick = async () => {
@@ -87,7 +83,7 @@ export function moreSheet(ride, { own, samples, track }) {
     q('#del').onclick = async () => {
       close();
       if (!(await confirmBox('Eliminare il giro? Non si potrà recuperare.', 'Elimina', true))) return;
-      await api.deleteRide(ride.id); toast('Giro eliminato'); go('#/giri');
+      await api.deleteRide(ride.id); toast('Giro eliminato'); goBack('#/giri');
     };
   });
 }
@@ -98,11 +94,10 @@ export async function shareSheet(ride) {
     el.innerHTML = `<h2>Condividi</h2>
       <h3>Con un link</h3>
       <label class="check"><input type="checkbox" id="ls" ${ride.link_shared ? 'checked' : ''}><span><b>Chi ha il link può vederlo</b><span class="small muted">Anche senza account. Se lo togli, i link già mandati non valgono più.</span></span></label>
-      <button class="btn block" id="sl" style="margin-top:8px" ${ride.link_shared ? '' : 'disabled'}>${I.share} Manda il link</button>
+      <button class="btn block" id="sl" ${ride.link_shared ? '' : 'disabled'}>${I.share} Manda il link</button>
       <h3>Con persone di Piega</h3>
-      <form id="sf" class="row"><input type="text" id="su" placeholder="Nome utente" autocomplete="off" autocapitalize="none" class="grow" style="flex:1"><button class="btn primary">Condividi</button></form>
-      <div class="list" style="margin-top:8px">${shares.map(s => `<div class="item"><div class="grow"><div class="t">${esc(s.profiles?.display_name)}</div><div class="s">@${esc(s.profiles?.username)}</div></div><button class="btn sm danger" data-un="${s.user_id}">Togli</button></div>`).join('') || '<p class="small muted">Non condiviso con nessuno.</p>'}</div>
-      <button class="btn block" data-close style="margin-top:16px">Chiudi</button>`;
+      <form id="sf" class="row"><input type="text" id="su" placeholder="Nome utente" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Nome utente" class="grow"><button class="btn primary">Condividi</button></form>
+      <div class="list one">${shares.map(s => `<div class="item"><div class="grow"><div class="t">${esc(s.profiles?.display_name)}</div><div class="s">@${esc(s.profiles?.username)}</div></div><button class="btn sm" data-un="${s.user_id}">Togli</button></div>`).join('') || '<p class="muted">Per ora non è condiviso con nessuno.</p>'}</div>`;
     el.querySelector('#ls').onchange = async e => {
       try { await api.updateRide(ride.id, { link_shared: e.target.checked }); Object.assign(ride, await api.rideLink(ride.id)); } catch (er) { toast(api.errText(er)); }
       e.target.checked = ride.link_shared; el.querySelector('#sl').disabled = !ride.link_shared;
@@ -116,5 +111,5 @@ export async function shareSheet(ride) {
     };
     el.querySelectorAll('[data-un]').forEach(b => b.onclick = async () => { await api.unshareRide(ride.id, b.dataset.un); render(el); });
   };
-  sheet('<p class="muted">Carico…</p>', el => render(el));
+  sheet(`<h2>Condividi</h2>${waitBox('Carico…')}`, el => render(el));
 }

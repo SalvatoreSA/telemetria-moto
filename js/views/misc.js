@@ -1,17 +1,18 @@
 // Accesso, avvisi, allarme, segui un amico.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, sheet, pwField, fmtDate, ago, staleText, I, LOGO } from '../ui.js';
+import { $, $$, esc, go, toast, sheet, pwField, fmtDate, ago, staleText, I, LOGO, emptyBox, linkRow } from '../ui.js';
 import { nav, topbar, afterLogin, setUnread, refresh } from '../app.js';
 import { Radio, radioSupported, radioButton, voiceItem } from '../radio.js';
 import { cockpitHTML, cockpitUI, roadMap } from '../cockpit.js';
 import { makeMap, dotIcon } from '../map.js';
+import { inviteBox, answerInvites } from './groups.js';
 
 // Che cosa fa Piega, per chi arriva da fuori: cinque righe e il filmato. Solo cose che ci sono davvero.
 const PITCH = [
   ['La piega si misura', 'Dal giroscopio del telefono, curva per curva, col margine dichiarato. Non è calcolata dalla velocità.'],
   ['Il tuo fantasma sulla strada', 'Il giro migliore corre davanti a te sul cruscotto; nel casco senti gradi e distacco.'],
-  ['Rivederla in 3D', 'La tua moto, la strada vera, le colline. Anche con tre giri insieme, e da scaricare come video.'],
+  ['Rivederla in 3D', 'La tua moto sulla strada vera, e il pilota che si sporge quanto ti sei sporto tu. Anche con tre giri insieme, e da scaricare come video.'],
   ['Dove andare a curvare', 'Quasi 3.000 strade scelte dalla loro forma in tutta Italia, e giri ad anello già pronti da casa tua.'],
   ['In gruppo', 'Vi vedete sulla mappa, vi parlate nel casco, e se uno cade gli altri lo sanno.'],
 ];
@@ -27,26 +28,26 @@ export const dataNotes = () => say([
   ['Dove stanno', 'In un database in Irlanda, su Supabase. Niente pubblicità, niente statistiche su chi visita.'],
 ]);
 export async function viewAuth(app) {
-  if (me.id) return go('#/');
+  if (me.id) return go('#/', { replace: true });
   let mode = 'login';
   app.innerHTML = `<div class="auth"><div class="aform"><div class="logo">${LOGO}</div><h1>Piega</h1>
-      <p class="muted">Quanto pieghi, misurato dal telefono sul manubrio. Gratis.</p><div id="abox"></div></div>
-    <section class="pitch" aria-label="Che cosa fa Piega"><video src="media/piega.mp4" poster="media/piega.jpg" preload="none" controls playsinline aria-label="Piega in un minuto"></video>
+      <p class="lead">Quanto pieghi, misurato dal telefono sul manubrio. Gratis.</p><div id="abox"></div></div>
+    <section class="pitch" aria-label="Che cosa fa Piega"><video src="media/piega.mp4" poster="media/piega.jpg" preload="none" controls playsinline aria-label="Piega in 39 secondi"></video>
       ${say(PITCH)}</section></div>`;
   const draw = () => {
-    $('#abox').innerHTML = `<div class="seg" style="margin:20px 0 14px"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Accedi</button><button data-m="signup" class="${mode === 'signup' ? 'on' : ''}">Crea account</button></div>
+    $('#abox').innerHTML = `<div class="seg" role="group" aria-label="Accesso">${[['login', 'Accedi'], ['signup', 'Crea account']].map(([k, t]) => `<button data-m="${k}" class="${mode === k ? 'on' : ''}" aria-pressed="${mode === k}">${t}</button>`).join('')}</div>
       <form id="af" class="stack">
         <label class="f">Nome utente<input type="text" id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required></label>
         ${mode === 'signup' ? '<label class="f">Nome visibile agli altri<input type="text" id="dn" autocomplete="nickname" enterkeyhint="next" maxlength="40" placeholder="Come ti chiamano in gruppo"></label>' : ''}
         ${pwField('p', 'Password', mode === 'login' ? 'current-password' : 'new-password')}
-        ${mode === 'signup' ? '<p class="small muted" style="margin:0">Niente email: appena creato l\'account ricevi un codice di recupero da conservare, che ti serve se dimentichi la password. <button type="button" class="lnk" id="what">Che cosa salva Piega e chi lo vede</button></p>' : ''}
+        ${mode === 'signup' ? '<p class="small muted">Niente email: appena creato l\'account ricevi un codice di recupero da conservare, che ti serve se dimentichi la password. <button type="button" class="lnk" id="what">Che cosa salva Piega e chi lo vede</button></p>' : ''}
         <p class="err small" id="ae" role="alert"></p>
-        <button class="btn primary go">${mode === 'login' ? 'Accedi' : 'Crea account'}</button>
+        <button class="btn primary go"><span>${mode === 'login' ? 'Accedi' : 'Crea account'}</span>${I.go}</button>
       </form>
-      ${mode === 'login' ? '<button type="button" class="btn ghost block" id="forgot" style="margin-top:10px">Password dimenticata?</button>' : ''}`;
+      ${mode === 'login' ? '<button type="button" class="btn ghost block" id="forgot">Password dimenticata?</button>' : ''}`;
     $$('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
     const fg = $('#forgot'); if (fg) fg.onclick = () => forgotPassword($('#u').value.trim());
-    if ($('#what')) $('#what').onclick = () => sheet(`<h2>I tuoi dati</h2>${dataNotes()}<button class="btn primary block" data-close style="margin-top:16px">Ho capito</button>`);
+    if ($('#what')) $('#what').onclick = () => sheet(`<h2>I tuoi dati</h2>${dataNotes()}`);
     $('#af').onsubmit = async e => {
       e.preventDefault();
       const u = $('#u').value.trim(), p = $('#p').value, btn = e.target.querySelector('button.primary');
@@ -70,7 +71,7 @@ export async function viewAuth(app) {
 export function showRecoveryCode(code, intro = '') {
   return new Promise(res => sheet(`<h2>Codice di recupero</h2>
     <p>${esc(intro)} Se dimentichi la password, con questo codice ne imposti una nuova. <b>Conservalo adesso</b> (screenshot o note): non lo vedrai più.</p>
-    <div class="code" style="font-size:24px;letter-spacing:.08em;text-align:center;margin:16px 0;user-select:all;-webkit-user-select:all">${esc(code)}</div>
+    <div class="code long">${esc(code)}</div>
     <div class="stack"><button class="btn" id="copy">Copia il codice</button><button class="btn primary" id="done">L'ho conservato</button></div>`,
     (el, close) => {
       el.querySelector('#copy').onclick = async () => {
@@ -82,13 +83,13 @@ export function showRecoveryCode(code, intro = '') {
 
 function forgotPassword(username = '') {
   sheet(`<form id="rf" class="stack"><h2>Nuova password</h2>
-    <p class="small muted" style="margin:0">Ti serve il codice di recupero avuto quando hai creato l'account (o l'ultimo generato nelle impostazioni).</p>
+    <p class="small muted">Ti serve il codice di recupero avuto quando hai creato l'account (o l'ultimo generato nelle impostazioni).</p>
     <label class="f">Nome utente<input type="text" id="ru" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc(username)}"></label>
     <label class="f">Codice di recupero<input type="text" id="rc" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required></label>
     ${pwField('rp', 'Nuova password', 'new-password')}
     <p class="err small" id="re" role="alert"></p>
-    <div class="row"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">Imposta</button></div>
-    <p class="small muted" style="margin:0">Non hai il codice? Se nella pagina di un tuo gruppo hai permesso a chi l'ha creato di reimpostare la tua password, chiedilo a quella persona.</p></form>`,
+    <p class="small muted">Non hai il codice? Se nella pagina di un tuo gruppo hai permesso a chi l'ha creato di reimpostare la tua password, chiedilo a quella persona.</p>
+    <div class="row end"><button type="button" class="btn grow" data-close>Annulla</button><button class="btn primary grow">Imposta</button></div></form>`,
     (el, close) => {
       el.querySelector('#rf').onsubmit = async e => {
         e.preventDefault();
@@ -110,41 +111,43 @@ function forgotPassword(username = '') {
 }
 
 export async function viewNotifications(app) {
-  const [list, invites] = await Promise.all([api.notifications(), api.myInvites().catch(() => [])]);
-  const card = n => `<a class="item${n.read ? '' : ' new'}" href="${esc(n.url || '#/notifiche')}"><div class="grow"><div class="t">${esc(n.title)}</div><div class="s wrap">${esc(n.body)}</div><div class="s">${ago(n.created_at)}</div></div></a>`;
+  const [list, invites] = await Promise.all([api.notifications(), api.soon(api.myInvites(), [])]);
+  // un invito ancora da accettare è già in cima, coi suoi comandi: l'avviso che lo annunciava sarebbe un doppione
+  const twin = n => n.kind === 'invite' && invites.some(i => Math.abs(new Date(i.created_at) - new Date(n.created_at)) < 60e3), shown = list.filter(n => !twin(n));
+  const card = n => `<a class="item${n.read ? '' : ' new'}" href="${esc(n.url || '#/notifiche')}"><div class="grow"><div class="t wrap${/caduta/i.test(n.title) ? ' bad' : ''}">${esc(n.title.replace(/^[^\p{L}\p{N}]+/u, ''))}</div><div class="s wrap">${esc(n.body)}</div><div class="s">${ago(n.created_at)}</div></div></a>`;
   app.innerHTML = `<div class="page narrow">${topbar('Avvisi')}
     <div id="pushBox"></div>
-    ${invites.length ? `<div class="list one">${invites.map(i => `<div class="item new"><div class="grow"><div class="t">Invito in ${esc(i.groups?.name)}</div><div class="s">da ${esc(i.profiles?.display_name || '?')} · ${ago(i.created_at)}</div></div><button class="btn sm primary" data-acc="${i.id}">Entra</button><button class="btn sm" data-dec="${i.id}">No</button></div>`).join('')}</div>` : ''}
-    ${list.length ? `<div class="list one">${list.map(card).join('')}</div>` : invites.length ? '' : '<p class="empty left">Nessun avviso. Qui trovi inviti nei gruppi, uscite avviate, giri che ti hanno mandato e allarmi di caduta dei compagni.</p>'}
+    ${invites.map(inviteBox).join('')}
+    ${shown.length ? `<div class="list one">${shown.map(card).join('')}</div>` : invites.length ? '' : emptyBox('Nessun avviso. Qui trovi inviti nei gruppi, uscite avviate, giri che ti hanno mandato e allarmi di caduta dei compagni.')}
   </div>${nav('bell')}`;
-  $$('[data-acc]').forEach(b => b.onclick = async () => { try { const g = await api.answerInvite(b.dataset.acc, true); toast('Sei nel gruppo'); go('#/gruppo/' + g); } catch (e) { toast(api.errText(e)); } });
-  $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); refresh(); });
+  answerInvites();
   api.markRead().then(() => setUnread(0));
   // l'iscrizione agli avvisi si controlla dopo: l'elenco non aspetta
   api.pushState().catch(() => null).then(ps => {
     const el = $('#pushBox'); if (ps !== 'off' || !el) return;
-    el.innerHTML = `<div class="banner info">Con l'app chiusa qui non arriva niente, nemmeno l'allarme se un compagno cade.<span class="row" style="margin-top:8px"><button class="btn sm primary">Accendi gli avvisi</button></span></div>`;
+    el.innerHTML = `<div class="banner info">Con l'app chiusa qui non arriva niente, nemmeno l'allarme se un compagno cade.<span class="row"><button class="btn sm primary">Accendi gli avvisi</button></span></div>`;
     el.querySelector('button').onclick = async e => { e.target.disabled = true; try { await api.subscribePush(); toast('Avvisi accesi'); } catch (er) { toast(api.errText(er)); } refresh(); };
   });
 }
 
 export async function viewAlert(app, { params: [id] }) {
   const a = await api.getAlert(id);
-  if (!a) { app.innerHTML = `<div class="page">${topbar('Allarme', '#/notifiche')}<p class="empty">Allarme non trovato.</p></div>${nav('bell')}`; return; }
+  if (!a) { app.innerHTML = `<div class="page narrow">${topbar('Allarme', '#/notifiche')}${emptyBox('Allarme non trovato.')}</div>${nav('bell')}`; return; }
   const own = a.user_id === me.id, open = a.status === 'sent';
   const name = a.profiles?.display_name || 'Un compagno';
-  app.innerHTML = `<div class="page">${topbar(open ? 'Possibile caduta' : 'Allarme chiuso', '#/notifiche')}
-    <div class="card" style="border-color:${open ? 'var(--bad)' : 'var(--line)'}"><h2>${esc(name)}</h2><p class="muted">${fmtDate(a.created_at)} · ${ago(a.created_at)}</p>
-    <p>${open ? `Il telefono di ${esc(name)} ha rilevato un urto e nessuno ha annullato l'allarme entro 30 secondi.` : `${esc(name)} ha segnalato di stare bene, o qualcuno ha chiuso l'allarme.`}</p></div>
-    ${a.lat != null ? `<div class="map" id="map" style="margin-top:12px"></div><div class="row" style="margin-top:10px"><a class="btn primary grow" href="https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lon}" target="_blank" rel="noopener">${I.pin} Portami lì</a>${a.follow_token ? `<a class="btn grow" href="#/segui/${a.follow_token}">Posizione live</a>` : ''}</div>` : '<p class="banner">Posizione non disponibile.</p>'}
-    ${a.session_id ? `<a class="btn block" href="#/uscita/${a.session_id}" style="margin-top:8px">Apri l'uscita di gruppo</a>` : ''}
-    ${open ? `<button class="btn block" id="res" style="margin-top:8px">${own ? 'Sto bene: chiudi l\'allarme' : 'L\'ho raggiunto: chiudi l\'allarme'}</button>` : ''}
-    <p class="small muted" style="margin-top:14px">In caso di emergenza chiama il 112.</p>
+  app.innerHTML = `<div class="page narrow">${topbar(open ? 'Possibile caduta' : 'Allarme chiuso', '#/notifiche')}
+    <h2>${esc(name)}, ${ago(a.created_at)}</h2>
+    <p>${open ? `Il ${own ? 'tuo' : 'suo'} telefono ha rilevato un urto e nessuno ha annullato l'allarme entro 30 secondi.` : `Ha segnalato di stare bene, o qualcuno ha chiuso l'allarme.`} <span class="muted">${fmtDate(a.created_at)}.</span></p>
+    ${open ? `<div class="banner alert">${own ? 'Se hai bisogno di aiuto' : 'Se non risponde'}, chiama i soccorsi${a.lat != null ? ' e dai la posizione qui sotto' : ''}.<a class="btn" href="tel:112">Chiama il 112</a></div>` : ''}
+    ${a.lat != null ? `<div class="map" id="map"></div><p class="coord">${a.lat.toFixed(5)}, ${a.lon.toFixed(5)}</p>` : '<p class="banner">Posizione non disponibile.</p>'}
+    <div class="stack acts">${a.lat != null ? `<a class="btn ${open ? 'primary' : ''}" href="https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lon}" target="_blank" rel="noopener">${I.pin} Portami lì</a>` : ''}
+    ${open ? `<button class="btn" id="res">${own ? 'Sto bene: chiudi l\'allarme' : 'L\'ho raggiunto: chiudi l\'allarme'}</button>` : ''}</div>
+    ${a.follow_token && !own || a.session_id ? `<div class="setl">${a.follow_token && !own ? linkRow('#/segui/' + a.follow_token, 'Dov\'è adesso', 'In diretta') : ''}${a.session_id ? linkRow('#/uscita/' + a.session_id, 'L\'uscita di gruppo', 'Apri') : ''}</div>` : ''}
   </div>${nav('bell')}`;
   let map = null;
   if (a.lat != null) {
     map = makeMap($('#map')); map.setView([a.lat, a.lon], 15);
-    L.marker([a.lat, a.lon], { icon: dotIcon('#ff6b6b', esc(name)) }).addTo(map);
+    L.marker([a.lat, a.lon], { icon: dotIcon('#b42318', esc(name)) }).addTo(map);
   }
   const r = $('#res');
   if (r) r.onclick = async () => { await api.resolveAlert(id, own); toast('Allarme chiuso'); refresh(); };

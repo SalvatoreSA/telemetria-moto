@@ -3,7 +3,8 @@
 //   gx: G laterale CALCOLATA (v·ω/g, non misurata dall'accelerometro), gy: G longitudinale (+ accelera),
 //   al: altitudine m; facoltativi: k piega "teorica" di moto + pilota, w velocità d'imbardata °/s
 //   (+ destra), q precisione del GPS in m (nel campione dopo un fix nuovo), ng 1 = senza GPS
-//   (galleria: posizione stimata) }
+//   (galleria: posizione stimata), b angolo fra la forza e il piano della moto (°, + a destra, solo in curva:
+//   quanto si sporge il pilota, js/body.js) }
 // Il giro codificato può portare anche la qualità dei dati (quality, vedi Recorder.quality).
 
 export const R_EARTH = 6371000;
@@ -44,6 +45,8 @@ export function encode(samples, t0, quality = null) {
     if (hasQ) o.q.push(p.q == null ? null : Math.round(p.q * 10));
     if (hasNg) o.ng.push(p.ng ? 1 : 0);
   }
+  // c'è solo in curva: a blocchi, [primo campione, valori…]
+  let run = null; samples.forEach((p, i) => { if (p.b == null) { run = null; return; } if (!run) (o.b ||= []).push(run = [i]); run.push(Math.round(p.b * 10)); });
   return o;
 }
 export function decode(o) {
@@ -61,6 +64,7 @@ export function decode(o) {
     if (o.skip && o.skip.some(([a, b]) => t >= a && t <= b)) { p.l = 0; delete p.k; p.x = 1; }
     out.push(p);
   }
+  for (const [i0, ...v] of o.b || []) v.forEach((b, j) => { const p = out[i0 + j]; if (p && !p.x) p.b = b / 10; });
   return out;
 }
 
@@ -137,14 +141,6 @@ export function stats(samples) {
   st.distance_m = Math.round(st.distance_m);
   st.cum = cum;
   return st;
-}
-
-// Corpo rispetto alla moto nelle curve vere: quanto la moto piega meno (+) o più (−) della piega
-// "teorica" dell'insieme moto + pilota. Positivo: il pilota si sporge dentro la curva.
-export function bodyLean(samples) {
-  let s = 0, n = 0;
-  for (const p of samples) if (p.k != null && p.s > 30 && Math.abs(p.k) > 15 && Math.sign(p.k) === Math.sign(p.l)) { s += Math.abs(p.k) - Math.abs(p.l); n++; }
-  return n >= 30 ? s / n : null;
 }
 
 // Profilo G per il cerchio G: G smussate su ~0,5 s (via le vibrazioni), solo sopra 10 km/h.

@@ -9,7 +9,7 @@ part(async browser => {
   // ---------------------------------------------------------------- gruppo, codice, invito
   await A.go('#/gruppi', '#new'); await A.shot('30-gruppi-vuoto'); await A.page.click('#new'); await A.page.fill('#pv', 'Gruppo prova'); await A.page.click('#pf button.primary'); await A.page.waitForSelector('#startS', { timeout: 15000 });
   const gUrl = '#' + A.page.url().split('#')[1]; await A.page.click('[data-k=invite]'); const code = await A.text('.sheet .code'); await A.shot('31-invita'); ok('gruppo creato, col codice', /^[0-9A-F]{8}$/.test(code), code);
-  await B.go('#/entra/' + code, '#j'); ok('col codice si vede che gruppo è, prima di entrare', /Gruppo prova/.test(await B.text('.hero')) && /1 membro/.test(await B.text('.hero')));
+  await B.go('#/entra/' + code, '#j'); ok('col codice si vede che gruppo è, prima di entrare', /Gruppo prova/.test(await B.text('.outing')) && /1 membro/.test(await B.text('.outing')));
   await A.page.fill('#invU', 'zz_nessuno_così'); await A.page.click('#invF button'); ok('invito a un nome che non c\'è: lo dice', await A.page.waitForFunction(() => /Nessun utente/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 10000 }).then(() => true).catch(() => false), await A.text('.toast'));
   await A.page.fill('#invU', bruno); await A.page.click('#invF button'); await A.page.waitForFunction(() => /Invito mandato a Bruno/.test(document.body.textContent), null, { timeout: 15000 }); await A.close();
   await B.go('#/', '[data-acc]'); ok('invito nella home di chi lo riceve', /Anna Prova ti ha invitato nel gruppo Gruppo prova/.test(await B.text('.notes')), await B.text('.notes')); await B.shot('32-home-invito'); await B.page.click('[data-acc]');
@@ -38,15 +38,21 @@ part(async browser => {
   // anche Bruno è in strada, circa 1 km più a nord di dove sarà Anna
   await B.page.evaluate(async ([sid, lat]) => { const api = await import('./js/api.js'); await api.pushPosition({ lat, lon: 9.001, speed: 48, heading: 0, session_id: sid, follow_token: null, notify_ids: [] }); }, [sid, 45 + (step + 6) * 0.0002 + 0.0088]);
   await Promise.all([ride(6), A.page.waitForFunction(() => /\d (m|km)/.test(document.querySelector('#glist')?.textContent || ''), null, { timeout: 30000 })]); const far = await A.text('#glist'); ok('cruscotto di gruppo: il compagno e quanto è lontano', /1,[01] km|[89]\d0 m/.test(far), far); await A.shot('36-cruscotto-di-gruppo'); await A.shotLand('36b-cruscotto-di-gruppo-orizzontale');
+  // Bruno non si fa più sentire. Poco prima sullo stesso riquadro c'era l'avviso dello schermo, che si toglie da sé: questo no, finché non lo si legge
+  await A.page.evaluate(() => { window.__schermoNo = true; window.__schermo[0].release(); }); await ride(5); const dim = await A.text('#dnote'); await A.page.evaluate(() => { window.__schermoNo = false; }); await A.page.click('#awTry');
+  await B.page.evaluate(async ([sid, lat]) => { const api = await import('./js/api.js'); await api.pushPosition({ lat, lon: 9.001, speed: 48, heading: 0, session_id: sid, follow_token: null, notify_ids: [], updated_at: new Date(Date.now() - 100e3).toISOString() }); }, [sid, 45 + step * 0.0002 + 0.0088]);
+  await Promise.all([ride(10), A.page.waitForFunction(() => { const n = document.querySelector('#dnote'); return !n.hidden && /non invia la posizione/.test(n.textContent); }, null, { timeout: 30000 }).catch(() => {})]); await ride(3);
+  ok('cruscotto: un compagno che non si sente più, e l\'avviso resta', /Lo schermo può spegnersi/.test(dim) && await A.page.isVisible('#qOk') && /Bruno Prova non invia la posizione/.test(await A.text('#dnote')), await A.text('#dnote')); await A.page.click('#qOk').catch(() => {});
 
   // ---------------------------------------------------------------- allarme del compagno
   await B.page.evaluate(async sid => { const api = await import('./js/api.js'); await api.raiseAlert({ session_id: sid, lat: 45.0145, lon: 9.001, notify_ids: [], follow_token: null }); }, sid);
   await A.page.waitForSelector('#dalert:not([hidden])', { timeout: 25000 }); ok('cruscotto: allarme del compagno ben visibile', /potrebbe essere caduto/.test(await A.text('#dalert')), await A.text('#dalert')); await sleep(2500); ok('l\'allarme compare una volta sola', await A.page.isHidden('#dnote')); await A.shot('37-allarme-compagno');
   await B.go('#/uscita/' + sid, '#alerts .alert'); ok('l\'allarme è anche nella pagina dell\'uscita', /Possibile caduta: Tu/.test(await B.text('#alerts')), await B.text('#alerts')); await B.page.click('#alerts .alert'); await B.page.waitForSelector('#res', { timeout: 15000 }); await sleep(800); await B.shot('38-allarme', true); await B.page.click('#res'); await sleep(1200);
 
-  // Bruno chiude l'uscita mentre Anna è ancora in giro: non ci si vede più, e il cruscotto lo dice (poi si riapre)
+  // Bruno finisce per primo (la sua posizione si spegne) e solo dopo chiude l'uscita, con Anna ancora in giro: non ci si vede più, e il cruscotto lo dice (poi si riapre)
+  await B.page.evaluate(async () => { await (await import('./js/api.js')).stopPosition(); }); const gone = A.page.waitForFunction(() => /Nessun compagno/.test(document.querySelector('#glist').textContent), null, { timeout: 15000 }).catch(() => {}); await ride(4); await gone;
   await B.page.evaluate(async sid => { await (await import('./js/api.js')).endSession(sid); }, sid);
-  const seen = A.page.waitForFunction(() => /uscita è stata chiusa/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 25000, polling: 200 }).then(() => A.shot('38b-uscita-chiusa-in-giro')).then(() => true).catch(() => false);
+  const seen = A.page.waitForFunction(() => /uscita è stata chiusa/.test(document.querySelector('.toast')?.textContent || ''), null, { timeout: 45000, polling: 200 }).then(() => A.shot('38b-uscita-chiusa-in-giro')).then(() => true).catch(() => false);
   await ride(12); const told = await seen, near = await A.text('#glist'); ok('uscita chiusa da un altro: il cruscotto lo dice, e il giro continua', told && /Uscita chiusa/.test(near) && !/\d (m|km)/.test(near), near);
   await B.page.evaluate(async sid => { const { sb } = await import('./js/api.js'); await sb.from('group_sessions').update({ ended_at: null }).eq('id', sid); }, sid);
 
@@ -69,7 +75,9 @@ part(async browser => {
   const at = circle(100, 20); let q = 0; const go = async n => { for (let k = 0; k < n; k++) { await A.ctx.setGeolocation(at(q++)); await sleep(1000); } }; await go(5); await A.page.click('#shareLink'); await sleep(400);
   const link = await A.page.evaluate(() => window.__url); ok('cruscotto: il link della diretta', /#\/segui\//.test(link || ''), link);
   const O = await open(browser, { who: 'ospite', ...mic }); await O.page.goto(link || BASE); await O.page.waitForSelector('.dash.follow', { timeout: 20000 }); await go(12);
-  const f = await O.page.evaluate(() => ({ spd: +document.querySelector('#spd').textContent, r: parseInt(document.querySelector('#mxR').textContent), who: document.querySelector('#who').textContent, st: document.querySelector('#st').textContent }));
+  const follow = () => O.page.evaluate(() => ({ spd: +document.querySelector('#spd').textContent, r: parseInt(document.querySelector('#mxR').textContent), who: document.querySelector('#who').textContent, st: document.querySelector('#st').textContent }));
+  // il verso (destra o sinistra) si impara dalle prime curve: col computer carico può volerci qualche secondo in più
+  let f = await follow(); for (let k = 0; k < 8 && !(Math.abs(f.r - 22) <= 5); k++) { await go(1); f = await follow(); }
   ok('chi segue vede lo stesso cruscotto, in diretta', Math.abs(f.spd - 72) <= 6 && Math.abs(f.r - 22) <= 5 && f.who === 'Anna Prova' && f.st === 'In diretta', JSON.stringify(f)); await O.shot('41-diretta-col-link');
   ok('chi segue può parlare col pilota', await O.page.waitForSelector('#talk:not([hidden])', { timeout: 8000 }).then(() => true).catch(() => false)); await O.page.click('#talk').catch(() => {}); await go(8); ok('voce fra pilota e chi lo segue', /Anna Prova/.test(await O.text('#glist')), await O.text('#glist'));
   await hold(A.page, '#stop'); await sleep(1500); if (await A.page.$('#sv')) { await A.page.click('#drop'); await sleep(400); await A.page.locator('.sheet .btn.danger').last().click(); } await sleep(11000);

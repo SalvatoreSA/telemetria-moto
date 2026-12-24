@@ -1,7 +1,7 @@
 // Backoffice di amministrazione (#/admin): numeri d'insieme, utenti, giri, diagnostica, allarmi.
 // Visibile solo a chi è in public.admins; le funzioni del database controllano di nuovo.
 import * as api from '../api.js';
-import { $, $$, esc, toast, shareFile, fmtKm, fmtInt, fmt1, fmtDur, fmtDate, ago } from '../ui.js';
+import { $, $$, esc, toast, shareFile, fmtKm, fmtInt, fmt1, fmtDur, fmtDate, ago, emptyBox, waitBox } from '../ui.js';
 import { nav, topbar } from '../app.js';
 
 const TABS = [['overview', 'Panoramica'], ['users', 'Utenti'], ['rides', 'Giri'], ['diag', 'Diagnostica'], ['alerts', 'Allarmi']];
@@ -12,12 +12,11 @@ const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
 export async function viewAdmin(app) {
   const ok = await api.isAdmin().catch(() => false);
   if (!ok) {
-    app.innerHTML = `<div class="page">${topbar('Admin', '#/')}<p class="empty">Questa pagina è riservata agli amministratori.</p></div>${nav('settings')}`;
+    app.innerHTML = `<div class="page">${topbar('Backoffice', '#/impostazioni')}${emptyBox('Questa pagina è riservata agli amministratori.')}</div>${nav('settings')}`;
     return;
   }
-  app.innerHTML = `<div class="page wide">${topbar('Admin', '#/impostazioni')}
-    <div class="seg" id="atabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-t="${k}" class="${k === tab ? 'on' : ''}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
-    <div id="abody" style="margin-top:12px"><p class="empty">Carico…</p></div>
+  app.innerHTML = `<div class="page wide">${topbar('Backoffice', '#/impostazioni', { tabs: `<div class="seg" id="atabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-t="${k}" class="${k === tab ? 'on' : ''}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>` })}
+    <div id="abody">${waitBox('Carico…')}</div>
   </div>${nav('settings')}`;
   let seq = 0;
   const show = async () => {
@@ -37,11 +36,11 @@ export async function viewAdmin(app) {
   await show();
 }
 
-function bars(days, key, color, unit) {
+function bars(days, key, unit) {
   const max = Math.max(1, ...days.map(d => d[key])), f = key === 'km' ? fmt1 : fmtInt;
   return `<div class="bars" role="img" aria-label="${esc(key)} negli ultimi 30 giorni">${days.map(d =>
-    `<i style="height:${Math.max(2, d[key] / max * 100)}%;background:${color}" title="${new Date(d.d).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}: ${f(d[key])}${unit}"></i>`).join('')}</div>
-    <div class="row small muted" style="justify-content:space-between"><span>30 giorni fa</span><span>max ${f(max)}${unit}</span><span>oggi</span></div>`;
+    `<i style="height:${Math.max(2, d[key] / max * 100)}%" title="${new Date(d.d).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}: ${f(d[key])}${unit}"></i>`).join('')}</div>
+    <div class="ptime"><span>30 giorni fa</span><span>max ${f(max)}${unit}</span><span>oggi</span></div>`;
 }
 
 const PANES = {
@@ -59,15 +58,15 @@ const PANES = {
         ${stat(fmtInt(o.push_subs), 'iscrizioni push')}
       </div>
       <div class="agrid">
-        <div><h3>Giri al giorno</h3><div class="card">${bars(o.days, 'rides', 'var(--accent)', '')}</div></div>
-        <div><h3>Km al giorno</h3><div class="card">${bars(o.days, 'km', 'var(--g)', ' km')}</div></div>
-        <div><h3>Nuovi utenti</h3><div class="card">${bars(o.days, 'users', 'var(--left)', '')}</div></div>
-        <div><h3>Spazio</h3><div class="card"><p style="margin-top:0">Database: <b>${mb(o.db_bytes)}</b> su 500 MB del piano gratuito · diagnostica ${o.diag} invii, ${mb(o.diag_bytes)} grezzi</p>
-          <table class="tbl"><tbody>${o.tables.slice(0, 8).map(t => `<tr><td>${esc(t.name)}</td><td class="n">${mb(t.bytes)}</td></tr>`).join('')}</tbody></table></div></div>
+        <div><h3>Giri al giorno</h3>${bars(o.days, 'rides', '')}</div>
+        <div><h3>Km al giorno</h3>${bars(o.days, 'km', ' km')}</div>
+        <div><h3>Nuovi utenti</h3>${bars(o.days, 'users', '')}</div>
+        <div><h3>Spazio</h3><p>Database: <b>${mb(o.db_bytes)}</b> su 500 MB del piano gratuito · diagnostica ${o.diag} invii, ${mb(o.diag_bytes)} grezzi</p>
+          <table class="tbl"><tbody>${o.tables.slice(0, 8).map(t => `<tr><td>${esc(t.name)}</td><td class="n">${mb(t.bytes)}</td></tr>`).join('')}</tbody></table></div>
       </div>`;
   },
   async users(el) {
-    if (!el.querySelector('#uq')) el.innerHTML = `<input type="search" id="uq" placeholder="Cerca nome utente o nome" aria-label="Cerca utenti"><div id="ulist" style="margin-top:10px"></div>`;
+    if (!el.querySelector('#uq')) el.innerHTML = `<input type="search" id="uq" placeholder="Cerca nome utente o nome" aria-label="Cerca utenti"><div id="ulist"></div>`;
     await fillUsers(el, '');
     return null;
   },
@@ -81,16 +80,16 @@ const PANES = {
   async diag() {
     const ds = await api.adminDiag();
     if (!ds.length) return '<p class="empty">Nessuna registrazione diagnostica ricevuta.</p>';
-    return `<p class="small muted" style="margin-top:0">Le ultime 5 per persona restano sul server. Scaricale e passale a <code>node test/replay.mjs file.json.gz</code>.</p>
+    return `<p class="small muted">Le ultime 5 per persona restano sul server. Scaricale e passale a <code>node test/replay.mjs file.json.gz</code>.</p>
       <div class="list">${ds.map(d => `<div class="item" data-id="${esc(d.id)}"><div class="grow"><div class="t">${esc(d.title || 'Giro non salvato')} · @${esc(d.username)}</div>
-        <div class="s">${d.started_at ? fmtDate(d.started_at) : '—'} · ${fmtDur(d.duration_s || 0)} · ${mb(d.bytes * 0.75)} · ${d.got < d.parts ? `<b style="color:var(--warn)">${d.got}/${d.parts} parti</b>` : `${d.parts} parti`} · inviata ${ago(d.created_at)}</div></div>
+        <div class="s">${d.started_at ? fmtDate(d.started_at) : '—'} · ${fmtDur(d.duration_s || 0)} · ${mb(d.bytes * 0.75)} · ${d.got < d.parts ? `<b class="warn">${d.got}/${d.parts} parti</b>` : `${d.parts} parti`} · inviata ${ago(d.created_at)}</div></div>
         <button class="btn sm" data-dl ${d.got < d.parts ? 'disabled' : ''}>Scarica</button></div>`).join('')}</div>`;
   },
   async alerts() {
     const as = await api.adminAlerts();
     if (!as.length) return '<p class="empty">Nessun allarme.</p>';
     return `<div class="tscroll"><table class="tbl"><thead><tr><th>Quando</th><th>Chi</th><th>Uscita</th><th>Stato</th><th>Posizione</th></tr></thead><tbody>
-      ${as.map(a => `<tr><td>${fmtDate(a.created_at)}</td><td>@${esc(a.username)}</td><td>${esc(a.session_name || '—')}</td><td>${a.status === 'resolved' ? 'risolto' : '<b style="color:var(--bad)">inviato</b>'}</td><td>${a.lat != null ? `<a href="https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lon}#map=16/${a.lat}/${a.lon}" target="_blank" rel="noopener">${fmt1(a.lat)}, ${fmt1(a.lon)}</a>` : '—'}</td></tr>`).join('')}
+      ${as.map(a => `<tr><td>${fmtDate(a.created_at)}</td><td>@${esc(a.username)}</td><td>${esc(a.session_name || '—')}</td><td>${a.status === 'resolved' ? 'risolto' : '<b class="late">inviato</b>'}</td><td>${a.lat != null ? `<a href="https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lon}#map=16/${a.lat}/${a.lon}" target="_blank" rel="noopener">${fmt1(a.lat)}, ${fmt1(a.lon)}</a>` : '—'}</td></tr>`).join('')}
     </tbody></table></div>`;
   },
 };

@@ -37,14 +37,15 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 | Devi toccare… | Leggi prima | File principali |
 |---|---|---|
 | Struttura, navigazione, cache, layout telefono/PC | `docs/ARCHITETTURA.md` | `js/app.js`, `js/api.js`, `js/ui.js`, `css/app.css`, `sw.js` |
-| Piega, G, calibrazione, caduta, sensori | `docs/SENSORI.md` | `js/recorder.js`, `test/sim-lib.mjs`, `test/sim-recorder.mjs`, `test/replay.mjs` |
+| Piega, G, quanto si sporge il pilota, calibrazione, caduta, sensori | `docs/SENSORI.md` | `js/recorder.js`, `js/body.js`, `test/sim-lib.mjs`, `test/sim-recorder.mjs`, `test/replay.mjs` |
 | Database, regole di accesso, funzioni edge, admin | `docs/DATI.md` | `supabase/migrations/`, `supabase/functions/`, `js/api.js` |
 | Test, pubblicazione, SQL, diagnostica, ambiente | `docs/OPERAZIONI.md` | `scripts/`, `test/` |
 | Pagine del giro, home, impostazioni, preparazione | `docs/ARCHITETTURA.md` | `js/views/ride.js`, `js/views/ride-sheets.js`, `js/views/home.js`, `js/views/settings.js`, `js/views/start.js`, `js/views/diary.js`, `js/recap.js` |
 | Voto delle curve, voce nel casco, garage | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/score.js`, `js/voice.js`, `js/garage.js`, `js/bikes.js`, `js/views/garage.js` |
 | Voce fra piloti | `docs/ARCHITETTURA.md`, `docs/DATI.md` | `js/radio.js`, `js/voice-gate.js`, `api.voiceChannel` |
 | Strade belle, giro ad anello, percorsi, luoghi | `docs/STRADE.md` | `js/roads.js`, `js/roadnet.js`, `js/places.js`, `js/route.js`, `js/views/explore.js`, `js/views/road.js`, `scripts/strade.mjs` |
-| Fantasma in sella, replay 3D, video della curva | `docs/ARCHITETTURA.md` (Flussi), `docs/STRADE.md` | `js/ghost.js`, `js/path3d.js`, `js/replay3d.js`, `js/roadfit.js`, `js/world3d.js`, `js/bike3d.js` |
+| Fantasma in sella, replay 3D, video della curva | `docs/ARCHITETTURA.md` (Flussi), `docs/STRADE.md` | `js/ghost.js`, `js/path3d.js`, `js/replay3d.js`, `js/roadfit.js`, `js/world3d.js`, `js/ink3d.js`, `js/bike3d.js`, `js/rider3d.js` |
+| Schermo acceso mentre si registra | `docs/ARCHITETTURA.md` | `js/awake.js`, `js/views/start.js`, `js/views/record.js` |
 | Accesso, password, «I tuoi dati», cancellazione dell'account | `docs/DATI.md` | `js/views/misc.js`, `js/views/settings.js`, `api.exportMine`, `api.deleteAccount` |
 | Cosa è fatto, cosa manca, limiti noti | `docs/STATO.md` | — |
 | Funzioni dal punto di vista di chi usa l'app | `README.md` | — |
@@ -97,10 +98,16 @@ Se nelle skill generiche c'è un consiglio che va contro le regole o le decision
 
 - Le viste importano `nav`/`topbar` da `js/app.js` (import circolari voluti: funzionano perché usati solo a runtime).
 - `api.cached(...)` tiene i dati anche in `localStorage` (`piega_cache`): ogni scrittura deve chiamare `changed()`.
+  Gli elenchi dei propri giri passano da `api.withPending`: senza, quelli salvati dove non prende non si vedono finché non sono caricati.
 - La pagina ha una protezione (Content-Security-Policy in `index.html`): un servizio esterno nuovo, uno script scritto nell'HTML o un
   `onclick="…"` vengono bloccati **in silenzio**. Il servizio nuovo va aggiunto lì; `scripts/controlla.mjs` se ne accorge.
 - `js/ui.js` e `js/map.js` li legge anche Node (`npm test`): niente `document` o `L` fuori dalle funzioni.
+- Lo schermo acceso si chiede **dentro il tocco** su «Via», prima di qualunque attesa (`keepAwake` in `js/awake.js`): Safari lo rifiuta dopo una domanda o un `await`, e lo schermo
+  si spegne per tutto il giro senza un errore. Il video di riserva deve avere l'audio attivo e non essere in `loop`, se no su iPhone non ha effetto.
+- Indirizzi: `go(h)` crea una pagina nella cronologia, `go(h, { replace: true })` prende il posto di quella di adesso. Uno spostamento automatico senza `replace` rompe «Indietro».
 - La barra (`.nav`) sta fuori dalle pagine e resta la stessa per tutta la visita: un clic messo per sbaglio lì (`$$('[data-k]')`) la rompe ovunque.
+- Una pagina si ridisegna anche da sola (dati nuovi, caricamento finito) e intanto quella che si vede resta in uso: si chiude quando la nuova scrive `app.innerHTML`. Una vista scrive lì una volta sola,
+  e apre timer, canali e mappe dopo.
 - Canali in tempo reale solo con `api.channel`, mai `sb.channel`: riaperto prima che il vecchio sia chiuso resta muto, senza errori.
 - `#app` è l'unico elemento che scorre (fix per iOS a schermo intero): non far scorrere `body`.
 - Il cruscotto (`.dash`) gira al contrario dello schermo per tenere fermo l'orientamento: le misure

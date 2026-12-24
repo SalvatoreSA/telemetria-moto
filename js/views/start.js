@@ -12,6 +12,7 @@ import { radioSupported, askMic } from '../radio.js';
 import { getRoute, setRoute, clearRoute, rideLine } from '../route.js';
 import { bikeIcon, kindName } from '../bikes.js';
 import { startRide, GHOSTS } from './record.js';
+import { keepAwake, readyAwake } from '../awake.js';
 
 const PREFS = 'piega_rec_prefs';
 const prefs = () => { try { return JSON.parse(localStorage.getItem(PREFS)) || {}; } catch { return {}; } };
@@ -20,20 +21,20 @@ const day = iso => fmtDate(iso, false).toLowerCase();
 
 export async function viewStart(app, { params: [sid] }) {
   const session = sid ? await api.getSession(sid) : null;
-  if (sid && (!session || session.ended_at)) { toast('Questa uscita è chiusa.'); return go('#/'); }
+  if (sid && (!session || session.ended_at)) { toast('Questa uscita è chiusa.'); return go('#/', { replace: true }); }
   const title = session ? session.name : 'Nuovo giro', back = session ? '#/gruppo/' + session.group_id : '#/';
   // computer (puntatore preciso e nessun tocco): niente sensori di movimento né GPS vero, si registra dal telefono
   if (isComputer()) {
-    app.innerHTML = `<div class="page">${topbar(title, back)}
-      <div class="card stack"><h2>Si registra dal telefono</h2>
-      <p style="margin:0">Piega misura piega, forze G e posizione con i sensori del telefono fissato al manubrio: un computer non li ha. Apri <b>${esc(location.host + location.pathname)}</b> sul telefono ed entra con lo stesso account.</p>
-      <p class="small muted" style="margin:0">Da qui puoi guardare e confrontare i giri, cercare strade, gestire gruppi e condivisioni${session ? ' e seguire l\'uscita' : ''}.</p>
-      <div class="row">${session ? `<a class="btn primary" href="#/uscita/${esc(session.id)}">Segui l'uscita</a>` : ''}<a class="btn" href="#/giri">I tuoi giri</a><a class="btn" href="#/esplora">Cerca una strada</a></div></div>
+    app.innerHTML = `<div class="page narrow">${topbar(title, back)}
+      <h2>Si registra dal telefono</h2>
+      <p>Piega, forze G e posizione si misurano coi sensori del telefono fissato al manubrio: un computer non li ha. Apri <b>${esc(location.host + location.pathname)}</b> sul telefono ed entra con lo stesso account.</p>
+      <p class="muted">Da qui guardi e confronti i giri, cerchi strade, gestisci gruppi e condivisioni${session ? ' e segui l\'uscita' : ''}.</p>
+      <div class="row">${session ? `<a class="btn primary" href="#/uscita/${esc(session.id)}">Segui l'uscita</a>` : ''}<a class="btn" href="#/giri">I tuoi giri</a><a class="btn" href="#/esplora">Cerca una strada</a></div>
     </div>${nav('home')}`;
     return;
   }
   const p = prefs(), told = !p.who || p.who === me.id ? p.notify || [] : [];     // chi avvisare: non le scelte di un altro account
-  const [friendsQ, past, bikes, route0] = await Promise.all([session ? [] : api.friends().catch(() => null), api.myRides().catch(() => []).then(l => l.filter(realRide)), api.garage().catch(() => null), getRoute()]);
+  const [friendsQ, past, bikes, route0] = await Promise.all([session ? [] : api.soon(api.friends(), null), api.soon(api.myRides(), []).then(l => l.filter(realRide)), api.soon(api.garage(), null), getRoute()]);
   const friends = friendsQ || [];
   const lastBike = localStorage.getItem('piega_bike');
   const S = {
@@ -53,9 +54,11 @@ export async function viewStart(app, { params: [sid] }) {
     ${!geoOk ? '<p class="banner">Questo browser non dà accesso al GPS.</p>' : ''}
     <p class="lead">${session ? `<b>${esc(session.groups?.name || 'Il gruppo')}</b> vede la tua posizione per tutta l'uscita e riceve il giro. ` : ''}Telefono fissato al manubrio, schermo verso di te. Piega si calibra da sola nei primi rettilinei.</p>
     <div class="setl" id="rows"></div>
-    <div class="gobar"><button class="btn primary go" id="startBtn" ${geoOk ? '' : 'disabled'}>Via</button></div>
-    <p class="small muted" style="text-align:center;margin:0">Per fermare la registrazione tieni premuto Stop.</p>
+    <p class="note">Lo schermo resta acceso da solo: collega il telefono alla presa USB della moto.${addFromShare ? ' <button class="lnk" id="tips">Altri due consigli</button>' : ''}</p>
+    <div class="gobar"><button class="btn primary go" id="startBtn" ${geoOk ? '' : 'disabled'}><span>Via</span>${I.go}</button></div>
   </div>${nav('home')}`;
+
+  readyAwake();
 
   // ---------------------------------------------------------------- le righe
   const VC = { off: 'Spenta', all: 'Ogni curva', best: 'Solo i nuovi massimi' };
@@ -71,7 +74,6 @@ export async function viewStart(app, { params: [sid] }) {
       canTalk && (session || S.shareLive) ? ['radio', session ? 'Parla coi compagni' : 'Parla con chi ti segue', S.radio, 'Serve il casco o gli auricolari col microfono'] : null,
       ['crash', 'Se cado', !S.crash ? 'Spento' : session ? 'Avvisa il gruppo' : n.length ? `Avvisa ${esc(n[0])}${n.length > 1 ? ` e ${n.length > 2 ? 'altri ' + (n.length - 1) : esc(n[1])}` : ''}` : S.notify.size ? `Avvisa ${S.notify.size} ${S.notify.size === 1 ? 'persona' : 'persone'}` : 'Suona, nessuno da avvisare'],
       ['sensors', 'Sensori', S.cal ? `Calibrati ${day(S.cal.at)}` : 'Si calibrano in marcia'],
-      ['screen', 'Schermo', 'Resta acceso'],
     ].filter(Boolean);
   };
   const draw = () => {
@@ -85,7 +87,7 @@ export async function viewStart(app, { params: [sid] }) {
     box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => PANEL[b.dataset.k]());
   };
   // elenco di scelte: la riga di adesso è segnata, un tocco sceglie e chiude
-  const pick = (h, intro, items, onPick, foot = '') => sheet(`<h2>${h}</h2>${intro ? `<p class="small muted">${intro}</p>` : ''}<div class="list">${items.map((o, i) => `<button class="item pk ${o.on ? 'on' : ''}" data-i="${i}" ${o.on ? 'aria-current="true"' : ''}>${o.icon || ''}<div class="grow"><div class="t">${o.t}</div>${o.s ? `<div class="s">${o.s}</div>` : ''}</div></button>`).join('')}</div>${foot}`,
+  const pick = (h, intro, items, onPick, foot = '') => sheet(`<h2>${h}</h2>${intro ? `<p class="muted">${intro}</p>` : ''}<div class="list one">${items.map((o, i) => `<button class="item pk ${o.on ? 'on' : ''}" data-i="${i}" ${o.on ? 'aria-current="true"' : ''}>${o.icon || ''}<div class="grow"><div class="t">${o.t}</div>${o.s ? `<div class="s">${o.s}</div>` : ''}</div></button>`).join('')}</div>${foot}`,
     (el, close) => { el.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => { const o = items[+b.dataset.i]; if (await onPick(o, close, b) !== false) { close(); keep(); draw(); } }); });
 
   const PANEL = {
@@ -104,46 +106,46 @@ export async function viewStart(app, { params: [sid] }) {
     bike() {
       if (!bikes?.length) return go('#/garage');
       pick('Con che moto', 'I chilometri del giro vanno al suo contachilometri. Nel replay 3D vedi lei.', [...bikes.map(b => ({ t: esc(b.name), s: `${kindName(b.kind)} · ${fmtInt(b.km)} km`, on: S.bike?.id === b.id, b, icon: `<span class="bk">${bikeIcon(b, { w: 72 })}</span>` })), { t: 'Nessuna di queste', on: !S.bike, icon: '<span class="bk"></span>' }],
-        o => { S.bike = o.b || null; localStorage.setItem('piega_bike', o.b?.id || 'none'); return true; }, '<a class="btn block" href="#/garage" data-close style="margin-top:12px">Vai al garage</a>');
+        o => { S.bike = o.b || null; localStorage.setItem('piega_bike', o.b?.id || 'none'); return true; }, '<a class="btn block" href="#/garage">Vai al garage</a>');
     },
     ghost() {
-      if (!past.length) return toast('Dal prossimo giro, sulle strade già fatte vedrai il distacco da te stesso.', 4000);
+      if (!past.length) return sheet('<h2>Fantasma</h2><p>Quando ripassi da una strada già fatta, il cruscotto mostra quanto guadagni o perdi su quel giro, e la piega che avevi lì.</p><p class="muted">Serve un giro salvato: comincia dal prossimo.</p>');
       pick('Fantasma', 'Quando passi da una strada già fatta, il cruscotto mostra il distacco in secondi, la piega che avevi lì (punta viola sull\'arco) e com\'è andata ogni curva. Le soste non contano.',
         [{ t: 'Il più veloce dei miei giri', s: 'Su ogni strada quello giusto, da solo', v: 'auto' }, { t: 'Nessuno', v: 'off' }, ...past.slice(0, 20).map(r => ({ t: esc(r.title), s: `${fmtDate(r.started_at, false)}, ${fmtInt(r.distance_m / 1000)} km`, v: r.id }))].map(o => ({ ...o, on: S.ghost === o.v })), o => { S.ghost = o.v; return true; });
     },
     voice() {
       if (!voiceSupported()) return toast('Questo browser non sa parlare.');
-      sheet(`<h2>Voce nel casco</h2><div class="stack" style="margin-top:12px">
+      sheet(`<h2>Voce nel casco</h2><div class="stack">
         <label class="f">A fine curva dimmi piega e velocità<select id="vcSel">${[['off', 'Mai'], ['all', 'Ogni curva da 15° in su'], ['best', 'Solo quando faccio un nuovo massimo']].map(([v, t]) => `<option value="${v}" ${S.voice === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="f">Fischio se supero<select id="vlSel"><option value="0">Mai</option>${[20, 25, 30, 35, 40, 45, 50].map(v => `<option value="${v}" ${S.limit === v ? 'selected' : ''}>${v}° di piega</option>`).join('')}</select></label>
         ${past.length ? `<label class="check"><input type="checkbox" id="vgSel" ${S.voiceGhost ? 'checked' : ''}><span><b>Dimmi il distacco dal fantasma</b><span class="small muted">Dopo ogni curva fatta insieme: «Guadagni 3 decimi».</span></span></label>` : ''}
-        <p class="small muted" style="margin:0">Parla solo a curva finita. Collega il casco o gli auricolari al telefono come per la musica e alza il volume.</p>
-        <div class="row"><button class="btn grow" id="vTest">Prova la voce</button><button class="btn primary grow" data-close>Fatto</button></div></div>`, el => {
+        <p class="small muted">Parla solo a curva finita. Collega il casco o gli auricolari al telefono come per la musica e alza il volume.</p>
+        <button class="btn" id="vTest">Prova la voce</button></div>`, el => {
         const q = s => el.querySelector(s), read = () => { S.voice = q('#vcSel').value; S.limit = +q('#vlSel').value; S.voiceGhost = q('#vgSel') ? q('#vgSel').checked : S.voiceGhost; keep(); draw(); };
         el.querySelectorAll('select, input').forEach(i => i.onchange = read);
         q('#vTest').onclick = () => { prime('Destra 32, a 68 all\'ora' + (S.voiceGhost && past.length ? '. Guadagni 3 decimi' : '')); if (S.limit) setTimeout(limitBeep, 3500); };
       });
     },
     crash() {
-      sheet(`<h2>Se cado</h2><div class="stack">
+      sheet(`<h2>Se cado</h2>
         <label class="check"><input type="checkbox" id="crash" ${S.crash ? 'checked' : ''}><span><b>Rilevamento caduta</b><span class="small muted">Se dopo un urto la moto resta a terra e ferma, il telefono suona e hai 30 secondi per annullare. Poi parte l'avviso ${session ? 'al gruppo' : 'alle persone scelte qui sotto'} con la tua posizione. Funziona col telefono fissato alla moto e da quando è calibrato. Non chiama i soccorsi.</span></span></label>
-        ${session ? '' : `<div id="friendsBox"><b>Chi avvisare</b><p class="small muted" style="margin:4px 0 0">Ricevono una notifica col punto in cui sei e, se condividi la posizione live, il link per seguirti.</p>
-          ${friends.length ? friends.map(f => `<label class="setr"><span class="n">${esc(f.display_name)} <span class="muted small">@${esc(f.username)}</span></span><input type="checkbox" class="sw" data-friend="${f.id}" ${S.notify.has(f.id) ? 'checked' : ''}></label>`).join('') : '<p class="small muted">Qui compaiono i membri dei tuoi gruppi: crea un gruppo o entra in uno per poter scegliere chi avvisare.</p>'}</div>`}
-        <button class="btn primary" data-close>Fatto</button></div>`, el => {
+        ${session ? '' : `<div id="friendsBox"><h3>Chi avvisare</h3><p class="small muted">Ricevono una notifica col punto in cui sei e, se condividi la posizione live, il link per seguirti.</p>
+          ${friends.length ? friends.map(f => `<label class="setr"><span class="n">${esc(f.display_name)} <span class="muted small">@${esc(f.username)}</span></span><input type="checkbox" class="sw" data-friend="${f.id}" ${S.notify.has(f.id) ? 'checked' : ''}></label>`).join('') : '<p class="small">Qui compaiono i membri dei tuoi gruppi: crea un gruppo o entra in uno per poter scegliere chi avvisare. <a href="#/gruppi">Vai ai gruppi</a></p>'}</div>`}`, el => {
         el.querySelector('#crash').onchange = e => { S.crash = e.target.checked; keep(); draw(); };
         el.querySelectorAll('[data-friend]').forEach(c => c.onchange = () => { c.checked ? S.notify.add(c.dataset.friend) : S.notify.delete(c.dataset.friend); keep(); draw(); });
       });
     },
     sensors: () => sensorSheet(S, () => { S.cal = loadCalibration(); keep(); draw(); }),
-    screen: () => sheet(`<h2>Schermo</h2><p>Piega tiene lo schermo acceso da sola: se si spegne o cambi app, la registrazione si ferma. Collega il telefono alla presa USB della moto.</p>
-      ${addFromShare ? '<p>Per sicurezza imposta anche <b>Impostazioni → Schermo e luminosità → Blocco automatico → Mai</b>. Col telefono in verticale attiva pure il blocco rotazione dal Centro di Controllo: il cruscotto resta fermo comunque, ma così il telefono non prova nemmeno a girarlo in piega.</p>' : ''}<button class="btn primary block" data-close>Ho capito</button>`),
   };
   draw();
+  if ($('#tips')) $('#tips').onclick = () => sheet(`<h2>Schermo e rotazione</h2><p>Piega tiene lo schermo acceso da sola, ma se si spegne o cambi app la registrazione si ferma. Per sicurezza imposta anche <b>Impostazioni → Schermo e luminosità → Blocco automatico → Mai</b>.</p>
+      <p>Col telefono in verticale attiva il blocco rotazione dal Centro di Controllo: il cruscotto resta fermo comunque, ma così il telefono non prova nemmeno a girarlo in piega.</p>`);
 
   $('#startBtn').onclick = async e => {
-    e.target.disabled = true;
+    // schermo acceso e voce si sbloccano solo dentro un tocco: vanno chiesti qui, prima di qualsiasi attesa
+    keepAwake();
+    e.currentTarget.disabled = true;
     const voiceOn = S.voice !== 'off' || S.limit || S.voiceGhost;
-    // la voce si sblocca solo dentro un tocco: va fatto qui, prima di qualsiasi attesa
     if (voiceOn) prime();
     keep();
     const shareLive = !session && S.shareLive;
@@ -158,20 +160,19 @@ export async function viewStart(app, { params: [sid] }) {
 function sensorSheet(S, onChange) {
   const cal = S.cal; let stopProbe = null, open = true;
   sheet(`<h2>Sensori</h2><div class="stack">
-    <p class="small muted" style="margin:0">Non serve calibrare: Piega lo fa da sola in marcia. Farlo qui prende dieci secondi e dà piega, forze G e rilevamento caduta dal primo metro. Moto dritta e ferma, non sul cavalletto laterale, meglio a motore acceso.</p>
-    <p class="small" id="calInfo" style="margin:0">${cal ? `Ultima calibrazione: ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. Rifalla se hai spostato il supporto.` : 'Non ancora calibrato.'}</p>
+    <p class="muted">Non serve calibrare: Piega lo fa da sola in marcia. Farlo qui prende dieci secondi e dà piega, forze G e rilevamento caduta dal primo metro. Moto dritta e ferma, non sul cavalletto laterale, meglio a motore acceso.</p>
+    <p class="small" id="calInfo">${cal ? `Ultima calibrazione: ${new Date(cal.at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}. Rifalla se hai spostato il supporto.` : 'Non ancora calibrato.'}</p>
     <ol class="calsteps" id="calSteps">${calStepsHtml(calState(cal))}</ol>
     <div class="progress" id="calBar" hidden><i></i></div>
     <div class="probe stack" id="probe" hidden>
-      <p style="margin:0" id="probeText"></p>
+      <p id="probeText"></p>
       <div class="progress" id="probeBar"><i></i></div>
-      <p class="small" style="margin:0" id="probeRes" hidden></p>
-      <div class="row" style="gap:8px"><button class="btn primary" id="probeNext" hidden>Avanti</button><button class="btn" id="probeRetry" hidden>Riprova</button><button class="btn" id="probeSkip">Salta</button></div>
+      <p class="small" id="probeRes" hidden></p>
+      <div class="row"><button class="btn primary" id="probeNext" hidden>Avanti</button><button class="btn" id="probeRetry" hidden>Riprova</button><button class="btn" id="probeSkip">Salta</button></div>
     </div>
-    <p class="small" style="margin:0" id="calKnown" ${cal ? '' : 'hidden'}>${cal ? knownText(cal) : ''}</p>
+    <p class="small" id="calKnown" ${cal ? '' : 'hidden'}>${cal ? knownText(cal) : ''}</p>
     <button class="btn primary" id="calBtn">${cal ? 'Ricalibra' : 'Calibra ora'}</button>
-    <label class="check"><input type="checkbox" id="diag" ${S.diag ? 'checked' : ''}><span><b>Registrazione diagnostica</b><span class="small muted">Salva anche i dati grezzi di sensori e GPS (circa 6 MB all'ora, sul telefono; si tengono le ultime 6). Con quelli un giro si può ricalcolare quando la misura migliora.</span></span></label>
-    <button class="btn" data-close>Chiudi</button></div>`, el => {
+    <label class="check"><input type="checkbox" id="diag" ${S.diag ? 'checked' : ''}><span><b>Registrazione diagnostica</b><span class="small muted">Salva anche i dati grezzi di sensori e GPS (circa 6 MB all'ora, sul telefono; si tengono le ultime 6). Con quelli un giro si può ricalcolare quando la misura migliora.</span></span></label></div>`, el => {
     const q = s => el.querySelector(s), calBtn = q('#calBtn'), bar = q('#calBar');
     q('#diag').onchange = e => { S.diag = e.target.checked; onChange(); };
     // stato dei tre passi, mostrato passo per passo: cosa è stato rilevato e cosa no

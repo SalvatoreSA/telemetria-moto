@@ -2,9 +2,10 @@
 // verso la sua pagina: qui solo il numero che conta. Lettura non riuscita e «nessun giro» sono due cose diverse.
 import * as api from '../api.js';
 import { me } from '../api.js';
-import { $, $$, esc, go, toast, fmtKm, fmtInt, fmt1, ago, I, LOGO, countUp, leanStrip, leanTrend, afterPaint, isComputer, isStandalone, addFromShare, installer } from '../ui.js';
-import { nav, refresh } from '../app.js';
+import { $, esc, fmtKm, fmtInt, fmt1, ago, I, LOGO, countUp, leanStrip, leanTrend, afterPaint, isComputer, isStandalone, addFromShare, installer } from '../ui.js';
+import { nav } from '../app.js';
 import { rideItem } from './rides.js';
+import { inviteBox, answerInvites } from './groups.js';
 import { dueServices } from '../garage.js';
 import { bikeIcon } from '../bikes.js';
 import { coachCard, realRide } from '../coach.js';
@@ -16,10 +17,11 @@ const cap = s => s.replace(/^./, m => m.toUpperCase());
 
 export async function viewHome(app) {
   const [got, active, invites, pending, hasCode, garage] = await Promise.all([
-    api.myRides().catch(() => null), api.activeSessions().catch(() => []), api.myInvites().catch(() => []), api.myPending(),
-    api.hasRecoveryCode().catch(() => true), api.garage().catch(() => null),
+    api.soon(api.myRides(), null), api.soon(api.activeSessions(), []), api.soon(api.myInvites(), []), api.myPending(),
+    api.soon(api.hasRecoveryCode(), true), api.soon(api.garage(), null),
   ]);
-  const rides = got || [], real = rides.filter(realRide), pc = isComputer(), now = new Date();
+  const rides = got ? api.withPending(got, pending) : [], real = rides.filter(realRide), pc = isComputer(), now = new Date();
+  const known = real.filter(r => !r.pending);          // quelli che il coach può leggere: non ha i giri ancora sul telefono
   const maxL = Math.max(0, ...rides.map(r => r.max_lean_left || 0)), maxR = Math.max(0, ...rides.map(r => r.max_lean_right || 0));
   // un grado alla volta: il massimo di ogni giro vero (ultimi 10) e il confronto dell'ultimo col meglio di prima
   const trend = real.slice(0, 10).map(lean).reverse(), last = trend.length ? trend[trend.length - 1] : 0, before = real.slice(1).map(lean), prev = before.length ? Math.max(...before) : 0;
@@ -27,22 +29,27 @@ export async function viewHome(app) {
   const install = !pc && !isStandalone() && Date.now() - (+localStorage.getItem(LATER) || 0) > 30 * 864e5;
   const sec = (title, href, link) => `<h3 class="mh"><span>${title}</span>${href ? `<a href="${href}">${link}</a>` : ''}</h3>`;
 
+  // un'uscita in corso a cui non si è ancora andati: la cosa da fare adesso è unirsi, e «Inizia un giro» diventa quello da soli
+  const next = active.find(s => !rides.some(r => r.session_id === s.id));
   const top = [
-    ...active.map(s => `<div class="item"><a class="grow plain" href="#/uscita/${s.id}"><span class="pill live">Uscita in corso</span><div class="t" style="margin-top:4px">${esc(s.name)}</div><div class="s">${esc(s.groups?.name)} · iniziata ${ago(s.started_at)}</div></a><a class="btn sm primary" href="#/${pc ? 'uscita' : 'registra'}/${s.id}">${pc ? 'Guarda' : 'Unisciti'}</a></div>`),
-    ...invites.map(i => `<div class="banner">${esc(i.profiles?.display_name || 'Qualcuno')} ti ha invitato nel gruppo <b>${esc(i.groups?.name)}</b>. <span class="row" style="margin-top:8px"><button class="btn sm primary" data-acc="${i.id}">Entra</button><button class="btn sm" data-dec="${i.id}">No, grazie</button></span></div>`),
+    next ? `<div class="outing"><span class="pill live">Uscita in corso</span><h2>${esc(next.name)}</h2><p class="muted">${esc(next.groups?.name)} · iniziata ${ago(next.started_at)}</p><div class="row">${pc ? '' : `<a class="btn primary grow" href="#/registra/${next.id}">Unisciti</a>`}<a class="btn grow ${pc ? 'primary' : ''}" href="#/uscita/${next.id}">Guarda dove sono</a></div></div>` : '',
+    ...active.filter(s => s !== next).map(s => `<div class="item"><a class="grow plain" href="#/uscita/${s.id}"><span class="pill live">Uscita in corso</span><div class="t">${esc(s.name)}</div><div class="s wrap">${esc(s.groups?.name)} · iniziata ${ago(s.started_at)}</div></a><a class="btn sm" href="#/${pc ? 'uscita' : 'registra'}/${s.id}">${pc ? 'Guarda' : 'Unisciti'}</a></div>`),
+    ...invites.map(inviteBox),
     pending.length ? `<p class="banner">${pending.length === 1 ? 'Un giro è' : pending.length + ' giri sono'} sul telefono: ${pending.length === 1 ? 'parte da solo' : 'partono da soli'} appena c'è rete.</p>` : '',
     hasCode ? '' : '<a class="banner" href="#/impostazioni/codice">Crea il tuo <b>codice di recupero</b>: senza, se dimentichi la password non puoi più entrare.</a>',
-    install ? `<div class="banner info"><b>Mettila nella schermata Home</b>: si apre a tutto schermo e ${addFromShare ? 'arrivano gli avvisi. Tocca Condividi, poi «Aggiungi alla schermata Home».' : 'parte con un tocco.' + (installer.ready ? '' : ' Dal menu del browser scegli «Installa app».')}<span class="row" style="margin-top:8px">${installer.ready ? '<button class="btn sm primary" id="inst">Installa</button>' : ''}<button class="btn sm" id="later">Non adesso</button></span></div>` : '',
   ].join('');
+  // l'invito a installarla sta sotto la cosa da fare: serve, ma non viene prima del giro
+  const app2home = install ? `<div class="banner info invite"><b>Mettila nella schermata Home</b>: si apre a tutto schermo e ${addFromShare ? 'arrivano gli avvisi. Tocca Condividi, poi «Aggiungi alla schermata Home».' : 'parte con un tocco.' + (installer.ready ? '' : ' Dal menu del browser scegli «Installa app».')}<span class="row">${installer.ready ? '<button class="btn sm" id="inst">Installa</button>' : ''}<button class="btn sm ghost" id="later">Non adesso</button></span></div>` : '';
 
   // ------------------------------------------------------------ i blocchi
   const hero = rides.length ? `<div class="hero paper"><div class="lbl">La tua piega massima</div>
       <div class="two" role="img" aria-label="Piega massima: ${fmtInt(maxL)}° a sinistra, ${fmtInt(maxR)}° a destra"><b class="l">${fmtInt(maxL)}°</b><b class="r">${fmtInt(maxR)}°</b></div>
       <div class="sides" aria-hidden="true"><span>sinistra</span><span>destra</span></div>${leanStrip(maxL, maxR)}</div>`
     : `<div class="hero paper"><div class="lbl">Ciao ${esc(me.profile?.display_name || '')}</div><div class="big">${got ? 'Pronto?' : 'Senza rete'}</div>
-      <p class="muted" style="margin:6px 0 0">${got ? 'Fissa il telefono al manubrio e registra il primo giro: piega, forze G e ogni curva, misurate.' : 'Non riesco a leggere i tuoi giri. Puoi registrare lo stesso: il giro si carica quando torna la rete.'}</p></div>`;
-  const start = pc ? '<p class="small muted" style="margin:14px 0 0">Si registra dal telefono, coi suoi sensori. <a href="#/registra">Come si fa</a></p>' : `<a class="btn primary go" href="#/registra" style="margin-top:14px">Inizia un giro <i aria-hidden="true">›</i></a>`;
-  const trendBox = trend.length >= 2 ? `<div class="trend"><div class="tl"><span>Ultimi ${trend.length} giri · massimo per giro</span></div>${leanTrend(trend)}<div class="tl"><span></span><span>${trendTxt}</span></div></div>` : '';
+      <p>${got ? 'Fissa il telefono al manubrio e registra il primo giro: piega, forze G e ogni curva, misurate.' : 'Non riesco a leggere i tuoi giri. Puoi registrare lo stesso: il giro si carica quando torna la rete.'}</p></div>`;
+  const start = pc ? '<p class="note">Si registra dal telefono, coi suoi sensori. <a href="#/registra">Come si fa</a></p>' : `<a class="btn go${next ? '' : ' primary'}" href="#/registra"><span>${next ? 'Inizia un giro da solo' : 'Inizia un giro'}</span>${I.go}</a>`;
+  // due o tre barre non dicono niente: finché i giri sono pochi basta la frase
+  const trendBox = trend.length >= 2 ? `<div class="trend">${trend.length > 3 ? `<p>Massimo di ogni giro, ultimi ${trend.length}</p>${leanTrend(trend)}` : ''}<p>${trendTxt}</p></div>` : '';
   // il mese in corso, o l'ultimo in cui si è andati: chilometri, piega tipica, voto, e com'era il mese prima
   const monthBox = () => {
     if (!rides.length) return '';
@@ -52,7 +59,7 @@ export async function viewHome(app) {
     return sec(cap(periodName(k).replace(' ' + now.getFullYear(), '')), '#/giri/riepilogo/' + k, 'Riepilogo') + `<div class="stats three">
       <div class="stat"><b>${fmtInt(m.m / 1000)}<small>km</small></b><span>In ${m.n === 1 ? 'un giro' : m.n + ' giri'}</span></div>
       <div class="stat"><b>${m.typ != null ? n(m.typ) : '–'}</b><span>Piega tipica</span></div><div class="stat"><b>${m.score != null ? fmt1(m.score) : '–'}</b><span>Voto di guida</span></div></div>
-      ${was ? `<p class="small muted" style="margin:8px 0 0">${cap(MONTHS[+months[1].slice(5) - 1])}: ${was}.</p>` : ''}
+      ${was ? `<p class="small muted">${cap(MONTHS[+months[1].slice(5) - 1])}: ${was}.</p>` : ''}
       ${y && y.n >= 3 ? `<a class="item" href="#/giri/riepilogo/${wrap}"><div class="grow"><div class="t">Il tuo ${wrap} in moto</div><div class="s wrap">${fmtInt(y.m / 1000)} km in ${y.n} giri, con l'immagine da mandare agli amici</div></div>${I.next}</a>` : ''}`;
   };
   const due = dueServices(garage || []), svc = b => { const x = due.find(d => d.bike.id === b.id); return x ? `<span class="${x.st.level === 'late' ? 'late' : ''}">${esc(x.s.name)}: ${x.st.txt.join(', ')}</span>` : b.services.length ? 'Nessuna scadenza vicina' : ''; };
@@ -67,23 +74,22 @@ export async function viewHome(app) {
   app.innerHTML = `<div class="page home">
     <div class="top"><div class="brand">${LOGO}<h1>Piega</h1></div>${rides.length ? `<span class="small muted">${rides.length} ${rides.length === 1 ? 'giro' : 'giri'} · ${fmtKm(rides.reduce((s, r) => s + r.distance_m, 0))} km</span>` : ''}<a class="btn icon ghost" href="#/impostazioni" aria-label="Impostazioni">${I.gear}</a></div>
     ${top ? `<div class="notes">${top}</div>` : ''}
-    <div class="hgrid"><div>${hero}${start}${trendBox}${monthBox()}</div>
-    <div>${rides.length ? sec('Ultimi giri', '#/giri', rides.length > 3 ? `Tutti, ${rides.length}` : 'Tutti') + `<div class="list one">${rides.slice(0, 3).map(r => rideItem(r)).join('')}</div>` : ''}
+    <div class="hgrid"><div>${hero}${start}${trendBox}${app2home}${monthBox()}</div>
+    <div>${rides.length ? sec('Ultimi giri', '#/giri', 'Tutti') + `<div class="list one">${rides.slice(0, 3).map(r => rideItem(r)).join('')}</div>` : ''}
     ${todo.length ? `<h3>${rides.length ? 'Da fare' : 'Intanto'}</h3><div class="list one">${todo.map(([h, t, s]) => `<a class="item" href="${h}"><div class="grow"><div class="t">${t}</div><div class="s wrap">${s}</div></div>${I.next}</a>`).join('')}</div>` : ''}
     <div id="tryRoad"></div>${bikesBox}
-    ${real.length >= 3 ? '<div id="aiHome"></div>' : rides.length ? `<p class="small muted" style="margin:14px 2px 0">Il coach AI arriva dopo 3 giri veri, oltre 1 km: ${real.length ? `ne hai ${real.length}` : 'per ora nessuno'}.</p>` : ''}</div></div>
+    ${known.length >= 3 ? '<div id="aiHome"></div>' : rides.length ? `<h3>Il tuo coach</h3><p class="note first">Legge l'andamento dei tuoi giri e dice che cosa allenare. Arriva dopo 3 giri veri, oltre 1 km: ${known.length ? `ne hai ${known.length}` : 'per ora nessuno'}.</p>` : ''}</div></div>
   </div>${nav('home')}`;
   countUp(app);
-  if (real.length >= 3) coachCard($('#aiHome'), {
+  if (known.length >= 3) coachCard($('#aiHome'), {
     kind: 'history', title: 'Il tuo coach', compact: true,
-    intro: `Legge l'andamento dei tuoi ${real.length} giri: come cresci, cosa ti limita, cosa allenare.`,
-    stale: a => a.rides_count !== real.length || +new Date(a.last_ride_at) !== +new Date(real[0].started_at),
+    intro: `Legge l'andamento dei tuoi ${known.length} giri: come cresci, cosa ti limita, cosa allenare.`,
+    stale: a => a.rides_count !== known.length || +new Date(a.last_ride_at) !== +new Date(known[0].started_at),
     body: () => ({ tipo: 'history' }),
   });
   if ($('#later')) $('#later').onclick = () => { localStorage.setItem(LATER, Date.now()); $('#later').closest('.banner').remove(); };
   if ($('#inst')) $('#inst').onclick = async () => { if (await installer.ask()) $('#inst')?.closest('.banner').remove(); };
-  $$('[data-acc]').forEach(b => b.onclick = async () => { try { const g = await api.answerInvite(b.dataset.acc, true); toast('Sei nel gruppo'); go('#/gruppo/' + g); } catch (e) { toast(api.errText(e)); } });
-  $$('[data-dec]').forEach(b => b.onclick = async () => { await api.answerInvite(b.dataset.dec, false).catch(() => {}); refresh(); });
+  answerInvites();
   let dead = false; if (rides.length) afterPaint(() => { if (!dead) tryRoad($('#tryRoad'), rides, () => dead).catch(() => {}); });
   return () => { dead = true; };
 }

@@ -68,10 +68,15 @@ function measure(touch) {
         // può prendere il tocco anche attorno (etichetta, ::before allargato): si prova dove cade il dito
         const box = e.closest('label') || e; box.scrollIntoView({ block: 'center', inline: 'center' }); const q = box.getBoundingClientRect(), x = q.x + q.width / 2, y = q.y + q.height / 2, hit = (a, b) => { const h = document.elementFromPoint(a, b); return h && (h === box || box.contains(h) || h.closest('label') === box); };
         const far = (dx, dy) => { let k = 0; while (k < 44 && hit(x + dx * (k + 1), y + dy * (k + 1))) k++; return k; };      // fin dove risponde, in quella direzione
-        const w = Math.max(q.width, far(-1, 0) + far(1, 0)), h = Math.max(q.height, far(0, -1) + far(0, 1)); if ((w < 40 && h < 120) || h < 40) say('piccolo da toccare', e, `${Math.round(w)}×${Math.round(h)}`);
+        let w = Math.max(q.width, far(-1, 0) + far(1, 0)), h = Math.max(q.height, far(0, -1) + far(0, 1));
+        // qualcosa che resta fermo in alto (le linguette del giro) può coprirne un pezzo solo in quel punto: si riprova più in basso
+        if (h < 40) { const a = document.querySelector('#app'), was = a.scrollTop; a.scrollTop -= 90; const q2 = box.getBoundingClientRect(); if (q2.y !== q.y) { const y0 = q2.y + q2.height / 2, up = d => { let k = 0; while (k < 44) { const z = document.elementFromPoint(x, y0 + d * (k + 1)); if (!z || !(z === box || box.contains(z) || z.closest('label') === box)) break; k++; } return k; }; h = Math.max(h, up(-1) + up(1)); } a.scrollTop = was; }
+        if ((w < 40 && h < 120) || h < 40) say('piccolo da toccare', e, `${Math.round(w)}×${Math.round(h)}`);
       }
     }
     if (e.matches('img:not([alt])')) say('immagine senza alt', e);
+    // un pulsante si legge in un colpo d'occhio: se il testo va a capo le parole sono troppe o il posto è poco
+    if (e.matches('.btn, .chip')) { const g = document.createRange(), ys = []; for (const k of e.childNodes) if (k.nodeType === 3 && k.data.trim()) { g.selectNodeContents(k); for (const r of g.getClientRects()) if (r.width > 2 && !ys.some(y => Math.abs(y - r.top) < 8)) ys.push(r.top); } if (ys.length > 1) say('pulsante su più righe', e, `${ys.length}`); }
   }
   const ids = [...document.querySelectorAll('[id]')].filter(e => !e.closest('[data-old],svg')).map(e => e.id), dup = [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))]; if (dup.length) out.push(`id doppi: ${dup.join(', ')}`);
   document.querySelector('#app').scrollTop = 0;
@@ -98,7 +103,7 @@ function measure(touch) {
     for (const w of want) {
       // chi è entrato non vede l'accesso: le pagine da ospite hanno il loro browser
       const who = GUEST(w) ? 'ospite' : 'pilota', t = tabs[who] ||= await open(browser, { who: `${who} ${v}`, pc, state: who === 'ospite' ? undefined : state.storage, geo: { latitude: 43.7696, longitude: 11.2558 }, extra: pc ? {} : { viewport: VIEWS[v] } }), { page, ctx } = t;
-      const [name, ...taps] = w.split('@'), live = name === 'cruscotto', [hash, sel] = name.startsWith('#') ? [name, null] : name === 'giro' ? [`#/giro/${state.rides[0]}`, '#tabs'] : live ? ['#/registra', '#startBtn'] : PAGES[name] || [];
+      const [name, ...taps] = w.split('@'), live = name === 'cruscotto', [hash, sel] = name.startsWith('#') ? [name, '.top, #af, .dash'] : name === 'giro' ? [`#/giro/${state.rides[0]}`, '#tabs'] : live ? ['#/registra', '#startBtn'] : PAGES[name] || [];
       if (!hash) { console.log(`Pagina «${name}» che non conosco.`); continue; }
       if (live && pc) { console.log('cruscotto · pc: si registra solo dal telefono'); continue; }
       const before = errs.length, file = path.join(OUT, `${w.replace(/^#\//, '').replace(/[^\w-]+/g, '-').replace(/-+$/, '')}-${v}.png`);
@@ -110,7 +115,7 @@ function measure(touch) {
         }
         for (const s of taps) { await page.click(s, { timeout: 5000 }); await sleep(900); }
         const bad = await page.evaluate(measure, !pc);
-        if (has('--intera') && !live) { await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}#app{position:static!important;overflow:visible!important}.nav{position:absolute!important}@media(min-width:960px){body:has(.nav:not([hidden])) #app{margin-left:var(--side)!important}}' }).then(h => h.evaluate(e => { e.id = 'intera'; })); await sleep(200); } await page.screenshot({ path: file, fullPage: has('--intera') && !live }); await page.evaluate(() => document.getElementById('intera')?.remove());
+        if (has('--intera') && !live) { await page.addStyleTag({ content: 'html,body{overflow:visible!important;height:auto!important}html{position:relative}#app{position:static!important;overflow:visible!important}.has-nav #app{margin-left:var(--side,0)!important}.nav{position:absolute!important}@media(min-width:960px),(orientation:landscape){.nav{bottom:auto!important;height:100vh}}.stick,.tabs,.gobar{position:static!important}' }).then(h => h.evaluate(e => { e.id = 'intera'; })); await sleep(200); } await page.screenshot({ path: file, fullPage: has('--intera') && !live }); await page.evaluate(() => document.getElementById('intera')?.remove());
         const err = errs.slice(before); n += bad.length + err.length;
         console.log(`${w} · ${v}: ${path.basename(file)}${bad.length || err.length ? '' : ' · niente da segnalare'}`); for (const b of [...err.map(e => 'ERRORE ' + e), ...bad]) console.log('   ' + b);
         // il giro lasciato a metà si butta, o la pagina dopo si apre col pannello «Registrazione interrotta»

@@ -1,6 +1,7 @@
 # Stato del progetto
 
-Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 23/12/2026.
+Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 23/12/2026
+(la v44 è sul ramo di lavoro finché il proprietario non dice di pubblicarla).
 
 ## Fatto e pubblicato
 
@@ -117,7 +118,7 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
     luce dell'ora del giro.
   - **Revisione dell'interfaccia**: navigazione, preparazione del giro, pagina del giro e impostazioni rifatte per un'app più grande.
   - **Senza rete**: gli ultimi 12 giri aperti si rivedono; l'app non resta in attesa più di 5 secondi.
-  - **Video di presentazione** (76 s, `media/piega.mp4`), anche nella pagina di accesso.
+  - **Video di presentazione** (`media/piega.mp4`), anche nella pagina di accesso; rifatto da capo con la v44.
   **Mai provati su un telefono vero o in moto**: fantasma, replay 3D (fluidità), voce fra piloti (consumo, interfono, rete mobile), video della curva su
   iPhone, calibrazione automatica, foto dalla galleria. La prova del backoffice nel browser non è stata rifatta (vedi `docs/OPERAZIONI.md`).
 
@@ -155,6 +156,33 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   giro letto da due apparecchi insieme (409 su `road_rides`) e un ridisegno di Leaflet su una mappa già chiusa. Un errore del codice ora si
   presenta come tale («Errore dell'app, non tuo»). Il cerchio G, finito in fondo alla scheda «Guida» con la v39, è la prima cosa che si vede.
 
+- **Schermo acceso, replay in scala, quanto ti sporgi e tutta l'app riordinata (23/12/2026, v44)**, chiesto dal proprietario:
+  - **Lo schermo si spegneva durante il giro.** Causa più probabile: Safari concede il blocco schermo solo dentro un tocco, e lo si chiedeva dopo la domanda
+    sui sensori; il video di riserva era muto e in «loop», che su iPhone non tiene acceso niente. Ora si chiede al tocco su «Via», si richiede a ogni tocco se manca,
+    e se non si riesce il cruscotto lo dice (`js/awake.js`). **Da confermare su un iPhone vero**: lo dice la riga «schermo» di `test/replay.mjs` sulla prossima registrazione.
+  - **Replay 3D come foglio di misura**: via case, alberi, cielo e sole; carta, strada larga il giusto, quadretti, tacche e curve di livello, obiettivo lungo, colori e
+    caratteri dell'app (`js/world3d.js`). **Moto e pilota rifatti come una tavola d'officina** (`js/ink3d.js`, `js/bike3d.js`, `js/rider3d.js`): telaio, motore, sospensioni e ruote
+    veri, contorno a inchiostro, una linea ogni 10 cm, asse della moto e baricentro del pilota segnati. Le icone del garage sono lo stesso disegno. Fra un braccio di
+    tornante e l'altro il terreno scende lungo una scarpata: prima saltava, e lungo i muri restavano dei denti. I muri sono di carta, con una riga a ogni metro.
+  - **Quanto ti sporgi**: centimetri del corpo all'interno della curva, dall'accelerometro (`js/body.js`, `docs/SENSORI.md`): nella scheda «Guida», nella frase di ogni
+    curva, nel replay (il pilota si sposta di quei centimetri), nell'analisi AI. Sui tre giri veri con diagnostica: +1,5, +1,2 e +5,5 cm, ±4. **Mai confrontato con un video.**
+  - **Come ci si muove**: Indietro riporta alla pagina di prima, nello stesso punto, con la stessa scheda e gli stessi filtri; durante il giro non lo chiude più; la scheda
+    accesa toccata di nuovo riporta in cima; col telefono girato la barra passa di lato. Un giro salvato dove non prende sta subito in cima all'elenco e si
+    riapre (prima c'era solo la scritta «è sul telefono»), gli elenchi restano anche se la rete sparisce subito dopo un salvataggio, e il riepilogo del mese si apre anche senza rete.
+    Un giro salvato mentre un altro si sta caricando parte subito dopo: prima restava sul telefono fino alla riapertura dell'app. Appena caricato resta comunque in elenco e si
+    riapre anche se la rete sparisce. E mentre la pagina del giro si ridisegna perché il caricamento è finito, i suoi pulsanti funzionano: prima un tocco in quel momento andava perso.
+  - **Aspetto**: una testata sola per tutte le pagine, vuoti e attese uguali dappertutto, pannelli coi campi affiancati quando lo schermo è basso, comandi e scritte più grandi
+    dove si toccava male, nomi dei compagni che non si coprono sulla mappa. In sella avvisi e messaggi stanno sulla mappa: col telefono girato coprivano piega e velocità. Provato a 320, 360, 390 e 430 px, girato, tablet e computer.
+  - **Rete che c'è ma non risponde** (in montagna è più comune di quella che manca): le pagine restavano ferme sul marchio finché il browser non si stancava. Ora si aprono entro 5 secondi
+    con quello che c'è, e si aggiornano quando la risposta arriva. Un giro di gruppo interrotto e ripreso dove non prende resta nel gruppo.
+  - **Uscita chiusa da un altro**: chi è ancora in giro lo legge sul cruscotto entro mezzo minuto, anche se chi l'ha chiusa aveva già finito il suo giro da un pezzo.
+  - **Prove nuove**: parte `flusso` dell'e2e, 8 controlli nel simulatore, 10 nelle tracce sul corpo del pilota e 4 sullo schermo acceso con un telefono finto.
+    `test/perf.cjs` si fermava a metà da alcune versioni (cercava comandi spostati): rifatto sulle pagine di adesso. `scripts/controlla.mjs` trova anche una funzione usata senza
+    importarla: il file si carica lo stesso, e si rompe solo quando qualcuno ci passa.
+  - **Video di presentazione rifatto da capo** (39 s invece di 76): una frase semplice per scena, il 3D di adesso, cruscotto e pagine veri, musica nuova scritta apposta
+    (nessun diritto di altri). Orizzontale 1920×1080 e verticale 1080×1920 per la pubblicità; nel repository c'è solo l'orizzontale leggero. I giri che si vedono sono
+    simulati su strade vere (Muraglione e Stelvio), ed è scritto nel video.
+
 ## Rimandato (deciso dal proprietario)
 
 - Verificare il rilevamento caduta su dati veri (serve una registrazione diagnostica con una caduta o una prova controllata).
@@ -166,8 +194,8 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   dolci: è l'errore della piega stessa. I giri salvati prima conservano il massimo vecchio nella lista
   (colonne `max_lean_*`) finché non si ricalcolano; curve e confronti usano già il nuovo.
 - A velocità alte (> 90 km/h) con molte vibrazioni una curva dolce può leggere troppo (caso 7:41 del 16/12: 14° contro ~5°).
-- Replay 3D: la forma della strada e la moto sono in scala, i palazzi di città quasi mai (la mappa non ne dice l'altezza e risultano alti
-  5 m). Misure e motivi in `docs/STRADE.md`, «Quanto è preciso».
+- Quanto ti sporgi è una stima (±4 cm sul giro, ±5 in una curva): peso del pilota e misure della moto sono tipici, non i suoi. I giri salvati prima della v44 non hanno la
+  misura dell'accelerometro: per loro la stima è più larga (±6, ±7), finché non si ricalcolano dalla registrazione diagnostica (`scripts/ricalcola.mjs`).
 - Su iPhone la registrazione si ferma a schermo spento o app in secondo piano (limite del browser): l'app lo segnala.
 - Consumo misurato: ~8% di batteria in 36 minuti con diagnostica attiva (non urgente).
 - Giri ricalcolati con la fase 1 dalla diagnostica il 17/12 (`scripts/ricalcola.mjs`, copie in `ride_tracks_backup`):
@@ -198,7 +226,7 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   Verificata con le strade di OpenStreetMap su 27 curve: non peggiora nulla, ma i dati esterni non distinguono
   il valore esatto (sposta la media in curva di 0,2-0,3°). Pesa sui picchi: piazza Sannazaro 31,1° → 29,4°.
 
-- Replay 3D: larghezza dell'asfalto, posizione nella corsia e alberi sono disegno (la mappa non li dice). Senza rete, o dove nessuna
+- Replay 3D: larghezza dell'asfalto e posizione nella corsia sono disegno (la mappa non le dice), come il gesto del pilota. Senza rete, o dove nessuna
   strada della mappa torna con la traccia, resta la linea del GPS su un terreno liscio.
 - Voce fra piloti: senza un server di appoggio, quando due reti mobili non si lasciano collegare la voce passa a pacchetti dal canale
   Realtime: circa mezzo secondo di ritardo e un tetto di traffico al mese (piano gratuito di Supabase: 2 milioni di messaggi).

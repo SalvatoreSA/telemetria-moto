@@ -37,7 +37,7 @@ part(async browser => {
   // ---------------------------------------------------------------- chi comincia: niente giri, niente moto
   ok('home di chi comincia: tre cose da fare e «Inizia un giro»', (await t.text('.hero')).includes('Pronto?') && (await page.$$('.list.one a.item')).length === 3 && !!(await page.$('a.go[href="#/registra"]')));
   ok('home senza avviso «codice mancante»', !(await page.$('a.banner[href="#/impostazioni/codice"]')));
-  ok('home: come metterla nella schermata Home', /schermata Home/.test(await t.text('.notes')));
+  ok('home: come metterla nella schermata Home', /schermata Home/.test(await t.text('.invite')));
   await page.click('#later'); ok('«Non adesso» toglie l\'invito', !(await page.$('#later'))); await t.shot('03-home-vuota', true);
   for (const [h, rx] of [['#/giri', /giro/i], ['#/giri/mappa', /Serve il primo giro/], ['#/giri/riepilogo', /Serve il primo giro/], ['#/gruppi', /mappa del cruscotto/], ['#/notifiche', /Nessun avviso/], ['#/garage', /Aggiungi la tua moto/]]) { await t.go(h, '.page .empty, .page .lead', 200); ok(`pagina vuota ${h}: spiega che cosa ci sarà`, rx.test(await t.text('.page')), (await t.text('.page .empty, .page .lead')).slice(0, 80)); }
 

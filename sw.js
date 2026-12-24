@@ -1,5 +1,5 @@
 // Piega service worker: funziona senza rete e riceve le notifiche push.
-const CACHE = 'piega-v43';
+const CACHE = 'piega-v44';
 // tile delle mappe: cache a parte, che resta fra una versione e l'altra. 'piega-tiles' (vecchia) conteneva le tile CARTO
 // con la filigrana "API KEY REQUIRED" e viene buttata all'aggiornamento.
 const TILES = 'piega-tiles-2';
@@ -10,11 +10,11 @@ const ROADS = 'piega-strade-1';
 // in cache come gli altri file del sito.
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'vendor/fonts/archivo.woff2',
-  'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js',
-  'js/api.js', 'js/app.js', 'js/avvio.js', 'js/bike3d.js', 'js/bikes.js', 'js/charts.js', 'js/coach.js', 'js/cockpit.js',
-  'js/config.js', 'js/diag.js', 'js/garage.js', 'js/ghost.js', 'js/idb.js', 'js/map.js', 'js/mvt.js', 'js/path3d.js',
+  'vendor/leaflet.css', 'vendor/leaflet.js', 'vendor/supabase.js', 'vendor/keepawake.mp4',
+  'js/api.js', 'js/app.js', 'js/avvio.js', 'js/awake.js', 'js/bike3d.js', 'js/bikes.js', 'js/body.js', 'js/charts.js', 'js/coach.js', 'js/cockpit.js',
+  'js/config.js', 'js/diag.js', 'js/garage.js', 'js/ghost.js', 'js/idb.js', 'js/ink3d.js', 'js/map.js', 'js/mvt.js', 'js/path3d.js',
   'js/photos.js', 'js/places.js', 'js/polyline.js', 'js/radio.js', 'js/recap.js', 'js/recorder.js', 'js/replay3d.js',
-  'js/roadfit.js', 'js/roadnet.js', 'js/roads.js', 'js/route.js', 'js/score.js', 'js/sketch.js', 'js/terrain.js',
+  'js/rider3d.js', 'js/roadfit.js', 'js/roadnet.js', 'js/roads.js', 'js/route.js', 'js/score.js', 'js/sketch.js', 'js/terrain.js',
   'js/track.js', 'js/tyre.js', 'js/ui.js', 'js/voice-gate.js', 'js/voice.js', 'js/weather.js', 'js/world3d.js',
   'js/views/admin.js', 'js/views/diary.js', 'js/views/explore.js', 'js/views/garage.js', 'js/views/groups.js',
   'js/views/home.js', 'js/views/misc.js', 'js/views/record.js', 'js/views/ride-sheets.js', 'js/views/ride.js',
@@ -68,8 +68,8 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   if (u.origin === location.origin) {
-    // i video si chiedono "a pezzi": li deve servire direttamente il sito
-    if (e.request.headers.has('range') || u.pathname.endsWith('.mp4')) return;
+    // i video si chiedono "a pezzi": li deve servire direttamente il sito. Quello dello schermo acceso lo legge intero js/awake.js
+    if (e.request.headers.has('range') || (u.pathname.endsWith('.mp4') && !SHELL_URLS.has(u.origin + u.pathname))) return;
     if (e.request.mode === 'navigate' || SHELL_URLS.has(u.origin + u.pathname)) {
       e.respondWith((async () => {
         const c = await caches.open(CACHE);

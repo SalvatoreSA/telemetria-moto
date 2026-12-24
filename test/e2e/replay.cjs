@@ -30,8 +30,10 @@ part(async browser => {
   await page.click('#r3Btn'); await page.waitForSelector('.r3d', { timeout: 25000 }); await page.waitForFunction(() => document.querySelector('#r3load')?.hidden, null, { timeout: 60000 }).catch(() => {}); await sleep(3000); await page.waitForFunction(() => !document.querySelector('#r3gap').hidden, null, { timeout: 15000 }).catch(() => {});
   const r3 = await page.evaluate(() => ({ spd: +document.querySelector('#r3spd').textContent, gap: !document.querySelector('#r3gap').hidden, gaps: document.querySelector('#r3gaps').textContent, sub: document.querySelector('#r3sub').textContent, map: document.querySelector('#r3map').width, cr: document.querySelector('.r3-cr')?.textContent || '' }));
   ok('replay 3D: si muove, con le due moto e la mappa', r3.spd > 40 && r3.gap && r3.map > 50, JSON.stringify(r3)); ok('replay 3D: dice da dove viene la strada', /OpenStreetMap|traccia GPS/.test(r3.cr), r3.cr);
-  await page.click('#r3play'); await t.shot('24-replay'); const seen = []; for (let k = 0; k < 5; k++) { seen.push(await t.text('#r3view')); await page.click('#r3view'); await sleep(700); await t.shot(`24-replay-vista${k + 1}`); }
-  ok('replay 3D: cinque viste', new Set(seen).size === 5 && (await t.text('#r3view')) === seen[0], seen.join(', '));
+  await page.click('#r3play'); await t.shot('24-replay'); const seen = []; for (const b of await page.$$('#r3view button')) { await b.click(); await sleep(700); seen.push(await t.text('#r3view .on')); await t.shot(`24-replay-vista${seen.length}`); }
+  ok('replay 3D: cinque inquadrature', new Set(seen).size === 5 && seen.includes('Davanti') && seen.includes('Casco'), seen.join(', ')); await page.click('#r3view button');
+  ok('replay 3D: di quanto si sporge il pilota', /^\d+$/.test(await t.text('#r3body')) && /corpo/.test(await t.text('#r3bodyl')), `${await t.text('#r3body')} ${await t.text('#r3bodyl')}`);
+  await page.click('#r3bodyl'); ok('replay 3D: il numero si spiega', /baricentro/.test(await t.text('.sheet'))); await page.click('.sheet [data-close]'); await sleep(400);
   await page.click('#r3cmp'); await page.locator('.sheet [data-id]', { hasText: 'Terzo giro' }).click(); await page.waitForFunction(() => /Terzo giro/.test(document.querySelector('#r3gaps').textContent), null, { timeout: 30000 }).catch(() => {}); ok('replay 3D: un terzo giro in corsa', /Fantasma prova/.test(await t.text('#r3gaps')) && /Terzo giro/.test(await t.text('#r3gaps')), await t.text('#r3gaps')); await t.shot('24b-replay-tre-moto');
   const url = page.url(); await page.goBack(); await sleep(500); ok('replay 3D: Indietro lo chiude e resta sul giro', !(await page.$('.r3d')) && page.url() === url && !!(await page.$('#map')));
   // video della curva: si registra dal replay, poi si guarda e si condivide
@@ -47,5 +49,5 @@ part(async browser => {
   await page.click('#startBtn'); await page.waitForSelector('.dash', { timeout: 5000 }); await sleep(3500);
   const pill = await page.$eval('#gpsOnly', e => (e.hidden ? '' : e.textContent)); ok('senza calibrazione: il cruscotto dice «Mi calibro»', /^Mi calibro \d\/8$/.test(pill), pill); await t.shot('27-cruscotto-si-calibra');
   await hold(page, '#stop'); await sleep(1500);
-  if (await page.$('#sv')) { await page.click('#drop'); await sleep(400); await page.locator('.sheet .btn.danger').last().click(); await sleep(700); } ok('giro scartato: si torna alla home', /#\/$/.test(page.url()), page.url());
+  if (await page.$('#sv')) { await page.click('#drop'); await sleep(400); await page.locator('.sheet .btn.danger').last().click(); await sleep(700); } ok('giro scartato: si torna alla pagina da cui si era partiti', /#\/giro\//.test(page.url()) && !(await page.$('.dash')), page.url());
 }, { args: GL });
