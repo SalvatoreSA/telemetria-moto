@@ -45,6 +45,13 @@ def tappeto(notes,d,c0,c1,a=.6):
 def salita(d,f0=300,f1=7000): n=int(d*SR); x=rng.standard_normal(n); x=sweep(x,f0,f1,2.2)-sweep(x,f0*.5,f1*.5,1.0)*.6; u=np.arange(n)/n; return x*u**2.6
 def botto(): t=t_(2.4); f=38+42*np.exp(-t/.12); x=np.sin(2*np.pi*np.cumsum(f)/SR)*np.exp(-t/.7); return np.tanh(x*1.5)+lp(rng.standard_normal(len(t)),1500)*np.exp(-t/.35)*.32
 def soffio(d=.5): n=int(d*SR); u=np.arange(n)/n; return bp(rng.standard_normal(n),500,5200)*np.sin(np.pi*u)**2.2
+# ---- la strada vera: vento e un filo di motore, fatti a mano (l'audio delle riprese ha musica di altri)
+def liscio(n,passo,a,b):                                       # valore che vaga piano fra a e b
+    k=int(n/SR/passo)+3; y=rng.uniform(a,b,k); return np.interp(np.arange(n)/SR/passo,np.arange(k),y)
+def vento(d,forza=1.0,ea=.18,eb=.18):
+    n=int(d*SR); w=np.stack([bp(rng.standard_normal(n),180,1300,1)+.35*bp(rng.standard_normal(n),1500,5200,1) for _ in (0,1)],1)*liscio(n,.22,.55,1.0)[:,None]; r=lp(rng.standard_normal(n),95,2)*2.4; t=np.arange(n)/SR; e=np.minimum(t/ea,1)*np.minimum((d-t)/eb,1).clip(0,1); return (w*.55+r[:,None]*.5)*e[:,None]*forza
+def motore(d,giri,ea=.12,eb=.2):                               # giri: [(istante, giri al minuto)…]; quattro cilindri: due scoppi a giro
+    n=int(d*SR); t=np.arange(n)/SR; f=np.interp(t,[g[0] for g in giri],[g[1] for g in giri])/60*(1+.006*liscio(n,.04,-1,1)); ph=2*np.pi*np.cumsum(f)/SR; x=sum(g*np.sin(k*ph+p) for k,g,p in ((.5,.10,.3),(1,.32,1.1),(2,1.0,0),(3,.22,2.0),(4,.55,.7),(6,.28,1.9),(8,.16,.2))); x=np.tanh(x*.9)*(.82+.18*np.sin(ph))+.25*bp(rng.standard_normal(n),300,1500,1)*(1+np.sin(2*ph))*.5; return lp(x,1500)*np.minimum(t/ea,1)*np.minimum((d-t)/eb,1).clip(0,1)
 # ---- armonia: quattro battute da quattro tempi
 ACC=[(38,[62,65,69,72]),(34,[58,62,65,69]),(41,[60,65,69,72]),(36,[60,64,67,74])]; at_=lambda b: ACC[int(b//4)%4]
 s=lambda n: S[n][0]; e=lambda n: S[n][1]; q=lambda x: round(x/(B/2))*(B/2)
@@ -72,8 +79,11 @@ def tappeti(a,b,g=.3,c0=500,c1=1500,su=0):
     x=a
     while x<b-1e-6: d=min(4*B,b-x); m,n=at_((x-a)/B); put('pad',x,tappeto([m+12]+[y+su for y in n],d+.7,c0,c1,.5 if x==a else .25),g); x+=4*B
 # ---- le scene
-a,b=S['gancio']; put('pad',0,tappeto([38,50,57],b+.3,140,900,1.2),.26); [put('fx',i*B,tick(1900 if i%2 else 2600),.35,(-.2,.2)[i%2]) for i in range(int(b/B)+1)]; put('fx',b-1.8,salita(1.8),.3)
-a,b=S['misura']; put('fx',a,botto(),.95); tappeti(a,b,.34,420,1500); bassi(a,b,(0,1.5,3),.42,900); arpeggio(a+2*B,b,.12,2200); giro_cassa(a,b,2*B,.8); put('fx',b-.6,soffio(.7),.3)
+AP={k:v.get('sec',0) for k,v in (json.load(open('scene/aperture.json')) if os.path.exists('scene/aperture.json') else {}).items()}; VERE=os.path.exists('scene/indice.json')
+a,b=S['gancio']; tf,nu=V['v0b'][0]-.05,V['v0c'][0]+.06; put('pad',0,tappeto([38,50,57],b+.3,140,900,1.2),.26); [put('fx',i*B,tick(1900 if i%2 else 2600),.35,(-.2,.2)[i%2]) for i in range(int(tf/B)+1)]; put('fx',tf-.32,soffio(.6),.42); put('fx',nu-1.5,salita(1.5),.3); put('fx',nu,botto(),.8); put('fx',nu+.02,campana(74,1.8),.2); put('fx',b-.7,salita(.7,500,6000),.2)
+# rallentatore: motore e vento scendono di tono con le immagini
+if VERE: put('fx',0,vento(b,.34,.05,.3)); put('fx',0,motore(b,[(0,4300),(1.1,4700),(2.0,6900),(tf-.15,7600),(tf+.35,3700),(nu-.2,3500),(b,3300)],.05,.4),.085)
+a,b=S['misura']; put('fx',a,botto(),.6); tappeti(a,b,.34,420,1500); bassi(a,b,(0,1.5,3),.42,900); arpeggio(a+2*B,b,.12,2200); giro_cassa(a,b,2*B,.8); put('fx',b-.6,soffio(.7),.3)
 a,b=s('casco'),e('cruscotto'); giro_cassa(a,b); bassi(a,b); cappelli(s('casco')+4*B,b,.13); rullanti(s('cruscotto'),b,.26); arpeggio(a,b,.17); tappeti(a,b,.2,500,1100); put('fx',e('casco')-.9,salita(.9,500,6000),.22); put('fx',e('casco'),botto(),.45)
 for v in ('v2a','v2b','v2c'): put('fx',V[v][0]-.05,campana(74 if v=='v2a' else 77 if v=='v2b' else 81,1.2),.13)
 a,b=S['fantasma']; put('fx',a,botto(),.4); tappeti(a,b,.32,360,1300); arpeggio(a,V['v3c'][0]-.4,.16,2100,B/2,-12); bassi(a,b,(0,2.5),.4,700); giro_cassa(a,b,2*B,.62); cappelli(a+4*B,V['v3c'][0]-.4,.08); put('fx',V['v3c'][0]-.42,tick(1200,.05),.6); put('fx',V['v3c'][0]-.32,tick(1700,.05),.6); put('fx',b-1.5,salita(1.5),.26)
@@ -94,6 +104,11 @@ for i in range(5): put('fx',a+.5+i*.42,tick(1500+i*200,.03),.5)
 put('fx',b-1.8,salita(1.8),.3)
 a,b=S['fine']; put('fx',a,botto(),1.0); f=q(V['v10b'][0])-a; tappeti(a,a+f,.5,900,3600); arpeggio(a,a+f,.17,4200,B/4,12); giro_cassa(a,a+f,B,.8); bassi(a,a+f,(0,1.5,3),.45); cappelli(a,a+f,.13)
 h=q(V['v10b'][1])+.0; put('pad',a+f,tappeto([50,57,62,65,69],h-a-f+.2,900,500,.1),.36); put('fx',h,botto(),1.0); put('pad',h,tappeto([38,50,57,62,66,69],END-h,2600,400,.02),.5); put('kick',h,K_,1.0); put('fx',h,campana(86,2.0),.16)
+if VERE:
+    a,b=S['cruscotto']; put('fx',a,vento(b-a,.26)); put('fx',a,motore(b-a,[(0,5200),(V['v2b'][0]-a-.2,6100),(V['v2b'][0]-a-.15,4600),(V['v2c'][0]-a-.2,5300),(V['v2c'][0]-a-.15,5900),(b-a,5400)]),.05)
+    a,b=V['v3c'][0]-.15,S['fantasma'][1]; put('fx',a,vento(b-a,.22,.6)); put('fx',a-.34,soffio(.4),.3)                      # il soffio finisce prima che la voce attacchi
+    a,b=S['gruppo'][0],V['v8b'][0]-.1; put('fx',a,vento(b-a,.24)); put('fx',a,motore(b-a,[(0,3200),(b-a,6200)]),.05); a,b=V['v8c'][0]-.1,S['gruppo'][1]; put('fx',a,vento(b-a,.22)); put('fx',a,soffio(.45),.26)
+    for k,d in AP.items(): put('fx',S[k][0],vento(d+.15,.3,.03,.2)); put('fx',S[k][0]+d-.18,soffio(.36),.34)
 # ---- spazio: riverbero, eco sull'arpeggio, tutto che respira con la cassa
 ir=rng.standard_normal((int(2.4*SR),2))*np.exp(-np.arange(int(2.4*SR))/SR/.62)[:,None]; ir=hp(lp(ir,5200),260); ir/=np.sqrt((ir**2).sum(0)); rev=lambda x,g: np.stack([fftconvolve(x[:,c],ir[:,c])[:N] for c in (0,1)],1)*g
 d=int(.75*B*SR); eco=np.zeros((N,2)); src=lp(bus['arp'],2600)

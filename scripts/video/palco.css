@@ -25,3 +25,5 @@ body::after{display:none!important}
 svg text{font-family:Archivo,sans-serif}
 .velo{position:absolute;inset:0;background:linear-gradient(103deg,rgba(247,247,244,.9) 0%,rgba(247,247,244,.62) 26%,rgba(247,247,244,0) 50%)}
 .v .velo{background:linear-gradient(180deg,rgba(247,247,244,.95) 0%,rgba(247,247,244,.72) 24%,rgba(247,247,244,0) 40%)}
+/* testi sopra le riprese vere: bianchi, con un'ombra larga che li stacca dalle foglie */
+.sopra{color:#fff}.sopra>.tt,.sopra>.ft,.sopra>.nn,.sopra .scn .nn,.sopra .scn .ft{text-shadow:0 2px 26px rgba(0,0,0,.5),0 0 3px rgba(0,0,0,.35)}.sopra .mut{color:#c9ccd3}

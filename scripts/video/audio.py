@@ -15,9 +15,9 @@ def rms(x): y=x[np.abs(x)>.02*np.abs(x).max()]; return np.sqrt((y**2).mean())
 voci=[v for v in T['voci'] if os.path.exists(f'voce/{v}.wav')]
 for v in voci:
     sr,x=wavfile.read(f'voce/{v}.wav'); x=x.astype(float)/(32768 if x.dtype==np.int16 else 1); assert sr==SR; i=int(T['voci'][v][0]*SR); casco=v=='v3c'
-    if casco: x=flt(flt(x,4,380,'high'),4,3300,'low'); x=np.tanh(x/rms(x)*.5)*.5; x=campana(x,1800,4)
+    if casco: x=flt(flt(x,4,270,'high'),4,4000,'low'); x=np.tanh(x/rms(x)*.35)*.5; x=campana(x,1800,3)
     else: x=flt(x,2,75,'high'); x=campana(x,230,-2.0); x=campana(x,3600,2.6,.8); x=campana(x,9500,1.8,.7)
-    x=comprimi(x/rms(x)*.12); x=x/rms(x)*(.125 if casco else .14); b=C if casco else V; n=min(len(x),N-i); b[i:i+n]+=x[:n]
+    x=comprimi(x/rms(x)*.12); x=x/rms(x)*(.138 if casco else .14); b=C if casco else V; n=min(len(x),N-i); b[i:i+n]+=x[:n]
 if voci:
     parla=np.abs(V+C); w=int(.05*SR); e=np.convolve(parla,np.ones(w)/w,'same')>.004; g=np.where(e,10**(-8.5/20),1.0); a,r=np.exp(-1/(.09*SR/64)),np.exp(-1/(.42*SR/64)); gg=g[::64]; y=np.empty(len(gg)); s=1.0
     for i,v in enumerate(gg): k=a if v<s else r; s=k*s+(1-k)*v; y[i]=s
@@ -25,6 +25,12 @@ if voci:
     # oltre a scendere tutta, la musica lascia libera la zona della voce
     med=np.stack([sosfilt(f_(2,[900,4200],'band'),m[:,c]) for c in (0,1)],1); m=m*g-med*(1-g)*.45
     rng=np.random.default_rng(3); L=int(.35*SR); ir=rng.standard_normal((L,2))*np.exp(-np.arange(L)/SR/.075)[:,None]; ir/=np.sqrt((ir**2).sum(0)); aria=np.stack([fftconvolve(flt(V,2,300,'high'),ir[:,c])[:N] for c in (0,1)],1)*.055
+    # quanto sta sopra la voce, nella banda delle parole (dB, battuta per battuta): dove è meno di 10 la musica scende ancora, solo lì
+    par=lambda x: flt(flt(x,2,300,'high'),2,4000,'low'); vb=par(V+C); livello=lambda x,i,j: np.sqrt((x[i:j]**2).mean())+1e-9; pezzi={v:[int(t*SR) for t in T['voci'][v]] for v in voci}
+    def sopra(): mb=par(m.mean(1)*.60); return {v:float(20*np.log10(livello(vb,i,j)/livello(mb,i,j))) for v,(i,j) in pezzi.items()}
+    prima=sopra(); giu=np.zeros(N//64+2)
+    for v,(i,j) in pezzi.items(): giu[max(0,(i-int(.18*SR))//64):(j+int(.12*SR))//64]=np.maximum(giu[max(0,(i-int(.18*SR))//64):(j+int(.12*SR))//64],max(0,10-prima[v]))
+    w=np.hanning(int(.22*SR/64)); giu=np.convolve(giu,w/w.sum(),'same'); m=m*(10**(-np.interp(np.arange(N),np.arange(len(giu))*64,giu)/20))[:,None]; dopo=sopra(); print('voce sulla musica, dB:',{v:f'{prima[v]:.0f}→{dopo[v]:.0f}' if dopo[v]-prima[v]>.6 else round(prima[v]) for v in voci})
     mix=m*.60+np.stack([V,V],1)+aria+np.stack([C,C],1)*np.array([.82,1.0])
 else: mix=m*.8
 wavfile.write('audio-grezzo.wav',SR,(np.tanh(mix*.98)*32000).astype(np.int16)); print('voci',len(voci),'picco',round(float(np.abs(mix).max()),2))
