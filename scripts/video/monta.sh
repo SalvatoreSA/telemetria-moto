@@ -1,0 +1,9 @@
+#!/bin/bash
+# Tutto il montaggio: scripts/video/monta.sh h|v nome → <lavoro>/fuori/<nome>.mp4 (le scene le gira prima gira.mjs)
+#   tempi delle scene (dalle durate della voce, se c'è) → musica → missaggio → volume da social (-14 LUFS) → video
+set -e; f=$1; n=$2; Q="$(cd "$(dirname "$0")" && pwd)"; export LAVORO="${LAVORO:-${TMPDIR:-/tmp}/piega-video}"; mkdir -p "$LAVORO/fuori"; cd "$LAVORO"
+node -e "import('$Q/copione.js').then(m=>{const fs=require('fs'),d=fs.existsSync('durate.json')?JSON.parse(fs.readFileSync('durate.json')):{};fs.writeFileSync('tempi.json',JSON.stringify(m.tempi(d)));fs.writeFileSync('parti/$f/lista.txt',m.SCENE.map(s=>\"file '\"+s.id+\".mp4'\").join('\n'))})"
+if [ ! -f audio.wav ] || [ tempi.json -nt audio.wav ] && [ -z "$TIENI_AUDIO" ]; then python3 "$Q/musica.py"; python3 "$Q/audio.py"; ffmpeg -v error -y -i audio-grezzo.wav -af "loudnorm=I=-14:TP=-1.2:LRA=9:linear=true" -ar 48000 audio.wav; fi
+D=$(node -e "console.log(JSON.parse(require('fs').readFileSync('tempi.json')).fine)")
+ffmpeg -v error -y -f concat -safe 0 -i "parti/$f/lista.txt" -i audio.wav -map 0:v -map 1:a -t "$D" -c:v libx264 -preset "${PRESET:-slow}" -crf "${CRF:-16}" -profile:v high -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 -g 60 -c:a aac -b:a 256k -movflags +faststart "fuori/$n.mp4"
+ffprobe -v error -show_entries stream=codec_type,width,height:format=duration,size -of compact "fuori/$n.mp4"

@@ -1,0 +1,13 @@
+// Fotogrammi di prova: node scripts/video/foto.mjs h|v <secondi, o scena:frazione>… → <lavoro>/prove/<formato>-<nome>.jpg
+import { serve, LAVORO } from './server.mjs'; import path from 'node:path'; import { createRequire } from 'node:module'; import fs from 'node:fs'; const { chromium } = createRequire(import.meta.url)('playwright');
+export const HTML = '<!doctype html><html lang="it"><meta charset="utf-8"><base href="/"><link rel="stylesheet" href="css/app.css"><link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="palco/palco.css"><script src="vendor/leaflet.js"></script><body><div id="palco"><canvas id="vera" style="display:none"></canvas><div id="tre"></div><div id="ui"></div></div><script type="module" src="/palco/palco.js"></script>';
+export async function apri(f, { scala = 1 } = {}) {
+  const s = await serve(), b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--max-active-webgl-contexts=32'], proxy: process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } : undefined }), p = await b.newPage({ viewport: f === 'v' ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 }, deviceScaleFactor: scala, reducedMotion: 'reduce', locale: 'it-IT' });
+  p.on('console', m => { if (m.type() === 'error') console.log('ERR', m.text().slice(0, 300)); }); p.on('pageerror', e => console.log('ERR', e.message, (e.stack || '').split('\n')[1])); await p.route('**/palco.html*', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: HTML })); await p.goto(`${s.url}/palco.html?f=${f}`);
+  await p.waitForFunction(() => window.pronto, null, { timeout: 60000 }); await p.evaluate(() => Promise.all(['800 60px Archivo', '700 30px Archivo', '600 30px Archivo', '500 30px Archivo', 'extra-condensed 800 60px Archivo'].map(q => document.fonts.load(q, '0aà')))); return { p, chiudi: async () => { await b.close(); s.close(); } };
+}
+if (process.argv[1].endsWith('foto.mjs')) {
+  const [f, ...L] = process.argv.slice(2), { p, chiudi } = await apri(f), TT = await p.evaluate(() => TT); const DOVE = path.join(LAVORO, 'prove'); fs.mkdirSync(DOVE, { recursive: true });
+  for (const q of L) { let T = +q, n = q; if (isNaN(T)) { const [id, u] = q.split(':'), [a, b] = TT.scene[id]; T = a + (b - a) * +(u || 0.6); n = id + '-' + (u || '0.6'); } const t0 = Date.now(); try { await p.evaluate(T => disegna(T), T); await p.screenshot({ path: path.join(DOVE, `${f}-${n}.jpg`), type: 'jpeg', quality: 88 }); console.log(n, T.toFixed(2), Date.now() - t0 + ' ms'); } catch (e) { console.log(n, 'NO', e.message.split('\n').slice(0, 3).join(' ')); } }
+  await chiudi();
+}

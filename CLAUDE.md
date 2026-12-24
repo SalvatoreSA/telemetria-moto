@@ -51,6 +51,7 @@ Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 | Schermo acceso mentre si registra | `docs/ARCHITETTURA.md` | `js/awake.js`, `js/views/start.js`, `js/views/record.js` |
 | Accesso, password, «I tuoi dati», cancellazione dell'account | `docs/DATI.md` | `js/views/misc.js`, `js/views/settings.js`, `api.exportMine`, `api.deleteAccount` |
 | Cosa è fatto, cosa manca, limiti noti | `docs/STATO.md` | — |
+| Il video di presentazione | `docs/OPERAZIONI.md` («Il video») | `scripts/video/`, `media/` |
 | Funzioni dal punto di vista di chi usa l'app | `README.md` | — |
 
 ## Le skill (si caricano da sole, si usano senza chiedere)

@@ -94,3 +94,19 @@ che non tornano a ogni prova.
    "SQL molto lungo" qui sopra. Per rifare un ricalcolo già fatto: `--senza-copia` (la copia buona resta quella di prima).
    La registrazione deve essere collegata al giro (`meta.rideId`) e mandata dal suo proprietario: lo script lo controlla dal nome del file
    (`diag-<id>.json.gz`, come lo scarica `scripts/diag.sh`); per un file avuto a mano dal proprietario, `--di-fiducia`.
+
+## Il video di presentazione (`scripts/video/`)
+
+Si rifà da capo in una decina di minuti, orizzontale e verticale, coi modelli e le pagine di adesso: la scena 3D, il cruscotto e le schermate sono quelli
+dell'app, comandati un fotogramma alla volta (niente registrazione dello schermo, niente scatti). Tutto ciò che produce sta nella cartella di lavoro, fuori
+dal progetto (`LAVORO=…`, o `piega-video` fra i file temporanei).
+1. `node scripts/video/pagine.cjs`: un pilota di prova `zz_…` coi suoi giri, e le schermate vere (poi `scripts/pulizia.mjs`).
+2. `node scripts/video/foto.mjs h casco:0.4 voto:0.9`: fotogrammi di prova di una scena (nome e punto da 0 a 1); `v` per il verticale.
+3. `node scripts/video/gira.mjs h` e `… v`: gira le scene, tre browser insieme (circa cinque minuti per formato).
+4. `scripts/video/monta.sh h nome`: musica, missaggio, volume da social (−14 LUFS), video finale.
+- **Il copione** (`copione.js`) comanda i tempi: battute, scene, silenzi. Con le durate vere della voce (`durate.json`, un file per battuta in `voce/`) scene e
+  musica si allungano da sole, e le scene cominciano sul tempo della musica (100 al minuto).
+- **La musica** è scritta nel codice (`musica.py`): nessun diritto di altri. Le riprese vere entrano da `scene/` (fotogrammi numerati, `indice.json` e
+  `aperture.json`): non vanno nel repository.
+- I giri sono simulati su strade vere (`giro.js`: linea del catalogo, velocità e piega dalla fisica), e nel video c'è scritto. I numeri che si vedono e quelli
+  che dice la voce nel casco escono dai conti dell'app: se si cambia curva si cambia la battuta.

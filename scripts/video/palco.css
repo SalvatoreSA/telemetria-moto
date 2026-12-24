@@ -1,0 +1,27 @@
+*{animation:none!important;transition:none!important;caret-color:transparent}
+html,body{margin:0;overflow:hidden!important;background:#f7f7f4;height:100%}
+body::after{display:none!important}
+#palco{position:fixed;inset:0;overflow:hidden;background:#f7f7f4;color:#111214;font-family:Archivo,sans-serif;-webkit-font-smoothing:antialiased}
+#tre canvas,#vera{position:absolute;inset:0;width:100%;height:100%;display:block}
+.scn{position:absolute;inset:0}
+.nero{background:#000;color:#eceef1}
+.tt{position:absolute;font:extra-condensed 800 var(--ts,150px)/.92 Archivo,sans-serif;letter-spacing:-.012em;white-space:pre-line}
+.ft{position:absolute;font:500 var(--ss,36px)/1.28 Archivo,sans-serif;white-space:pre-line}
+.mut{color:#66686d}.nero .mut{color:#9a9da6}
+.nn{position:absolute;font:extra-condensed 800 200px/.8 Archivo,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.csx{color:#1c66d0}.cdx{color:#a85200}.nero .csx{color:#4da3ff}.nero .cdx{color:#ffb340}
+.cok{color:#0a7a4d}.ko{color:#c2281d}.nero .cok{color:#6fe0a0}
+.crd{position:absolute;font:500 17px/1.3 Archivo,sans-serif;color:#66686d}
+.nero .crd,.crd.chiaro{color:#8c919b}
+.riga{position:absolute;height:3px;background:currentColor;transform-origin:0 50%}
+.tel{position:absolute;width:390px;height:844px;transform-origin:0 0;border-radius:46px;background:#000;box-shadow:0 0 0 3px #3a3d45,0 0 0 13px #0c0d10,0 0 0 15px #3a3d45;overflow:hidden}
+.tel.luce{background:#f7f7f4;box-shadow:0 0 0 3px #111214,0 0 0 12px #111214,0 24px 60px rgba(17,18,20,.16)}
+.tel .dash{position:absolute!important;inset:0!important;z-index:1;--safe-t:30px;--safe-b:14px;--safe-l:4px;--safe-r:4px}
+.tel .pag{position:absolute;left:0;top:0;width:390px;transform-origin:0 0}
+.tel .fascia{position:absolute;left:0;top:0;right:0;height:44px;background:#111214;color:#fff;font:600 14px/44px Archivo;padding:0 28px;z-index:3;display:flex;justify-content:space-between}
+.quad{transform-origin:0 0}
+.leaflet-control-attribution{display:none!important}
+.cartello{position:absolute;display:inline-block;background:#111214;color:#f7f7f4;font:600 38px/1 Archivo;padding:16px 22px}
+svg text{font-family:Archivo,sans-serif}
+.velo{position:absolute;inset:0;background:linear-gradient(103deg,rgba(247,247,244,.9) 0%,rgba(247,247,244,.62) 26%,rgba(247,247,244,0) 50%)}
+.v .velo{background:linear-gradient(180deg,rgba(247,247,244,.95) 0%,rgba(247,247,244,.72) 24%,rgba(247,247,244,0) 40%)}
