@@ -2,7 +2,7 @@
 
 Telemetria per moto dal telefono: velocità, piega, forze G, giri da soli e in gruppo.
 App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.github.io/telemetria-moto/
-Video di presentazione (39 secondi): [`media/piega.mp4`](media/piega.mp4)
+Video di presentazione (un minuto e mezzo): [`media/piega.mp4`](media/piega.mp4)
 
 ## Cosa fa
 
@@ -204,7 +204,7 @@ diagnosi di un giro, interfaccia, tecniche web, Postgres): Claude Code le carica
 - `index.html`, `css/`, `js/`: l'app (JavaScript senza build). `js/recorder.js` contiene la fusione dei sensori.
 - `vendor/`: Leaflet, supabase-js, Three.js e il carattere Archivo.
 - `data/strade/`: catalogo delle strade belle e dei luoghi (`scripts/strade.mjs`), da OpenStreetMap (licenza ODbL).
-- `media/`: video di presentazione.
+- `media/`: video di presentazione e sottotitoli.
 - `sw.js`, `manifest.webmanifest`, `icons/`: installazione e notifiche push.
 - `supabase/migrations/`: schema del database e regole di sicurezza (RLS).
 - `supabase/functions/`: `notify` (notifiche push), `account-recovery` (codice di recupero; pubblicata con
