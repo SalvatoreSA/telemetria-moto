@@ -1,39 +1,36 @@
-// Il copione: le battute, le scene, e i tempi che ne vengono. Le durate vere arrivano dalla voce (durate.json); senza, quelle stimate.
+// Il copione: che cosa c'è scritto, quando e per quanto. Una frase per scena, detta come la direbbe chi va in moto: niente slogan, niente domande, niente promesse.
+// Niente voce: quelle sintetiche il proprietario le ha bocciate. Se un giorno c'è una voce vera, un file per battuta in <lavoro>/voce/ e le durate in durate.json: scene e musica si adattano.
 export const VOCI = {
-  v0a: ['Quanto hai piegato, in questa curva?', 2.1], v0b: ['Sembravano trenta gradi.', 1.6], v0c: ['Erano quattordici.', 1.2], v0d: ['La piega non si indovina: si misura.', 2.6],
-  v1: ['Piega usa il telefono sul manubrio, e il suo giroscopio.', 3.4],
-  v2a: ['Sessanta letture al secondo.', 1.8], v2b: ['Si calibra da sola, mentre guidi.', 2.0], v2c: ['E ti dice anche di quanto può sbagliare.', 2.3],
-  v3a: ['Sulla strada di sempre, il tuo giro migliore corre con te.', 3.3], v3b: ['E dopo ogni curva, nel casco, senti com\'è andata.', 2.8], v3c: ['Destra ventuno, a settanta all\'ora. Guadagni tre decimi.', 4.0],
-  v4a: ['Quando ti fermi, lo rivedi in tre dimensioni.', 2.6], v4b: ['La strada è quella vera, con le sue pendenze.', 2.5], v4c: ['Fino a tre giri insieme.', 1.5], v4d: ['E con la tua moto.', 1.2],
-  v5: ['Vedi perfino quanto ti sporgi.', 1.9],
-  v6a: ['Ogni curva ha un voto, e c\'è scritto perché.', 2.6], v6b: ['Poi il coach sceglie una cosa sola da allenare,', 2.5], v6c: ['e giro dopo giro controlla se ci sei arrivato.', 2.6],
-  v7a: ['Cerchi una strada? Ce ne sono quasi tremila, già scelte.', 3.4], v7b: ['O un anello, che parte da casa tua.', 2.1],
-  v8a: ['In gruppo vi vedete sulla mappa, e vi parlate nel casco.', 3.1], v8b: ['Se uno cade, gli altri lo sanno.', 1.9], v8c: ['E da casa ti seguono con un link.', 1.9],
-  v9: ['Di sette app che abbiamo confrontato, nessuna fa tutto questo. E Piega è gratis.', 4.8],
-  v10a: ['Si apre nel browser, su iPhone e Android.', 2.7], v10b: ['La prossima curva, misurala.', 1.8],
+  v0a: ['Piega è un\'app che misura quanto pieghi in curva.', 4.2], v0c: ['14°, la piega massima di questa curva.', 1.6],
+  v2a: ['Fissi il telefono al manubrio e parti.', 2.5], v2b: ['Si calibra da sola nei primi rettilinei.', 2.9], v2c: ['Il margine d\'errore sulla piega è di circa 3 gradi.', 2.3],
+  v3a: ['Su una strada già fatta corri contro il tuo giro migliore.', 2.6], v3b: ['Il numero verde sono i secondi di vantaggio.', 2.0], v3c: ['Dopo la curva puoi sentire negli auricolari: «Destra 21, a 70 all\'ora. Guadagni 3 decimi.»', 4.6],
+  v4a: ['A fine giro lo rivedi in 3D.', 1.9], v4b: ['Curve e salite sono quelle della mappa.', 1.8], v0d: ['Puoi fermarti in una curva e girarci intorno.', 3.4], v4c: ['Puoi confrontarlo con altri due giri, tuoi o di un amico.', 3.3],
+  v5: ['Stima anche di quanto ti sporgi.', 3.4],
+  v6a: ['Ogni curva prende un voto, con il motivo.', 4.8], v6b: ['Il coach ti dà un esercizio alla volta.', 2.6], v6c: ['Curve in cui correggi la linea: dal 46% all\'11% in cinque giri.', 3.2],
+  v7a: ['2.936 strade con tante curve, in Italia e in Corsica. Può anche prepararti un giro ad anello, da 80 a 300 km.', 3.7],
+  v8a: ['In gruppo vedi gli altri sulla mappa e puoi parlarci.', 3.6], v8b: ['Se riconosce una caduta avvisa il gruppo, con la posizione. Non chiama i soccorsi.', 3.2], v8c: ['Chi è a casa può seguirti da un link.', 2.7],
+  v10a: ['È gratis e si apre dal browser, su iPhone e Android.', 4.6],
 };
-// prima, fra, dopo: silenzi (s); min: durata minima della scena
+// quando, nella ripresa dell'apertura, il telefono è in vista e quando la moto si raddrizza (s): le riprese sono già rallentate su questi istanti
+export const AGGANCIO = { telefono: 2.58, numero: 4.98 };
+// prima, fra, dopo: tempo senza scritte nuove (s); min: durata minima della scena
 export const SCENE = [
-  { id: 'gancio', voci: ['v0a', 'v0b', 'v0c'], prima: 0.5, fra: 0.4, dopo: 0.7, min: 6.6 },
-  { id: 'misura', voci: ['v0d'], prima: 0.5, dopo: 0.75, min: 4.2 },
-  { id: 'casco', voci: ['v1'], prima: 0.35, dopo: 0.35, min: 4.2 },
-  { id: 'cruscotto', voci: ['v2a', 'v2b', 'v2c'], prima: 0.35, fra: 0.4, dopo: 0.6 },
-  { id: 'fantasma', voci: ['v3a', 'v3b', 'v3c'], prima: 0.35, fra: 0.35, dopo: 0.8 },
-  { id: 'alto', voci: ['v4a', 'v4b'], prima: 0.4, fra: 0.35, dopo: 0.4 },
-  { id: 'tre', voci: ['v4c'], prima: 0.3, dopo: 0.7, min: 3 },
-  { id: 'moto', voci: ['v4d'], prima: 0.1, dopo: 1.1, min: 2.4 },
-  { id: 'corpo', voci: ['v5'], prima: 0.3, dopo: 0.9, min: 3.3 },
-  { id: 'voto', voci: ['v6a'], prima: 0.3, dopo: 0.7, min: 4.2 },
-  { id: 'coach', voci: ['v6b', 'v6c'], prima: 0.3, fra: 0.3, dopo: 0.8 },
-  { id: 'strade', voci: ['v7a'], prima: 0.3, dopo: 0.4 },
-  { id: 'anello', voci: ['v7b'], prima: 0.25, dopo: 0.7, min: 3 },
-  { id: 'gruppo', voci: ['v8a', 'v8b', 'v8c'], prima: 0.3, fra: 0.5, dopo: 0.7 },
-  { id: 'altre', voci: ['v9'], prima: 0.3, dopo: 0.6, min: 5.6 },
-  { id: 'fine', voci: ['v10a', 'v10b'], prima: 1.3, fra: 0.7, dopo: 2.4 },
+  { id: 'gancio', voci: ['v0a', 'v0c'], prima: 0.3, fra: 0.48, dopo: 0.3, min: 6.9 },
+  { id: 'cruscotto', voci: ['v2a', 'v2b', 'v2c'], prima: 0.3, fra: 0.3, dopo: 0.1, min: 8.7 },
+  { id: 'fantasma', voci: ['v3a', 'v3b', 'v3c'], prima: 0.25, fra: 0.3, dopo: 0.2, min: 10.5 },
+  { id: 'alto', voci: ['v4a', 'v4b'], prima: 1.5, fra: 0.1, dopo: 0.3, min: 5.4 },
+  { id: 'misura', voci: ['v0d'], prima: 0.25, dopo: 0.2, min: 3.9 },
+  { id: 'tre', voci: ['v4c'], prima: 0.1, dopo: 0.2, min: 3.6 },
+  { id: 'corpo', voci: ['v5'], prima: 0.1, dopo: 0.1, min: 3.6 },
+  { id: 'voto', voci: ['v6a'], prima: 0.1, dopo: 0.2, min: 5.1 },
+  { id: 'coach', voci: ['v6b', 'v6c'], prima: 0.1, fra: 0.2, dopo: 0.4, min: 6.6 },
+  { id: 'strade', voci: ['v7a'], prima: 1.5, dopo: 0.2, min: 5.4 },
+  { id: 'gruppo', voci: ['v8a', 'v8b', 'v8c'], prima: 0.25, fra: 0.3, dopo: 0.1, min: 10.2 },
+  { id: 'fine', voci: ['v10a'], prima: 1.3, dopo: 0.4, min: 6.3 },
 ];
 export const BATTUTA = 0.6;       // 100 al minuto: le scene cominciano sul mezzo tempo
 export function tempi(durate = {}) {
   const out = { scene: {}, voci: {} }; let T = 0;
-  for (const s of SCENE) { const t0 = T; let t = T + (s.prima ?? 0.3); s.voci.forEach((v, k) => { const d = durate[v] || VOCI[v][1]; out.voci[v] = [t, t + d]; t += d + (k < s.voci.length - 1 ? s.fra ?? 0.3 : 0); }); t = Math.max(t + (s.dopo ?? 0.4), t0 + (s.min || 0)); T = Math.ceil(t / (BATTUTA / 2) - 1e-6) * BATTUTA / 2; out.scene[s.id] = [t0, T]; }
-  out.fine = T; return out;
+  for (const s of SCENE) { const t0 = T; let t = T + (s.prima ?? 0.3); s.voci.forEach((v, k) => { const d = durate[v] || VOCI[v][1]; out.voci[v] = [t, t + d]; t += d + (k < s.voci.length - 1 ? s.fra ?? 0.3 : 0); }); t = Math.max(t + (s.dopo ?? 0.4), t0 + (s.min || 0)); T = Math.ceil((t - 1e-6) / (BATTUTA / 2)) * (BATTUTA / 2); out.scene[s.id] = [t0, T]; }
+  out.fine = T; out.aggancio = AGGANCIO; return out;
 }

@@ -2,9 +2,8 @@
 import { apri } from './foto.mjs'; import { LAVORO } from './server.mjs'; import { spawn } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
 const [f, ...solo] = process.argv.slice(2), FPS = +process.env.FPS || 30, N = +process.env.N || 3, OUT = path.join(LAVORO, 'parti', f), D = path.join(LAVORO, 'durate.json'); fs.mkdirSync(OUT, { recursive: true });
 const { tempi, SCENE } = await import('./copione.js'), TT = tempi(fs.existsSync(D) ? JSON.parse(fs.readFileSync(D)) : {});
-// il casco e il cruscotto si dividono il telefono: stanno nello stesso lavoro
-const lavori = []; for (const s of SCENE) { if (solo.length && !solo.includes(s.id)) continue; if (s.id === 'cruscotto' && lavori.at(-1)?.ids.includes('casco')) lavori.at(-1).ids.push('cruscotto'); else lavori.push({ ids: [s.id] }); }
-const peso = { cruscotto: 0.4, fantasma: 0.5, voto: 0.4, coach: 0.35, strade: 0.4, anello: 0.4, gruppo: 0.6, altre: 0.35 }; for (const l of lavori) l.w = l.ids.reduce((a, id) => a + (TT.scene[id][1] - TT.scene[id][0]) * (peso[id] || 1), 0); lavori.sort((a, b) => b.w - a.w);
+const lavori = SCENE.filter(s => !solo.length || solo.includes(s.id)).map(s => ({ ids: [s.id] }));
+const peso = { cruscotto: 0.4, fantasma: 0.5, voto: 0.4, coach: 0.35, strade: 0.4, gruppo: 0.6 }; for (const l of lavori) l.w = l.ids.reduce((a, id) => a + (TT.scene[id][1] - TT.scene[id][0]) * (peso[id] || 1), 0); lavori.sort((a, b) => b.w - a.w);
 const t0 = Date.now(); let fatti = 0;
 async function lavoratore(k) {
   const { p, chiudi } = await apri(f);

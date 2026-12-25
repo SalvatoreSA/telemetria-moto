@@ -97,23 +97,23 @@ che non tornano a ogni prova.
 
 ## Il video di presentazione (`scripts/video/`)
 
-Un minuto e mezzo, orizzontale e verticale, con la voce, le riprese vere del proprietario e l'app di adesso: la scena 3D, il cruscotto e le schermate sono quelli dell'app,
-comandati un fotogramma alla volta (niente registrazione dello schermo, niente scatti). Tutto ciò che produce sta nella cartella di lavoro, fuori dal progetto
-(`LAVORO=…`, o `piega-video` fra i file temporanei): **riprese, voci e modelli non vanno nel repository**, che è pubblico.
+Poco più di un minuto, orizzontale e verticale, con le riprese vere del proprietario e l'app di adesso: la scena 3D, il cruscotto e le schermate sono quelli dell'app, comandati un fotogramma
+alla volta (niente registrazione dello schermo, niente scatti). Tutto ciò che produce sta nella cartella di lavoro, fuori dal progetto (`LAVORO=…`, o `piega-video` fra i file temporanei):
+**riprese e modelli non vanno nel repository**, che è pubblico.
 1. `node scripts/video/pagine.cjs`: un pilota di prova `zz_…` coi suoi giri, e le schermate vere (poi `scripts/pulizia.mjs`).
-2. `node scripts/video/foto.mjs h casco:0.4 voto:0.9 3.4`: fotogrammi di prova di una scena (nome e punto da 0 a 1, o secondi); `v` per il verticale.
+2. `node scripts/video/foto.mjs h coach:0.4 voto:0.9 3.4`: fotogrammi di prova di una scena (nome e punto da 0 a 1, o secondi); `v` per il verticale.
 3. `node scripts/video/gira.mjs h` e `… v`: gira le scene, tre browser insieme (circa cinque minuti per formato); coi nomi delle scene gira solo quelle.
-4. `scripts/video/monta.sh h nome`: musica, missaggio, volume da social (−14 LUFS), video finale. `sottotitoli.mjs nome` scrive il file `.srt`,
-   `sottotitoli.mjs --app` quelli della pagina di accesso nelle cinque lingue, `copertina.mjs` l'immagine di copertina (anche quella di quando si manda il link).
-- **Il copione** (`copione.js`) comanda i tempi: battute, scene, silenzi. Con le durate vere della voce (`durate.json`, un file per battuta in `voce/`) scene, riprese e musica si allungano
-  da sole, e le scene cominciano sul tempo della musica (100 al minuto).
-- **La voce** è sintetica (Qwen3-TTS 1.7B, licenza Apache 2.0, gira sul processore: circa cinque secondi per ogni secondo di voce): un provino inventato da una descrizione, poi clonato per
-  tutte le battute, a paragrafi interi perché il tono resti continuo. Ogni presa si riascolta col riconoscimento vocale e si tiene la migliore senza parole sbagliate. La frase nel casco ha un'altra voce.
-- **La musica** è scritta nel codice (`musica.py`), come il vento e il motore sotto le riprese: nessun diritto di altri. L'audio delle riprese non si usa (c'è musica di altri).
+4. `scripts/video/monta.sh h nome`: musica, volume da social (−14 LUFS), video finale. `copertina.mjs` fa l'immagine di copertina (anche quella di quando si manda il link),
+   `sottotitoli.mjs` traduce le scritte per la pagina di accesso nelle altre lingue.
+- **Il copione** (`copione.js`) dice che cosa c'è scritto, quando e per quanto. I testi seguono la decisione del 25/12/2026 (`docs/DECISIONI.md`): spiegano, non vendono. Ogni frase si controlla sul
+  codice dell'app prima di scriverla.
+- **Non c'è voce**: quelle sintetiche sono state bocciate. Il banco però la sa usare: un file per battuta in `voce/` e le durate in `durate.json`, e scene, riprese e musica si adattano.
+- **La musica** è scritta nel codice (`musica.py`), tutta sulla stessa griglia: nessun diritto di altri. L'audio delle riprese non si usa, c'è musica di altri: per sentire la moto vera servono i
+  filmati originali della camera.
 - **Le riprese vere** (`riprese/`): pezzi del 4K in `vero/pezzi/`, che `pezzi.py` ritaglia nei due formati e, dove serve, rallenta (`rallenta.py`: RIFE 4.25 lite, MIT, dice dove va ogni punto).
-  Entrano dal palco come fotogrammi numerati (`scene/<nome>/<h|v>/`, `indice.json`; `aperture.json` per quelle che aprono una scena). Restano fuori velocità alte, targhe e volti.
+  Entrano dal palco come fotogrammi numerati (`scene/<nome>/<h|v>/`, `indice.json`; `aperture.json` per quelle che aprono una scena). Restano fuori velocità alte, targhe e volti di altri.
 - **Il cruscotto sul telefono ripreso davvero** (`riprese/telefono.py`): la posa del telefono, fotogramma per fotogramma, viene dai suoi bordi (rettangolo rigido, una lente sola, sei gradi di libertà);
   `schermo.mjs` fotografa il cruscotto girato e la sua luce si somma ai riflessi del vetro. Nel video c'è scritto che lo schermo è aggiunto e i numeri sono di prova. La posa è un lavoro
   fatto una volta per quella ripresa (`vero/pose.npy`, `vero/mondo.npy` nella cartella di lavoro): con una ripresa diversa va rifatta. `copri.py` sfuma targhe e cartelli.
 - **I gradi dell'apertura (14°) sono quelli della curva ripresa**: velocità del tachimetro per quanto gira la direzione di marcia, letta dalla strada che scorre (matrice essenziale fra fotogrammi).
-- I giri sono simulati su strade vere (`giro.js`: linea del catalogo, velocità e piega dalla fisica), e nel video c'è scritto. Se si cambia curva si cambia la battuta.
+- I giri sono simulati su strade vere (`giro.js`: linea del catalogo, velocità e piega dalla fisica), e nel video c'è scritto. Se si cambia curva si cambia la scritta.

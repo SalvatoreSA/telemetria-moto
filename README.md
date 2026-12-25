@@ -2,7 +2,7 @@
 
 Telemetria per moto dal telefono: velocità, piega, forze G, giri da soli e in gruppo.
 App web installabile (PWA), pubblicata su GitHub Pages: https://salvatoresa.github.io/telemetria-moto/
-Video di presentazione (un minuto e mezzo): [`media/piega.mp4`](media/piega.mp4)
+Video di presentazione (poco più di un minuto): [`media/piega.mp4`](media/piega.mp4)
 
 ## Cosa fa
 

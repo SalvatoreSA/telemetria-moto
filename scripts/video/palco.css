@@ -6,6 +6,7 @@ body::after{display:none!important}
 .scn{position:absolute;inset:0}
 .nero{background:#000;color:#eceef1}
 .tt{position:absolute;font:extra-condensed 800 var(--ts,150px)/.92 Archivo,sans-serif;letter-spacing:-.012em;white-space:pre-line}
+.tt.frase{white-space:normal;line-height:.98;letter-spacing:-.008em;text-wrap:balance}
 .ft{position:absolute;font:500 var(--ss,36px)/1.28 Archivo,sans-serif;white-space:pre-line}
 .mut{color:#66686d}.nero .mut{color:#9a9da6}
 .nn{position:absolute;font:extra-condensed 800 200px/.8 Archivo,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.01em}

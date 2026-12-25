@@ -6,7 +6,7 @@ from rallenta import intermedio; from copri import copri
 L = os.environ['LAVORO']; V = L + '/vero/'; f = sys.argv[1]; prove = [float(x) for x in sys.argv[2:]]; TT = json.load(open(L + '/tempi.json')); cv2.setNumThreads(4)
 W0, H0, KS = 2880, 1206, 1.5                                       # lastra di lavoro: tre quarti del 4K; KS: quante volte i 1920 su cui sono prese le misure
 z = np.load(V + 'mondo.npy'); F, AR, w = z[0] * 1000, z[1], z[3]; C = np.array([960., 402.]); po = np.load(V + 'pose.npy'); posa = CubicSpline(np.arange(66, 132), po)
-a, b = TT['scene']['gancio']; q = lambda v: TT['voci'][v][0] - a; FINE = b - a; T1, T2 = q('v0b') - .05, q('v0c') - .1
+a, b = TT['scene']['gancio']; FINE = b - a; T1, T2 = TT['aggancio']['telefono'], TT['aggancio']['numero'] - .1
 corsa = PchipInterpolator([0, 59 / 30, T1, T2 - .22, T2 + .03, FINE], [1, 60, 84, 107.5, 112, 131.2])          # istante del video → fotogramma della ripresa
 INS = .055; UV = [INS, INS, AR - INS, 1 - INS]                     # lo schermo dentro il vetro
 lin = lambda x: np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4); srgb = lambda x: np.where(x <= .0031308, x * 12.92, 1.055 * np.clip(x, 0, None) ** (1 / 2.4) - .055)
