@@ -1,7 +1,7 @@
 # Stato del progetto
 
 Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 25/12/2026
-(v49 pubblicata il 25/12/2026: il video di presentazione riscritto, senza voce).
+(v49 pubblicata il 25/12/2026: il video di presentazione riscritto; la voce va rimessa, più naturale).
 
 ## Fatto e pubblicato
 
@@ -208,11 +208,11 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
 - **Video di presentazione con le riprese vere (25/12/2026, v48 e v49)**, chiesto dal proprietario: poco più di un minuto, orizzontale e verticale.
   - Le scene del suo giro si alternano a quelle dell'app; in apertura il cruscotto gira sullo schermo del telefono ripreso sul manubrio (aggiunto al montaggio, e c'è scritto).
     I 14° dell'apertura sono la piega di quella curva, misurata dalla strada che scorre. Restano fuori velocità alte, targhe e cartelli che dicono dove.
-  - La v48 aveva una voce sintetica e testi da spot: **bocciati dal proprietario**. La v49 è senza voce, con una frase semplice per scena, e senza la tabella delle altre app
-    (`docs/DECISIONI.md`).
+  - La v48 aveva una voce artificiosa e testi da spot: **bocciati dal proprietario**. La v49 ha una frase semplice per scena e non ha più la tabella delle altre app
+    (`docs/DECISIONI.md`). È anche senza voce, ma per un malinteso: il proprietario la vuole, più naturale.
   - Nella pagina di accesso c'è l'orizzontale, coi sottotitoli per chi usa l'app in un'altra lingua (`media/piega.<lingua>.vtt`); il verticale non sta nel repository.
     Come si rifà: `docs/OPERAZIONI.md`. Gli originali stanno solo sul computer del proprietario.
-  - **Aperto**: il suono vero della moto (servono i filmati originali della camera) o la voce del proprietario, se vuole.
+  - **Aperto**: la voce nuova, scelta dal proprietario sui provini; il suono vero della moto (servono i filmati originali della camera).
 
 ## Rimandato (deciso dal proprietario)
 

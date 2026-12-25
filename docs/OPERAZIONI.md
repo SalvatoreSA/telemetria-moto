@@ -107,7 +107,7 @@ alla volta (niente registrazione dello schermo, niente scatti). Tutto ciò che p
    `sottotitoli.mjs` traduce le scritte per la pagina di accesso nelle altre lingue.
 - **Il copione** (`copione.js`) dice che cosa c'è scritto, quando e per quanto. I testi seguono la decisione del 25/12/2026 (`docs/DECISIONI.md`): spiegano, non vendono. Ogni frase si controlla sul
   codice dell'app prima di scriverla.
-- **Non c'è voce**: quelle sintetiche sono state bocciate. Il banco però la sa usare: un file per battuta in `voce/` e le durate in `durate.json`, e scene, riprese e musica si adattano.
+- **La voce** la sceglie il proprietario ascoltando i provini, prima di montare (`docs/DECISIONI.md`). Un file per battuta in `voce/` e le durate in `durate.json`: scene, riprese e musica si adattano.
 - **La musica** è scritta nel codice (`musica.py`), tutta sulla stessa griglia: nessun diritto di altri. L'audio delle riprese non si usa, c'è musica di altri: per sentire la moto vera servono i
   filmati originali della camera.
 - **Le riprese vere** (`riprese/`): pezzi del 4K in `vero/pezzi/`, che `pezzi.py` ritaglia nei due formati e, dove serve, rallenta (`rallenta.py`: RIFE 4.25 lite, MIT, dice dove va ogni punto).

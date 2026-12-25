@@ -1,5 +1,5 @@
 // Il copione: che cosa c'è scritto, quando e per quanto. Una frase per scena, detta come la direbbe chi va in moto: niente slogan, niente domande, niente promesse.
-// Niente voce: quelle sintetiche il proprietario le ha bocciate. Se un giorno c'è una voce vera, un file per battuta in <lavoro>/voce/ e le durate in durate.json: scene e musica si adattano.
+// La voce la sceglie il proprietario sui provini (docs/DECISIONI.md): un file per battuta in <lavoro>/voce/ e le durate in durate.json, e scene e musica si adattano.
 export const VOCI = {
   v0a: ['Piega è un\'app che misura quanto pieghi in curva.', 4.2], v0c: ['14°, la piega massima di questa curva.', 1.6],
   v2a: ['Fissi il telefono al manubrio e parti.', 2.5], v2b: ['Si calibra da sola nei primi rettilinei.', 2.9], v2c: ['Il margine d\'errore sulla piega è di circa 3 gradi.', 2.3],
