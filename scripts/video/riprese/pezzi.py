@@ -7,7 +7,7 @@ ease = lambda x: (lambda x: x * x * (3 - 2 * x))(min(1, max(0, x)))
 AP = {k: v['sec'] for k, v in json.load(open(L + '/scene/aperture.json')).items()}                                # quanto dura la ripresa che apre una scena
 # nome: [(pezzo, primo fotogramma, ultimo, durata in s, { h: (xc0, yc0, largo0, xc1, yc1, largo1), v: … })]  in punti del 4K (3840×1608); xc, yc = centro; h è 16:9, v è 9:16
 def scene():
-    a, b, c = 0, q('cruscotto', 'v2b') - .2, max(q('cruscotto', 'v2c') - .1, S('cruscotto')[1] - S('cruscotto')[0] - 2.5); fine = S('cruscotto')[1] - S('cruscotto')[0]; sp = q('fantasma', 'v3c') - .15; g2, g3 = q('gruppo', 'v8b') - .1, q('gruppo', 'v8c') - .1; gf = S('gruppo')[1] - S('gruppo')[0]
+    a, b, c = 0, q('cruscotto', 'v2b') - .2, q('cruscotto', 'v2c') - .1; fine = S('cruscotto')[1] - S('cruscotto')[0]; sp = q('fantasma', 'v3c') - .15; g2, g3 = q('gruppo', 'v8b') - .1, q('gruppo', 'v8c') - .1; gf = S('gruppo')[1] - S('gruppo')[0]
     return {
         'strada': [('lago', 1, None, b - a, dict(h=(2230, 804, 2859, 2290, 804, 2859), v=(1830, 804, 904, 1900, 804, 904))), ('albero', 8, None, c - b, dict(h=(2130, 804, 2859, 2230, 804, 2859), v=(1880, 804, 904, 2010, 804, 904))), ('riva', 1, None, fine - c, dict(h=(2290, 804, 2859, 2380, 804, 2859), v=(1800, 804, 904, 1880, 804, 904)))],
         'specchio': [('specchio', 1, 56, S('fantasma')[1] - S('fantasma')[0] - sp, dict(h=(2060, 804, 2859, 2270, 830, 2560), v=(1600, 804, 904, 1790, 840, 830)))],

@@ -33,7 +33,7 @@ export async function viewAuth(app) {
   let mode = 'login';
   app.innerHTML = `<div class="auth"><div class="aform"><div class="logo">${LOGO}</div><h1>Piega</h1>
       <p class="lead">${$t('Quanto pieghi, misurato dal telefono sul manubrio. Gratis.')}</p><div id="abox"></div></div>
-    <section class="pitch" aria-label="${$t('Che cosa fa Piega')}"><video src="media/piega.mp4" poster="media/piega.jpg" preload="none" controls playsinline aria-label="${$t('Piega in poco più di un minuto')}">${LANG === 'it' ? '' : `<track default kind="subtitles" srclang="${LANG}" label="${LANGS.find(l => l[0] === LANG)[1]}" src="media/piega.${LANG}.vtt">`}</video>
+    <section class="pitch" aria-label="${$t('Che cosa fa Piega')}"><video src="media/piega.mp4" poster="media/piega.jpg" preload="none" controls playsinline aria-label="${$t('Piega in un minuto e mezzo')}">${LANG === 'it' ? '' : `<track default kind="subtitles" srclang="${LANG}" label="${LANGS.find(l => l[0] === LANG)[1]}" src="media/piega.${LANG}.vtt">`}</video>
       ${say(PITCH)}</section></div>`;
   const draw = () => {
     $('#abox').innerHTML = `<div class="seg" role="group" aria-label="${$t('Accesso')}">${[['login', $t('Accedi')], ['signup', $t('Crea account')]].map(([k, t]) => `<button data-m="${k}" class="${mode === k ? 'on' : ''}" aria-pressed="${mode === k}">${t}</button>`).join('')}</div>

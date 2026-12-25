@@ -97,7 +97,7 @@ che non tornano a ogni prova.
 
 ## Il video di presentazione (`scripts/video/`)
 
-Poco più di un minuto, orizzontale e verticale, con le riprese vere del proprietario e l'app di adesso: la scena 3D, il cruscotto e le schermate sono quelli dell'app, comandati un fotogramma
+Un minuto e mezzo, orizzontale e verticale, con le riprese vere del proprietario e l'app di adesso: la scena 3D, il cruscotto e le schermate sono quelli dell'app, comandati un fotogramma
 alla volta (niente registrazione dello schermo, niente scatti). Tutto ciò che produce sta nella cartella di lavoro, fuori dal progetto (`LAVORO=…`, o `piega-video` fra i file temporanei):
 **riprese e modelli non vanno nel repository**, che è pubblico.
 1. `node scripts/video/pagine.cjs`: un pilota di prova `zz_…` coi suoi giri, e le schermate vere (poi `scripts/pulizia.mjs`).
@@ -107,7 +107,10 @@ alla volta (niente registrazione dello schermo, niente scatti). Tutto ciò che p
    `sottotitoli.mjs` traduce le scritte per la pagina di accesso nelle altre lingue.
 - **Il copione** (`copione.js`) dice che cosa c'è scritto, quando e per quanto. I testi seguono la decisione del 25/12/2026 (`docs/DECISIONI.md`): spiegano, non vendono. Ogni frase si controlla sul
   codice dell'app prima di scriverla.
-- **La voce** la sceglie il proprietario ascoltando i provini, prima di montare (`docs/DECISIONI.md`). Un file per battuta in `voce/` e le durate in `durate.json`: scene, riprese e musica si adattano.
+- **La voce** l'ha scelta il proprietario ascoltando i provini (`docs/DECISIONI.md`): «giovanni» di Pocket TTS (Kyutai, CC BY 4.0: va citata, ed è nei crediti in fondo al video). `voce.py prese`
+  registra un paragrafo alla volta, più volte; `voce.py scegli` le trascrive e segna quelle che sbagliano una parola; `voce.py taglia` fa un file per battuta in `voce/` e le durate in `durate.json`:
+  scene, riprese (`pezzi.py`), scritte e musica si adattano. Le frasi difficili da dire si riscrivono («tuoi o di un amico» diventava «tuoio»). Si controlla anche come finisce ogni frase: se sale
+  sembra una domanda. Niente equalizzazione né eco: deve restare la voce del provino. Quello che si legge nel video dice la stessa cosa che si sente.
 - **La musica** è scritta nel codice (`musica.py`), tutta sulla stessa griglia: nessun diritto di altri. L'audio delle riprese non si usa, c'è musica di altri: per sentire la moto vera servono i
   filmati originali della camera.
 - **Le riprese vere** (`riprese/`): pezzi del 4K in `vero/pezzi/`, che `pezzi.py` ritaglia nei due formati e, dove serve, rallenta (`rallenta.py`: RIFE 4.25 lite, MIT, dice dove va ogni punto).

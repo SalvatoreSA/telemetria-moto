@@ -864,7 +864,7 @@ export default {
   "In un database in Irlanda, su Supabase. Niente pubblicità, niente statistiche su chi visita.": "In a database in Ireland, on Supabase. No advertising, no statistics on visitors.",
   "Quanto pieghi, misurato dal telefono sul manubrio. Gratis.": "How far you lean, measured by the phone on your handlebar. Free.",
   "Che cosa fa Piega": "What Piega does",
-  "Piega in poco più di un minuto": "Piega in just over a minute",
+  "Piega in un minuto e mezzo": "Piega in a minute and a half",
   "Accesso": "Access",
   "Accedi": "Log in",
   "Crea account": "Create account",

@@ -1,7 +1,7 @@
 # Stato del progetto
 
 Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 25/12/2026
-(v49 pubblicata il 25/12/2026: il video di presentazione riscritto; la voce va rimessa, più naturale).
+(v49 pubblicata il 25/12/2026. Sul ramo di lavoro la v50, il video con la voce scelta dal proprietario: si pubblica quando dice sì).
 
 ## Fatto e pubblicato
 
@@ -205,14 +205,15 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   - Prove nuove: `coach` e `aspetto` nell'e2e, `FINTA=1` (una lingua che non esiste: trova le parole che non passano dalle traduzioni).
   - Resta: la tabella `ai_analyses` (5 righe, le analisi vecchie) è ferma: si toglie quando lo dice il proprietario.
 
-- **Video di presentazione con le riprese vere (25/12/2026, v48 e v49)**, chiesto dal proprietario: poco più di un minuto, orizzontale e verticale.
+- **Video di presentazione con le riprese vere (25/12/2026, v48, v49 e v50)**, chiesto dal proprietario: un minuto e mezzo, orizzontale e verticale.
   - Le scene del suo giro si alternano a quelle dell'app; in apertura il cruscotto gira sullo schermo del telefono ripreso sul manubrio (aggiunto al montaggio, e c'è scritto).
     I 14° dell'apertura sono la piega di quella curva, misurata dalla strada che scorre. Restano fuori velocità alte, targhe e cartelli che dicono dove.
   - La v48 aveva una voce artificiosa e testi da spot: **bocciati dal proprietario**. La v49 ha una frase semplice per scena e non ha più la tabella delle altre app
-    (`docs/DECISIONI.md`). È anche senza voce, ma per un malinteso: il proprietario la vuole, più naturale.
+    (`docs/DECISIONI.md`). Era anche senza voce, ma per un malinteso: il proprietario la voleva, più naturale.
+  - La v50 ha la voce che ha scelto lui fra cinque provini, un testo più parlato e le scritte che dicono quello che si sente.
   - Nella pagina di accesso c'è l'orizzontale, coi sottotitoli per chi usa l'app in un'altra lingua (`media/piega.<lingua>.vtt`); il verticale non sta nel repository.
     Come si rifà: `docs/OPERAZIONI.md`. Gli originali stanno solo sul computer del proprietario.
-  - **Aperto**: la voce nuova, scelta dal proprietario sui provini; il suono vero della moto (servono i filmati originali della camera).
+  - **Aperto**: il suono vero della moto (servono i filmati originali della camera).
 
 ## Rimandato (deciso dal proprietario)
 
