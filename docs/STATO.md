@@ -1,7 +1,7 @@
 # Stato del progetto
 
 Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiornamento: 25/12/2026
-(v49 pubblicata il 25/12/2026. Sul ramo di lavoro la v50, il video con la voce scelta dal proprietario: si pubblica quando dice sì).
+(v50 pubblicata il 25/12/2026: il video di presentazione con la voce scelta dal proprietario).
 
 ## Fatto e pubblicato
 
