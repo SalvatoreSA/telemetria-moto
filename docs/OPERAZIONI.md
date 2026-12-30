@@ -127,7 +127,7 @@ Quarantadue secondi nello stile dei reel di storie in 3D: sera, pioggia, un solo
 Usa la stessa scena dell'app (strada, posizione, piega e quanto ci si sporge sono quelli del giro simulato): `film.js` cambia luci e superfici, `attori.js` mette moto e pilota dettagliati.
 1. `node scripts/video/reel/gira.mjs prova v replay:0.5 fine:0.8`: fotogrammi di prova in `<lavoro>/reel/prove/`.
 2. `node scripts/video/reel/gira.mjs v` (o `h`, o coi nomi delle scene): quattro processori ci mettono circa un quarto d'ora per formato. Un giro solo alla volta, scrivono sugli stessi file.
-3. La musica: il brano va in `<lavoro>/reel/brano.wav` (**mai nel repository**: ha i suoi diritti) e `brano.py --bpm … --colpo …` lo mette a tempo coi tagli; `--giro 2` ripete due battute se il pezzo è corto.
+3. La musica: il brano va in `<lavoro>/reel/brano.wav` (**mai nel repository**: ha i suoi diritti) e `brano.py --bpm 98.25 brano.wav:<secondo>:<colpi> …` lo mette a tempo coi tagli (68 colpi in tutto, anche da più pezzi).
    Poi `scripts/video/reel/monta.sh v`: volume, `fuori/piega-reel-v.mp4` e la copia **senza musica**, per chi vuole mettere un brano da Instagram (che ha le licenze; noi no).
 - Le scene stanno sulle battute di `copione.js` (97,5 al minuto): se cambia il tempo della musica cambiano anche i tagli. Quella scritta apposta al proprietario non è piaciuta per niente: è stata tolta.
 - **I modelli non sono nel repository**: vanno in `<lavoro>/scene/modelli/`. Sportiva «SZH2I2 Demo» (ChamberSu1996), naked «Three Cylinder Naked Street Bike» (Jamie Hamel-Smith), pilota
