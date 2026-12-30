@@ -205,7 +205,7 @@ Aggiornare a ogni lavoro concluso (cosa è cambiato, cosa resta). Ultimo aggiorn
   - Prove nuove: `coach` e `aspetto` nell'e2e, `FINTA=1` (una lingua che non esiste: trova le parole che non passano dalle traduzioni).
   - Resta: la tabella `ai_analyses` (5 righe, le analisi vecchie) è ferma: si toglie quando lo dice il proprietario.
 
-- **Reel in 3D (30/12/2026)**, chiesto dal proprietario sullo stile di un reel di storie: 42 secondi, verticale e orizzontale, moto sportiva e pilota dettagliate, musica scritta apposta, più la copia
+- **Reel in 3D (30/12/2026)**, chiesto dal proprietario sullo stile di un reel di storie: 42 secondi, verticale e orizzontale, moto sportiva e pilota dettagliate, col brano scelto dal proprietario (fuori dal repository), più la copia
   senza musica. Codice in `scripts/video/reel/`, istruzioni in `docs/OPERAZIONI.md`. **Non pubblicato**: `media/piega.mp4` è ancora quello con le riprese vere.
 - **Video di presentazione con le riprese vere (25/12/2026, v48, v49 e v50)**, chiesto dal proprietario: un minuto e mezzo, orizzontale e verticale.
   - Le scene del suo giro si alternano a quelle dell'app; in apertura il cruscotto gira sullo schermo del telefono ripreso sul manubrio (aggiunto al montaggio, e c'è scritto).

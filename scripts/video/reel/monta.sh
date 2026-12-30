@@ -1,12 +1,13 @@
 #!/bin/bash
 # Il montaggio del reel: scripts/video/reel/monta.sh v|h → <lavoro>/fuori/piega-reel-<v|h>.mp4 e la copia senza musica (per mettere un brano da Instagram)
-#   le scene le gira prima gira.mjs; la musica si rifà da sola se manca (musica.py)
+#   le scene le gira prima gira.mjs; la musica è reel/musica.wav, da un brano vero (brano.py): senza, esce solo la copia muta
 set -e; f=$1; Q="$(cd "$(dirname "$0")" && pwd)"; export LAVORO="${LAVORO:-${TMPDIR:-/tmp}/piega-video}"; mkdir -p "$LAVORO/fuori"; cd "$LAVORO"
-[ -f reel/musica.wav ] && [ reel/musica.wav -nt "$Q/musica.py" ] || python3 "$Q/musica.py"
 node --input-type=module -e "import { SCENE } from '$Q/copione.js'; console.log(SCENE.map(s => \"file '\" + s.id + \".mp4'\").join('\n'))" > "reel/$f/lista.txt"
 while read -r _ q; do [ -s "reel/$f/${q//\'/}" ] || { echo "manca la scena $q: node $Q/gira.mjs $f"; exit 1; }; done < "reel/$f/lista.txt"
-I=$(ffmpeg -hide_banner -nostats -i reel/musica.wav -af ebur128=framelog=quiet -f null - 2>&1 | awk '/I:/{v=$2} END{print v}')      # volume da social: −14 LUFS
-ffmpeg -v error -y -i reel/musica.wav -af "volume=$(node -p "(-14-($I)).toFixed(2)")dB,alimiter=limit=0.84:attack=4:release=60:level=0" -ar 48000 reel/audio.wav
 ffmpeg -v error -y -f concat -safe 0 -i "reel/$f/lista.txt" -an -c:v libx264 -preset "${PRESET:-medium}" -crf "${CRF:-22}" -maxrate 9M -bufsize 18M -profile:v high -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 -g 48 -movflags +faststart "fuori/piega-reel-$f-senza-musica.mp4"
-ffmpeg -v error -y -i "fuori/piega-reel-$f-senza-musica.mp4" -i reel/audio.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 256k -shortest -movflags +faststart "fuori/piega-reel-$f.mp4"
-for n in "piega-reel-$f" "piega-reel-$f-senza-musica"; do ffprobe -v error -show_entries stream=codec_type,width,height,r_frame_rate:format=filename,duration,size -of compact "fuori/$n.mp4"; done
+if [ -f reel/musica.wav ]; then
+  I=$(ffmpeg -hide_banner -nostats -i reel/musica.wav -af ebur128=framelog=quiet -f null - 2>&1 | awk '/I:/{v=$2} END{print v}')      # volume da social: −14 LUFS
+  ffmpeg -v error -y -i reel/musica.wav -af "volume=$(node -p "(-14-($I)).toFixed(2)")dB,alimiter=limit=0.84:attack=4:release=60:level=0" -ar 48000 reel/audio.wav
+  ffmpeg -v error -y -i "fuori/piega-reel-$f-senza-musica.mp4" -i reel/audio.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 256k -shortest -movflags +faststart "fuori/piega-reel-$f.mp4"
+else echo "nessuna musica: solo la copia muta (vedi brano.py)"; fi
+for n in "piega-reel-$f" "piega-reel-$f-senza-musica"; do [ ! -f "fuori/$n.mp4" ] || ffprobe -v error -show_entries stream=codec_type,width,height,r_frame_rate:format=filename,duration,size -of compact "fuori/$n.mp4"; done
