@@ -120,3 +120,16 @@ alla volta (niente registrazione dello schermo, niente scatti). Tutto ciò che p
   fatto una volta per quella ripresa (`vero/pose.npy`, `vero/mondo.npy` nella cartella di lavoro): con una ripresa diversa va rifatta. `copri.py` sfuma targhe e cartelli.
 - **I gradi dell'apertura (14°) sono quelli della curva ripresa**: velocità del tachimetro per quanto gira la direzione di marcia, letta dalla strada che scorre (matrice essenziale fra fotogrammi).
 - I giri sono simulati su strade vere (`giro.js`: linea del catalogo, velocità e piega dalla fisica), e nel video c'è scritto. Se si cambia curva si cambia la scritta.
+
+### Il reel (`scripts/video/reel/`)
+
+Quarantadue secondi nello stile dei reel di storie in 3D: sera, pioggia, un solo colore acceso, titoli stretti bianchi e gialli che entrano sul colpo della cassa, niente voce. Verticale e orizzontale.
+Usa la stessa scena dell'app (strada, posizione, piega e quanto ci si sporge sono quelli del giro simulato): `film.js` cambia luci e superfici, `attori.js` mette moto e pilota dettagliati.
+1. `node scripts/video/reel/gira.mjs prova v replay:0.5 fine:0.8`: fotogrammi di prova in `<lavoro>/reel/prove/`.
+2. `node scripts/video/reel/gira.mjs v` (o `h`, o coi nomi delle scene): quattro processori ci mettono circa 40 minuti per formato. Un giro solo alla volta, scrivono sugli stessi file.
+3. `scripts/video/reel/monta.sh v`: musica, volume, `fuori/piega-reel-v.mp4` e la copia **senza musica**, per chi vuole mettere un brano da Instagram (che ha le licenze; noi no).
+- Le scene stanno sulle battute di `copione.js` (97,5 al minuto): se cambia il tempo della musica cambiano anche i tagli. La musica (`musica.py`) è scritta apposta.
+- **I modelli non sono nel repository**: vanno in `<lavoro>/scene/modelli/`. Sportiva «SZH2I2 Demo» (ChamberSu1996), naked «Three Cylinder Naked Street Bike» (Jamie Hamel-Smith), pilota
+  «Racer Girl» (Peter_D), tutti CC BY 4.0: gli autori sono citati nell'ultima scena e vanno citati anche nel testo del post. Cielo e superfici di Poly Haven (CC0). I due modelli di moto sono
+  alleggeriti con gltf-transform (`sport.glb`, `naked.glb`).
+- La pilota guida: tuta chiusa, casco, guanti, posizione da sportiva; mani e piedi arrivano a manopole e pedane con la cinematica inversa. Le inquadrature sono a figura intera o sul casco.

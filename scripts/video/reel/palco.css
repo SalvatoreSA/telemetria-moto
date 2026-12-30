@@ -1,0 +1,14 @@
+/* il reel: nero, titoli condensati bianchi e gialli col bordo nero, come i reel di racconto */
+html,body,#palco{background:#000}
+#ui .scn{color:#fff}
+.tit{position:absolute;left:0;right:0;text-align:center;font:extra-condensed 800 var(--c)/.95 Archivo,sans-serif;text-transform:uppercase;letter-spacing:-.004em;white-space:pre-line}
+.tit>div{display:block;white-space:nowrap;transform-origin:50% 60%}
+.tit .su{font-weight:700;color:#b9c0c6;font-size:.44em;letter-spacing:.01em;margin-bottom:.22em}
+.tit .oro{color:#ffc53d}
+.bordo>div{-webkit-text-stroke:.17em #000;paint-order:stroke fill;filter:drop-shadow(0 .05em .16em rgba(0,0,0,.75))}
+.fascia-n{position:absolute;background:#000}
+.nota{position:absolute;left:0;right:0;text-align:center;font:500 24px/1.3 Archivo,sans-serif;color:rgba(255,255,255,.66);text-shadow:0 0 8px #000,0 0 3px #000}
+.riq{position:absolute;overflow:hidden;background:#05070a}
+.riq canvas{position:absolute;inset:0;width:100%;height:100%}
+.tel{box-shadow:0 0 0 3px #4a4f58,0 0 0 13px #0c0d10,0 0 0 15px #565c66,0 30px 90px #000}
+.velo-n{position:absolute;inset:0}
