@@ -22,7 +22,7 @@ export class Film extends Scena {
     const luna = this.luna = new T.DirectionalLight('#c6d8e6', 2.3); luna.castShadow = true; luna.shadow.mapSize.set(1536, 1536); luna.shadow.bias = -0.0005; luna.shadow.normalBias = 0.025; Object.assign(luna.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 60 }); scene.add(luna, luna.target);
     this.viso = new T.PointLight('#ffd9ae', 0, 9, 1.6); scene.add(this.viso);
     this.sun = { position: new T.Vector3(), target: { position: new T.Vector3() } };                       // la scena madre muove il suo sole: qui non c'è più
-    gl.shadowMap.autoUpdate = false; scene.fog = new T.FogExp2(NEBBIA, 0.0016); scene.background = null; this.fariDi = [this.me, ...this.altri.map(a => a.bike)].map((b, k) => this.faro(b, k, LUCI[k ? o.altri[k - 1].moto || 'naked' : 'sport']));
+    gl.shadowMap.autoUpdate = false; scene.fog = new T.FogExp2(NEBBIA, 0.0016); scene.background = null; this.fariDi = [this.me, ...this.altri.map(a => a.bike)].map((b, k) => this.faro(b, k, LUCI[k ? o.altri[k - 1].moto || 'naked' : o.moto || 'cbr']));
     this.altri.forEach(a => { a.bike.fade = () => {}; });
     this.scale.root.visible = false; this.axis.root.visible = false;
     this.opz = o; this.pioggia(); this.schizzi(); this.pellicola(W, H); this.gemme = new Map();
@@ -31,7 +31,7 @@ export class Film extends Scena {
   async prepara() {
     const o = this.opz, f = o.fantasmi || [], tl = new T.TextureLoader(), foto = async (n, colore) => { const t = await tl.loadAsync('/scene/modelli/' + n + '.jpg'); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 2; if (colore) t.colorSpace = T.SRGBColorSpace; return t; };
     const terna = async n => { const [d, nn, r] = await Promise.all([foto(n + '_diff', true), foto(n + '_nor'), foto(n + '_rough')]); return { d, n: nn, r }; }; [this.asfalto, this.prato, this.roccia, this.sassi, this.hdr] = await Promise.all([terna('asphalt_02'), terna('rocky_terrain_02'), terna('rock_face_03'), terna('stone_wall'), new RGBELoader().loadAsync('/scene/modelli/kloppenheim_07_puresky.hdr')]);
-    this.cielo(); this.terra(); this.attori = [await vestiAttori(this.me, { tipo: 'sport', tempo: () => this.ora || 0, colore: o.look.color, tuta: o.look.tuta || o.look.color })]; for (const [k, a] of this.altri.entries()) this.attori.push(await vestiAttori(a.bike, { tipo: o.altri[k].moto || 'naked', capelli: k ? '#6b3a1c' : '#c79a5a', tempo: () => (this.ora || 0) + 3.7 * (k + 1), colore: o.altri[k].look.color, tuta: o.altri[k].look.tuta || o.altri[k].look.color, fantasma: f[k] })); return this;
+    this.cielo(); this.terra(); this.attori = [await vestiAttori(this.me, { tipo: o.moto || 'cbr', tempo: () => this.ora || 0, colore: o.look.color, tuta: o.look.tuta || o.look.color })]; for (const [k, a] of this.altri.entries()) this.attori.push(await vestiAttori(a.bike, { tipo: o.altri[k].moto || 'naked', capelli: k ? '#6b3a1c' : '#c79a5a', tempo: () => (this.ora || 0) + 3.7 * (k + 1), colore: o.altri[k].look.color, tuta: o.altri[k].look.tuta || o.altri[k].look.color, fantasma: f[k] })); return this;
   }
   faro(b, k, P) {
     const [, fy, fz] = P.fari[0], [, sy, sz] = P.stop;
@@ -143,7 +143,7 @@ export class Film extends Scena {
     const f = this.pFine.uniforms; f.a.value = this.acc.texture; f.b.value = src; f.uT.value = o.clock || 0; f.uE.value = (o.esp ?? 1.9) * (1 + (o.lampo || 0) * 0.9); f.uF.value = (o.lampo || 0) * 0.02; f.uV.value = o.vig ?? 0.6; this.passo(this.pFine, null); return R;
   }
   espone(t, shot, q, o) {
-    const { gl, cam } = this; let R; gl.render = (sc, c) => {                                              // la scena madre muove tutto e poi disegna: qui si aggiungono le luci e si va sulla pellicola
+    const { gl, cam } = this; let R; this.attori[0].P.sguardo = o.sguardo || 0; gl.render = (sc, c) => {                                              // la scena madre muove tutto e poi disegna: qui si aggiungono le luci e si va sulla pellicola
       for (const a of this.attori) a.lega(); this.attori[0].P.nascondi(!!q?.casco); const m = this.me.root.position, a = o.luna ?? 2.3, h = this.me.root.rotation.y; this.luna.position.set(m.x + Math.sin(a - h) * 24, m.y + 15, m.z + Math.cos(a - h) * 24); this.luna.target.position.copy(m); this.luna.intensity = 2.3 * (o.taglio ?? 1) + (o.lampo || 0) * 10; this.cieloLuce.intensity = 0.75 * (o.cieloK ?? 1) + (o.lampo || 0) * 2;
       this.sgombra(c); this.volta.position.copy(c.position); c.far = 14000; if (o.macchina) o.macchina(c, this); c.updateProjectionMatrix(); this.uCielo.uLampo.value = (o.lampo || 0) * 0.5; this.uBagnato.uAt.value.set(m.x, m.z); this.uBagnato.uM.value = (o.ms ?? 33) > 10 ? 2 : 0; this.uPiove.uC.value.copy(c.position); this.uPiove.uT.value = o.clock * (o.lento ?? 1); this.uPiove.uF.value = (o.piove ?? 1) * n_(o); this.scene.fog.density = o.nebbia ?? 0.0016;
       const v = new T.Vector3(); this.fariDi.forEach((f, k) => { f.punto.getWorldPosition(v); const d = new T.Vector3(0, 0, -1).transformDirection(this.me.root.matrixWorld), w = v.clone().sub(c.position).negate().normalize(), da = clamp(d.dot(w)); f.a.material.opacity = da ** 2 * (o.alone ?? 1); f.r.material.opacity = clamp(-d.dot(w)) ** 2; f.stop.intensity = 0.03 + 0.5 * clamp(-d.dot(w)); f.a.scale.setScalar(1.0 + 1.6 * da ** 6); });

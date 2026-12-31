@@ -130,7 +130,8 @@ Usa la stessa scena dell'app (strada, posizione, piega e quanto ci si sporge son
 3. La musica: il brano va in `<lavoro>/reel/brano.wav` (**mai nel repository**: ha i suoi diritti) e `brano.py --bpm 98.25 brano.wav:<secondo>:<colpi> …` lo mette a tempo coi tagli (68 colpi in tutto, anche da più pezzi).
    Poi `scripts/video/reel/monta.sh v`: volume, `fuori/piega-reel-v.mp4` e la copia **senza musica**, per chi vuole mettere un brano da Instagram (che ha le licenze; noi no).
 - Le scene stanno sulle battute di `copione.js` (97,5 al minuto): se cambia il tempo della musica cambiano anche i tagli. Quella scritta apposta al proprietario non è piaciuta per niente: è stata tolta.
-- **I modelli non sono nel repository**: vanno in `<lavoro>/scene/modelli/`. Sportiva «SZH2I2 Demo» (ChamberSu1996), naked «Three Cylinder Naked Street Bike» (Jamie Hamel-Smith), pilota
+- **I modelli non sono nel repository**: vanno in `<lavoro>/scene/modelli/`. La moto principale è una CBR600RR 2021 (`cbr.glb`) data dal proprietario: viene dal
+  gioco Ride 5, quindi **va bene solo per bozze private** e prima di pubblicare va sostituita (`moto: 'sport'` in `film.js` rimette quella libera). Sportiva «SZH2I2 Demo» (ChamberSu1996), naked «Three Cylinder Naked Street Bike» (Jamie Hamel-Smith), pilota
   «Racer Girl» (Peter_D), tutti CC BY 4.0: gli autori sono citati nell'ultima scena e vanno citati anche nel testo del post. Cielo e superfici di Poly Haven (CC0). I due modelli di moto sono
   alleggeriti con gltf-transform (`sport.glb`, `naked.glb`).
 - La pilota guida: tuta chiusa, casco, guanti, posizione da sportiva; mani e piedi arrivano a manopole e pedane con la cinematica inversa. Le inquadrature sono a figura intera o sul casco.
