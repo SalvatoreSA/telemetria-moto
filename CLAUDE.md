@@ -29,6 +29,8 @@ posizione live, allarme caduta, condivisione e ricerca dei giri pubblici, backof
 7. Solo web (nessuna app negli store), nessun circuito per ora.
 8. L'email del proprietario è privata: non va mai in richieste esterne, codice o commit.
 9. Nessun identificativo di modello nei commit, nel codice o nei documenti.
+10. **Da dove vengono modelli, musica e immagini lo decide il proprietario**: se dice che un file si può usare, si usa. Un dubbio concreto
+    si dice una volta sola, con la fonte, senza fermare il lavoro né ripeterlo.
 
 Decisioni di prodotto e il loro perché: `docs/DECISIONI.md`.
 
