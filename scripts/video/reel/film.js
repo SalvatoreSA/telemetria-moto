@@ -2,7 +2,7 @@
 // nebbia e mosso di pellicola. Cambiano solo materiali e luci: la geometria è quella del replay, niente è spostato per farlo sembrare più piegato.
 import * as T from '../../vendor/three.module.min.js';
 import { Scena } from '../scena.js'; import { poseAt, locate } from '../../js/path3d.js'; import { vestiAttori, LUCI } from './attori.js';
-import { RGBELoader } from '/scene/modelli/RGBELoader.js';
+import { ritmo as RT } from './copione.js'; import { RGBELoader } from '/scene/modelli/RGBELoader.js';
 
 const RAD = Math.PI / 180, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), col = c => new T.Color(c);
 const SCALA = 0.75;                                                                                    // si gira un po' più piccolo: le esposizioni, spostate di mezzo punto fra loro, ridanno il dettaglio
@@ -35,7 +35,7 @@ export class Film extends Scena {
   }
   faro(b, k, P) {
     const [, fy, fz] = P.fari[0], [, sy, sz] = P.stop;
-    const s = new T.SpotLight('#ffe2ba', k ? 30 : 80, 90, 0.46, 0.75, 1.5); s.position.set(0, fy + 0.03, fz - 0.03); s.target.position.set(0, -0.2, -13); b.sprung.add(s, s.target);
+    const s = new T.SpotLight('#ffe2ba', k ? 30 : 80, 90, 0.46, 0.75, 1.5); s.position.set(0, fy + 0.03, fz - 0.03); s.userData.i = s.intensity; s.target.position.set(0, -0.2, -13); b.sprung.add(s, s.target);
     const alone = (color, z, y, r, forza) => { const m = new T.Sprite(new T.SpriteMaterial({ map: this.macchia ||= macchia(), color: col(color).multiplyScalar(forza), blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); m.scale.setScalar(r); m.position.set(0, y, z); b.sprung.add(m); return m; };
     const punto = new T.Group(); punto.position.set(0, fy, fz); b.sprung.add(punto); for (const [x] of P.fari) { const c = new T.Mesh(new T.CircleGeometry(P.r, 20), new T.MeshBasicMaterial({ color: col('#fff0d8').multiplyScalar(9), side: T.DoubleSide })); c.position.x = x; c.rotation.x = -0.25; c.scale.set(1, 0.62, 1); punto.add(c); }
     const stop = new T.PointLight('#ff1c1c', 0.55, 5, 1.8); stop.position.set(0, sy, sz + 0.16); b.sprung.add(stop);
@@ -104,7 +104,7 @@ export class Film extends Scena {
   }
   // acqua alzata dalle ruote: ogni goccia nasce a un metro preciso di strada, così ogni fotogramma si disegna da solo
   schizzi() {
-    const N = 1500, g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 3), 3)); g.setAttribute('aS', new T.BufferAttribute(new Float32Array(N * 2), 2)); this.sz = g; this.nSz = N;
+    const N = 1500, M = N + 700, g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(M * 3), 3)); g.setAttribute('aS', new T.BufferAttribute(new Float32Array(M * 2), 2)); this.sz = g; this.nSz = N;
     const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { uH: { value: this.H * SCALA } }, vertexShader: 'attribute vec2 aS; uniform float uH; varying float vA; void main() { vec4 v = modelViewMatrix * vec4(position, 1.0); vA = aS.x * smoothstep(2.2, 5.0, -v.z); gl_PointSize = clamp(aS.y * uH / max(0.3, -v.z), 1.0, 120.0); gl_Position = projectionMatrix * v; }', fragmentShader: 'varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(0.62, 0.74, 0.84) * vA * (1.0 - smoothstep(0.1, 1.0, d)), 1.0); }' });
     const p = new T.Points(g, m); p.frustumCulled = false; this.scene.add(p); this.acqua = p;
   }
@@ -114,6 +114,11 @@ export class Film extends Scena {
       const k = k0 - q, tn = k * dt, e = (t - tn) / 1000; if (tn < 0) continue; const p = poseAt(A, locate(A.t, tn)), v = p.s / 3.6, cs = Math.cos(p.hd), sn = Math.sin(p.hd), post = H(k, 1) < 0.72, off = post ? -0.72 : 0.72, lato = (H(k, 2) - 0.5) * 2, bruma = H(k, 3) < 0.35, su = (bruma ? 0.8 : 1.9) * H(k, 4) * Math.min(1.2, v / 14), av = v * (bruma ? 0.45 : 0.62) * (0.6 + 0.4 * H(k, 5)), ls = lato * (0.5 + 1.5 * H(k, 6)) - Math.sign(p.lean) * 0.4;
       const f = off + av * e * (1 - e * 0.5), r = (p.lane || 0) + lato * 0.06 + ls * e, y = Math.max(0.02, 0.05 + su * e - (bruma ? 0.8 : 4.9) * e * e); c.set(p.x + sn * f + cs * r, p.y + y, p.z - cs * f + sn * r); P.setXYZ(n, c.x, c.y, c.z);
       const u = e * 1000 / life; S.setXY(n, (bruma ? 0.022 : 0.32 * H(k, 7)) * (1 - u) ** 1.5 * forza * Math.min(1, v / 9), bruma ? 0.12 + u * 0.75 : 0.010 + 0.014 * H(k, 8)); n++;
+    }
+    // il colpo: una corona d'acqua che esplode dalle due ruote e ricade prima del colpo dopo
+    const da = RT.da, p0 = poseAt(A, locate(A.t, t)), cs = Math.cos(p0.hd), sn = Math.sin(p0.hd), fz = RT.f * forza; if (da < 0.5 && !RT.buio) for (let q = 0; q < 700; q++) {
+      const j = q + RT.k * 811, dietro = q % 3 > 0, ang = H(j, 1) * Math.PI * 2, bruma = q % 5 === 0, vr = (bruma ? 3.2 : 4.2) * H(j, 2), vy = (bruma ? 0.7 : 3.4) * H(j, 3) ** 2.2 * (1.15 - 0.6 * H(j, 2)), fr = 1 - Math.exp(-da * 5), f = (dietro ? -0.72 : 0.72) + Math.cos(ang) * vr * fr * 0.28 - (dietro ? 2.2 : 0.5) * fr * H(j, 4) ** 1.5, r = (p0.lane || 0) + Math.sin(ang) * vr * fr * 0.36, y = Math.max(0.02, 0.05 + vy * da - 4.9 * da * da * (bruma ? 0.2 : 1)), u = da / 0.5;
+      P.setXYZ(n, p0.x + sn * f + cs * r, p0.y + y, p0.z - cs * f + sn * r); S.setXY(n, (bruma ? 0.035 : 1.5 * H(j, 5) ** 2) * (1 - u) ** 1.3 * fz, bruma ? 0.20 + 0.8 * u : 0.014 + 0.030 * H(j, 6) ** 2); n++;
     }
     sz.setDrawRange(0, n); P.needsUpdate = S.needsUpdate = true;
   }
@@ -136,23 +141,25 @@ export class Film extends Scena {
   passo(mat, to) { this.quad.material = mat; this.gl.setRenderTarget(to); this.vero(this.sq, this.oc); }
   // t: istante del giro (ms); scatto(t, u) → [inquadratura, opzioni]; u: 0-1 dentro il mosso. o: { ms: quanto giro passa in un fotogramma, n: esposizioni, lampo, esp, buio, piove, orologio (s) }
   gira(t, scatto, o = {}) {
-    const { gl } = this, n = o.n || 4, dur = (o.ms ?? 33) * 0.55; gl.setRenderTarget(this.acc); gl.setClearColor('#000', 1); gl.clear(); this.pSomma.uniforms.k.value = 1 / n; this.pSomma.uniforms.a.value = this.rt.texture; let R;
+    const { gl } = this, n = o.n || 4, dur = (o.ms ?? 33) * 0.55 * Math.min(1.8, RT.v); o = { ...o, lampo: (o.lampo || 0) + RT.e * 0.34, esp: (o.esp ?? 1.9) * (0.9 - 0.72 * RT.buio) }; gl.setRenderTarget(this.acc); gl.setClearColor('#000', 1); gl.clear(); this.pSomma.uniforms.k.value = 1 / n; this.pSomma.uniforms.a.value = this.rt.texture; let R;
     for (let k = 0; k < n; k++) { this.ora = o.clock || 0; this.prima = k === (n >> 1); const u = n > 1 ? k / (n - 1) - 0.5 : 0; this.punta = [((k * 0.7549 + 0.1) % 1) - 0.5, ((k * 0.5698 + 0.3) % 1) - 0.5]; gl.shadowMap.needsUpdate = !k; const [s, q] = scatto(u); R = this.espone(t + u * dur, s, q, { ...o, clock: (o.clock || 0) + u * 0.018 }); gl.autoClear = false; this.passo(this.pSomma, this.acc); gl.autoClear = true; }
     let src = this.acc.texture; this.liv.forEach(([a], i) => { this.pGiu.uniforms.a.value = src; this.pGiu.uniforms.d.value.set(1 / a.width, 1 / a.height); this.pGiu.uniforms.s.value = i ? 0 : 0.75; this.passo(this.pGiu, a); src = a.texture; });
     for (let i = this.liv.length - 2; i >= 0; i--) { const [a, b] = this.liv[i]; this.pSu.uniforms.a.value = src; this.pSu.uniforms.b.value = a.texture; this.pSu.uniforms.d.value.set(1 / (a.width >> 1), 1 / (a.height >> 1)); this.passo(this.pSu, b); src = b.texture; }
-    const f = this.pFine.uniforms; f.a.value = this.acc.texture; f.b.value = src; f.uT.value = o.clock || 0; f.uE.value = (o.esp ?? 1.9) * (1 + (o.lampo || 0) * 0.9); f.uF.value = (o.lampo || 0) * 0.02; f.uV.value = o.vig ?? 0.6; this.passo(this.pFine, null); return R;
+    const f = this.pFine.uniforms; f.a.value = this.acc.texture; f.b.value = src; f.uT.value = o.clock || 0; f.uE.value = (o.esp ?? 1.9) * (1 + (o.lampo || 0) * 0.6); f.uF.value = (o.lampo || 0) * 0.02; f.uV.value = o.vig ?? 0.6; this.passo(this.pFine, null); return R;
   }
   espone(t, shot, q, o) {
-    const { gl, cam } = this; let R; this.attori[0].P.sguardo = o.sguardo || 0; gl.render = (sc, c) => {                                              // la scena madre muove tutto e poi disegna: qui si aggiungono le luci e si va sulla pellicola
-      for (const a of this.attori) a.lega(); this.attori[0].P.nascondi(!!q?.casco); const m = this.me.root.position, a = o.luna ?? 2.3, h = this.me.root.rotation.y; this.luna.position.set(m.x + Math.sin(a - h) * 24, m.y + 15, m.z + Math.cos(a - h) * 24); this.luna.target.position.copy(m); this.luna.intensity = 2.3 * (o.taglio ?? 1) + (o.lampo || 0) * 10; this.cieloLuce.intensity = 0.75 * (o.cieloK ?? 1) + (o.lampo || 0) * 2;
-      this.sgombra(c); this.volta.position.copy(c.position); c.far = 14000; if (o.macchina) o.macchina(c, this); c.updateProjectionMatrix(); this.uCielo.uLampo.value = (o.lampo || 0) * 0.5; this.uBagnato.uAt.value.set(m.x, m.z); this.uBagnato.uM.value = (o.ms ?? 33) > 10 ? 2 : 0; this.uPiove.uC.value.copy(c.position); this.uPiove.uT.value = o.clock * (o.lento ?? 1); this.uPiove.uF.value = (o.piove ?? 1) * n_(o); this.scene.fog.density = o.nebbia ?? 0.0016;
-      const v = new T.Vector3(); this.fariDi.forEach((f, k) => { f.punto.getWorldPosition(v); const d = new T.Vector3(0, 0, -1).transformDirection(this.me.root.matrixWorld), w = v.clone().sub(c.position).negate().normalize(), da = clamp(d.dot(w)); f.a.material.opacity = da ** 2 * (o.alone ?? 1); f.r.material.opacity = clamp(-d.dot(w)) ** 2; f.stop.intensity = 0.03 + 0.5 * clamp(-d.dot(w)); f.a.scale.setScalar(1.0 + 1.6 * da ** 6); });
+    const { gl, cam } = this; let R; this.attori[0].P.sguardo = o.sguardo || 0; for (const a of this.attori) a.P.cenno = cenno(o.cenno ?? 1); gl.render = (sc, c) => {                                              // la scena madre muove tutto e poi disegna: qui si aggiungono le luci e si va sulla pellicola
+      for (const a of this.attori) a.lega(); this.attori[0].P.nascondi(!!q?.casco); const m = this.me.root.position, a = o.luna ?? 2.3, h = this.me.root.rotation.y; this.luna.position.set(m.x + Math.sin(a - h) * 24, m.y + 15, m.z + Math.cos(a - h) * 24); this.luna.target.position.copy(m); this.luna.intensity = 2.3 * (o.taglio ?? 1) + (o.lampo || 0) * 10; this.cieloLuce.intensity = 0.75 * (o.cieloK ?? 1) + (o.lampo || 0) * 0.7;
+      this.sgombra(c); this.volta.position.copy(c.position); c.far = 14000; if (o.macchina) o.macchina(c, this); c.fov *= (1 - 0.075 * RT.e) * (o.stringi && RT.k % 4 > 1 ? o.stringi : 1); c.rotateZ(Math.sin(RT.da * 46) * 0.011 * RT.e * (RT.k % 2 ? 1 : -1)); c.updateProjectionMatrix(); this.uCielo.uLampo.value = (o.lampo || 0) * 0.5; this.uBagnato.uAt.value.set(m.x, m.z); this.uBagnato.uM.value = (o.ms ?? 33) > 10 ? 2 : 0; this.uPiove.uC.value.copy(c.position); this.uPiove.uT.value = o.clock * (o.lento ?? 1); this.uPiove.uF.value = (o.piove ?? 1) * n_(o); this.scene.fog.density = o.nebbia ?? 0.0016;
+      const v = new T.Vector3(); this.fariDi.forEach((f, k) => { f.punto.getWorldPosition(v); const d = new T.Vector3(0, 0, -1).transformDirection(this.me.root.matrixWorld), w = v.clone().sub(c.position).negate().normalize(), da = clamp(d.dot(w)); f.a.material.opacity = da ** 2 * (o.alone ?? 1) * (0.75 + 0.6 * RT.e) * (1 - RT.buio * 0.6); f.s.intensity = f.s.userData.i * (0.8 + 1.1 * RT.e); f.r.material.opacity = clamp(-d.dot(w)) ** 2; f.stop.intensity = 0.03 + 0.5 * clamp(-d.dot(w)); f.a.scale.setScalar((1.0 + 1.6 * da ** 6) * (1 + 0.45 * RT.e)); });
       const L = o.viso || [0, 1.1, -1.6, 0]; v.set(L[0], L[1], L[2]); this.me.root.localToWorld(v); this.viso.position.copy(v); this.viso.intensity = L[3]; this.gocce.visible = (o.piove ?? 1) > 0 && this.prima;       // i fili di pioggia si posano una volta sola per fotogramma: ripetuti a ogni esposizione sembrano rigati
       this.spruzza(t, o.acqua ?? 1); const J = this.punta || [0, 0]; c.projectionMatrix.elements[8] += J[0] * 2 / this.rt.width; c.projectionMatrix.elements[9] += J[1] * 2 / this.rt.height; c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); gl.setRenderTarget(this.rt); this.vero(sc, c);
     };
     try { R = super.disegna(t, shot, { scala: 0, ventaglio: false, cartelli: false, ...q }); } finally { gl.render = this.vero; } this.scale.root.visible = this.axis.root.visible = false; return R;
   }
 }
+// il casco segna il tempo: giù sul colpo, su piano
+const cenno = k => k * 0.17 * RT.f * Math.min(1, RT.da / 0.05) * Math.exp(-RT.da / 0.16) * (1 - RT.buio);
 const n_ = o => (o.n || 4) * 0.8;
 const world_ = (w, x, z) => { const h = w.dem(x, z); return isNaN(h) || w.base == null ? null : h - w.base; };
 function macchia() { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); for (let i = 0; i <= 12; i++) { const u = i / 12; r.addColorStop(u, `rgba(255,255,255,${((1 - u) ** 3).toFixed(3)})`); } g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c); }

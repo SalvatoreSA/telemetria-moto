@@ -87,7 +87,7 @@ async function pilota(bk, o, vio, C) {
       const cur = () => { const a = wp(B[k + '_Hand']); return base(wp(F[1]).sub(a), wp(F[3]).sub(wp(F[0]))); }, vuole = base(dir(-s * 0.05, -0.42, -1), dir(s, 0.02, 0.12)); q1.copy(vuole).multiply(cur().invert()); const tw = q1.clone(), ax = wp(B[k + '_Hand']).sub(wp(B[k + '_Forearm'])).normalize(), pr = V(tw.x, tw.y, tw.z).dot(ax), an = 2 * Math.atan2(pr, tw.w); attorno(B[k + '_Forearm'], ax, Math.atan2(Math.sin(an), Math.cos(an)) * 0.5); gira(B[k + '_Hand'], q1.copy(vuole).multiply(cur().invert()));
       for (let i = 1; i <= 4; i++) { attorno(B[`${k}_Finger${i}`], X, -0.75); attorno(B[`${k}_Finger${i}1`], X, -1.15); attorno(B[`${k}_Finger${i}2`], X, -0.7); } attorno(B[k + '_Finger0'], X, -0.7);
     }
-    const e = new T.Quaternion().setFromEuler(new T.Euler(-0.02, -look + (this.sguardo || 0), lean * RAD * 0.5, 'ZYX')).multiply(testaQ).premultiply(Qs); B.Head.parent.getWorldQuaternion(q2); B.Head.quaternion.copy(q2.invert().multiply(e)); su(B.Head); occhi.copy(Z.worldToLocal(wp(B.Head))); occhi.y += 0.08; occhi.z -= 0.07; chioma?.posa(B.Head, Qs, q, cm);
+    const e = new T.Quaternion().setFromEuler(new T.Euler(-0.02 - (this.cenno || 0), -look + (this.sguardo || 0), lean * RAD * 0.5, 'ZYX')).multiply(testaQ).premultiply(Qs); B.Head.parent.getWorldQuaternion(q2); B.Head.quaternion.copy(q2.invert().multiply(e)); su(B.Head); occhi.copy(Z.worldToLocal(wp(B.Head))); occhi.y += 0.08; occhi.z -= 0.07; chioma?.posa(B.Head, Qs, q, cm);
   } };
 }
 // la coda di capelli che esce da sotto il casco e va col vento: ciocche sottili, ognuna una curva disegnata dall'orologio (niente simulazione: ogni fotogramma sta in piedi da solo)
