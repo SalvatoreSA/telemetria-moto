@@ -1,5 +1,5 @@
 // Il palco del reel: window.disegna(T) compone il fotogramma a T secondi, come nel video di presentazione. Le scene stanno in fila sulle battute di copione.js.
-import { Film } from './film.js'; import { Cruscotto } from '../cruscotto.js'; import { muraglione, stelvio, fantasma } from '../dati.js'; import { tempi, SCENE, B, batti, ritmo as RT } from './copione.js'; import { clamp, ease, out3, lerp, el } from '../attrezzi.js';
+import { Film } from './film.js'; import { Cruscotto } from '../cruscotto.js'; import { muraglione, stelvio, fantasma, riva } from '../dati.js'; import { loadRoads } from '/js/roads.js'; import { tempi, SCENE, B, batti, ritmo as RT } from './copione.js'; import { clamp, ease, out3, lerp, el } from '../attrezzi.js';
 const Q = new URLSearchParams(location.search), V = Q.get('f') !== 'h', W = V ? 1080 : 1920, H = V ? 1920 : 1080, P = (h, v) => (V ? v : h), NES = +(Q.get('n') || 6), TT = tempi(); window.TT = TT;
 const ui = document.getElementById('ui'), tre = document.getElementById('tre'); document.body.classList.toggle('v', V);
 const mescola = (a, b, k) => a.map((v, i) => lerp(v, b[i], k)), RED = '#b50d18';
@@ -8,7 +8,7 @@ let _s, _m; const ST = () => (_s ||= stelvio()), M = () => (_m ||= muraglione())
 function titolo(root, y, c, righe, bordo = true) {
   const t0 = Object.values(TT.scene).findLast(x => x[0] <= inizio + 1e-6)[0], t = el('tit' + (bordo ? ' bordo' : ''), '', root, `top:${y}px;--c:${c}px`), L = righe.map(([cls, tx, at]) => ({ e: el(cls, tx, t), at })), max = W * P(0.92, 0.93);
   for (const l of L) { const s = document.createElement('span'); s.textContent = l.e.textContent; l.e.textContent = ''; l.e.append(s); s.style.display = 'inline-block'; const k = Math.min(1, max / s.offsetWidth); if (k < 1) l.e.style.fontSize = (parseFloat(getComputedStyle(l.e).fontSize) * k).toFixed(1) + 'px'; l.tetto = W * 0.985 / s.offsetWidth; }
-  return () => { const s = RT.vero - t0; for (const { e, at, tetto } of L) { const u = (s - at) / 0.13; e.style.visibility = u < 0 ? 'hidden' : ''; e.style.transform = `scale(${Math.min(tetto, (1 + 0.24 * (1 - out3(u))) * (1 + 0.05 * RT.e)).toFixed(4)})`; e.style.opacity = clamp(u * 3 + 0.4).toFixed(3); } };
+  const f = () => { const s = RT.vero - t0; for (const { e, at, tetto } of L) { const u = (s - at) / 0.13; e.style.visibility = u < 0 ? 'hidden' : ''; e.style.transform = `scale(${Math.min(tetto, (1 + 0.24 * (1 - out3(u))) * (1 + 0.05 * RT.e)).toFixed(4)})`; e.style.opacity = clamp(u * 3 + 0.4).toFixed(3); } }; f.root = t; return f;
 }
 const nota = (r, tx, y) => el('nota', tx, r, `top:${y}px`);
 const riq = (r, x, y, w, h) => { const e = el('riq', '', r, `left:${x}px;top:${y}px;width:${w}px;height:${h}px`); e.w = w; e.h = h; return e; };
@@ -25,7 +25,74 @@ const DIV = V ? { a: [0, 0, 1080, 800], t: 822, c: 132, b: [0, 1100, 1080, 820] 
 // il telefono vero, inquadrato da vicino nel riquadro b: y = quale parte del cruscotto si vede
 const teleB = (e, k, y) => { e.style.transform = `translate(${(DIV.b[2] - 390 * k) / 2}px,${y}px) scale(${k})`; };
 
+// [pagina, da, a (punto della pagina, px), riga bianca, riga gialla]
+const ALTRO = [['garage', 0, 40, 'Nel garage', 'scadenze e chilometri.'], ['giro-guida', 3165, 3195, 'Il tempo a ogni piega', 'e il bordo della gomma.'], ['home', 680, 730, 'I tuoi giri', 'tutti nel diario.'], ['menu', 425, 440, 'E li esporti', 'in GPX o CSV.']];
+// ------------------------------------------------------------------ riprese vere (riprese.sh): fotogrammi in /scene/reel/<nome>/
+const REEL = await fetch('/scene/reel/reel.json').then(r => (r.ok ? r.json() : {})).catch(() => ({})), foto = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => i.decode().then(() => ok(i), () => ok(i)); i.onerror = () => no(new Error('manca ' + src)); i.src = src; });
+// pezzi: [nome, colpo d'inizio, colpo di fine]. Anche qui si scatta e si rallenta, ma meno che nel 3D: fra due fotogrammi si sfuma
+async function vera(box, id, pezzi) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = box.w; c.height = box.h; box.append(c); el('vig', '', box); const F = {}; for (const [n] of pezzi) F[n] ||= await Promise.all(Array.from({ length: REEL[n] }, (_, i) => foto(`/scene/reel/${n}/${String(i + 1).padStart(4, '0')}.jpg`)));
+  return t => {
+    const v = RT.vero - TT.scene[id][0], [n, a, b] = pezzi.findLast(p => v >= p[1] * B - 1e-3) || pezzi[0], L = F[n], D = (b - a) * B, u = clamp((lerp(v, t, 0.45) - a * B) / D), f = clamp(u * Math.min(L.length - 1, D * 33), 0, L.length - 1), i = Math.floor(f), im = L[i], z = 1.02 + 0.05 * u + 0.075 * RT.e, k = Math.max(box.w / im.width, box.h / im.height) * z, w = im.width * k, h = im.height * k, m = mano(0, 1.4), x = clamp((box.w - w) / 2 + m[0] * box.w, box.w - w, 0), y = clamp((box.h - h) / 2 + m[1] * box.h, box.h - h, 0);
+    g.filter = `contrast(1.1) saturate(.9) brightness(${(0.88 * (1 + 0.62 * RT.e) * (1 - 0.8 * RT.buio)).toFixed(3)})`; g.globalAlpha = 1; g.drawImage(im, x, y, w, h); if (f - i > 0.02 && L[i + 1]) { g.globalAlpha = f - i; g.drawImage(L[i + 1], x, y, w, h); }
+  };
+}
+const VERO = 'Ripresa vera. Lo schermo dell\'app è aggiunto al montaggio, con numeri di prova.', notaV = (r, tx = VERO) => { const n = nota(r, tx, DIV.t + P(226, 248)); n.style.fontSize = P('19px', '21px'); return n; };
+// una pagina vera dell'app (pagine.cjs, tema scuro) nel telefono del riquadro b; su: da che punto a che punto scorre, in pixel della pagina
+async function pagina(box, src, k = V ? 2.3 : 1.95, y = 0) { const e = el('tel', '', box), i = await foto(`/pagine/${src}.png`); i.style.cssText = 'position:absolute;left:0;top:0;width:390px'; e.append(i); e.style.background = '#121316'; teleB(e, k, y); return { e, i, su: q => { i.style.transform = `translateY(${-q.toFixed(1)}px)`; } }; }
+const divisa = r => [riq(r, ...DIV.a), riq(r, ...DIV.b)], SCH = V ? 2.45 : 1.95, cruY = V ? -10 : 10;
+
 const SC = {
+  vero: {
+    async init(r) { const b = V ? null : riq(r, 0, 0, W, 800); if (V) { const [a, c] = divisa(r); this.v = [await vera(a, 'vero', [['strada-q', 0, 4], ['telefono-q', 4, 8]]), await vera(c, 'vero', [['riva1', 0, 4], ['strada-q', 4, 8]])]; } else this.v = [await vera(b, 'vero', [['strada', 0, 4], ['telefono', 4, 8]])]; this.t = titolo(r, DIV.t, DIV.c, [['', 'Fissi il telefono', 0.02], ['oro', 'al manubrio e parti.', 3 * B]], false); notaV(r); },
+    draw(t) { this.v.forEach(f => f(t)); this.t(t); },
+  },
+  calibra: {
+    async init(r) { const [a, b] = divisa(r), g = await riva([2.6, 2.6, 2.6]); this.in = g.inizi[1]; this.v = await vera(a, 'calibra', [['albero', 0, 4]]); const e = el('tel', '', b); this.c = new Cruscotto(e, g.S, { centro: [this.in - 3000, this.in + 4000], zoom: 16 }); await this.c.mappa(); teleB(e, SCH, cruY); this.t = titolo(r, DIV.t, DIV.c, [['', 'Si calibra da sola', 0.02], ['oro', 'nei primi rettilinei.', B]], false); notaV(r); },
+    draw(t) { this.v(t); this.c.disegna(this.in + t * 1000, { scia: 8, dist: 9300, clock: this.in + t * 1000 + 700000 }); this.t(t); },
+  },
+  // la curva ripresa dal vero, il distacco sul cruscotto e quello che si sente negli auricolari
+  distacco: {
+    async init(r) { const [a, b] = divisa(r), m = await M(); this.t0 = 370000 - 4 * B * 1000; this.v = await vera(a, 'distacco', [['casco', 0, 8]]); const e = el('tel', '', b); this.c = new Cruscotto(e, m.oggi, { ghost: fantasma(m.oggi, m.ieri, Math.floor((this.t0 - 14000) / 100)), centro: [this.t0, this.t0 + 9000], zoom: 16 }); await this.c.mappa(); teleB(e, SCH, P(-450, -640)); this.t = titolo(r, DIV.t, DIV.c, [['', 'In verde vedi', 0.02], ['oro', 'di quanto sei avanti.', B]], false); this.t2 = titolo(r, DIV.t, DIV.c, [['', '«Destra 21, a 70 all\'ora.', 4 * B], ['oro', 'Guadagni 3 decimi.»', 6 * B]], false); notaV(r); },
+    draw(t) { this.v(t); this.c.disegna(this.t0 + t * 1000, { clock: this.t0 + t * 1000 }); const due = t >= 4 * B - 1e-3; this.t(t); this.t2(t); this.t.root.style.display = due ? 'none' : ''; },
+  },
+  tre: {
+    async init(r) { const s = await ST(); this.k = await film(pieno(r), { samples: s.a, look: { kind: 'naked', color: RED }, altri: [{ samples: s.b, moto: 'cbr', look: { kind: 'naked', color: '#8a5cff' } }, { samples: s.c, moto: 'cbr', look: { kind: 'naked', color: '#19c39c' } }], fantasmi: ['#8a5cff', '#19c39c'] }); this.t0 = 216200; await this.k.carica(this.t0, this.t0 + 4000); this.t = titolo(r, P(780, 1130), P(126, 160), [['', 'Lo confronti con altri due,', 0.02], ['oro', 'anche di un amico.', 2 * B]]); },
+    draw(t, d, T) { this.k.gira(this.t0 + t * 1000, q => [mescola([Math.PI + 0.5, 0.10, P(2.7, 3.7), 3.6, 36, 0], [Math.PI + 0.1, 0.16, P(2.3, 3.2), 3.2, 36, 0], (t + q * 0.03) / d), { dx: mano(T)[0], dy: P(0.12, 0.22) + mano(T)[1] }], { n: NES, clock: T, lampo: colpo(T, 'tre'), luna: 0.7, viso: [-1.4, 1.5, -2.4, 7], alone: 0.6 }); this.t(t); },
+  },
+  voto: {
+    async init(r) { const [a, b] = divisa(r), d = await fetch('/pagine/giro.json').then(q => q.json()); this.d = d; this.v = await vera(a, 'voto', [['benzina', 0, 4]]); this.n = el('gran', d.voto, a); this.s = el('spiega', `<b>${d.titolo}</b>${d.testo}`, a); this.p = await pagina(b, 'giro-consiglio'); this.t = titolo(r, DIV.t, DIV.c, [['', 'Ogni curva prende un voto', 0.02], ['oro', 'e ti dice perché.', 4 * B]], false); },
+    draw(t) { const due = t >= 4 * B - 1e-3; this.v(t); this.n.style.display = this.s.style.display = due ? '' : 'none'; this.n.parentNode.firstChild.style.visibility = due ? 'hidden' : ''; this.n.style.scale = (1 + 0.12 * RT.e).toFixed(3); this.p.su(lerp(0, this.d.y - 60, ease(clamp((t - B) / (3 * B))))); this.t(t); },
+  },
+  // la storia dell'esercizio come nella pagina del coach: punti, margine d'errore, obiettivo, zona buona. Dati di esempio
+  coach: {
+    async init(r) { const [a, b] = divisa(r); a.classList.add('spento'); this.g = el('', '', a, 'position:absolute;inset:0'); this.p = await pagina(b, 'coach-giro'); this.t = titolo(r, DIV.t, DIV.c, [['', 'Il coach ti dà un esercizio', 0.02], ['oro', 'alla volta.', 2 * B]], false); notaV(r, 'Dati di esempio.'); },
+    draw(t, d) {
+      const pt = [[46, 32, 60], [40, 27, 54], [35, 22, 48], [27, 16, 41], [11, 3, 24]], w = 1080, h = 800, x0 = 130, x1 = 1020, y0 = 120, y1 = 740, X = i => x0 + 70 + (x1 - x0 - 140) * i / 4, Y = v => y1 - (y1 - y0) * v / 66, at = i => i * B * 0.75; let s = `<text x="${x0}" y="78" font-size="40" font-weight="700" fill="#fff">Curve in cui correggi la linea</text><rect x="${x0}" y="${Y(12)}" width="${x1 - x0}" height="${Y(0) - Y(12)}" fill="#2fd08a" opacity=".2"/>`;
+      for (const v of [0, 20, 40, 60]) s += `<path d="M${x0} ${Y(v)}H${x1}" stroke="#2c2f36" stroke-width="3"/><text x="${x0 - 14}" y="${Y(v) + 11}" font-size="32" fill="#9a9da6" text-anchor="end">${v}%</text>`; s += `<path d="M${x0} ${Y(30)}H${x1}" stroke="#2fd08a" stroke-width="5" stroke-dasharray="16 12"/><text x="${x0 + 10}" y="${Y(30) + 40}" font-size="32" font-weight="700" fill="#2fd08a">obiettivo 30%</text>`;
+      pt.forEach(([v], i) => { const k = out3((t - at(i)) / 0.2); if (i && k > 0) { const pv = pt[i - 1][0]; s += `<path d="M${X(i - 1)} ${Y(pv)}L${lerp(X(i - 1), X(i), k)} ${lerp(Y(pv), Y(v), k)}" stroke="#ffc53d" stroke-width="9"/>`; } });
+      pt.forEach(([v, a, b], i) => { if (t < at(i) + (i ? 0.1 : 0)) return; const z = (i === 4 ? 21 : 15) * (1 + 0.3 * RT.e), c = i >= 3 ? '#2fd08a' : '#fff'; s += `<rect x="${X(i) - 9}" y="${Y(b)}" width="18" height="${Y(a) - Y(b)}" fill="#fff" opacity=".16"/><rect x="${X(i) - z}" y="${Y(v) - z}" width="${z * 2}" height="${z * 2}" fill="${c}"/><text x="${X(i) + (i === 4 ? -46 : i === 3 ? -26 : 28)}" y="${Y(v) + (i === 3 ? 66 : i === 4 ? 40 : -24)}" font-size="${i === 4 ? 84 : 52}" font-weight="800" fill="${c}"${i >= 3 ? ' text-anchor="end"' : ''}>${v}%</text>`; });
+      this.g.innerHTML = `<svg width="${w}" height="${h}" font-family="Archivo">${s}</svg>`; this.p.su(1290 + 16 * ease(t / d)); this.t(t);
+    },
+  },
+  strade: {
+    async init(r) { const [a, b] = divisa(r), { list } = await loadRoads(); this.L = list.slice().sort((p, q) => q.lat - p.lat); this.v = await vera(a, 'strade', [['sole', 0, 2], ['riva3', 2, 4], ['sole2', 4, 5], ['riva1', 5, 8]]); b.classList.add('spento'); this.cv = document.createElement('canvas'); this.cv.width = b.w; this.cv.height = b.h; b.append(this.cv); this.b = b; this.n = el('gran conta', '', b); this.t = titolo(r, DIV.t, DIV.c, [['', 'Strade piene di curve', 0.02], ['oro', 'in Italia e in Corsica.', 3 * B]], false); notaV(r, 'Riprese vere. Strade © OpenStreetMap, OpenFreeMap © OpenMapTiles.'); },
+    draw(t, d) { this.v(t); const g = this.cv.getContext('2d'), { w, h } = this.b, n = this.L.length, k = Math.min(n, Math.floor(n * ease(t / (6 * B)) + 1)), hh = h - 50, s = hh / 10.7, kx = Math.cos(42 * Math.PI / 180), x0 = w - 12.2 * kx * s - P(10, 30); g.clearRect(0, 0, w, h); for (let i = 0; i < k; i++) { const q = this.L[i], a = Math.min(1, (Math.floor(n * 1.05 * ease(t / (6 * B))) - i) / 90), z = lerp(13, 4.6, a) * (1 + 0.35 * RT.e); g.fillStyle = a < 1 ? '#ff2a3d' : '#ffc53d'; g.fillRect(x0 + (q.lon - 6.5) * kx * s - z / 2, 25 + (47.2 - q.lat) * s - z / 2, z, z); } this.n.textContent = k.toLocaleString('it-IT', { useGrouping: 'always' }); this.t(t); },
+  },
+  anello: {
+    async init(r) { const [a, b] = divisa(r), d = await fetch('/pagine/anello.json').then(q => q.json()); this.d = d; this.v = await vera(a, 'anello', [['compagno', 0, 2], ['sole', 2, 4]]); this.p = await pagina(b, 'anello'); this.t = titolo(r, DIV.t, DIV.c, [['', 'O ti prepara lei', 0.02], ['oro', 'un giro ad anello.', B]], false); notaV(r, 'Riprese vere.'); },
+    draw(t, d) { this.v(t); this.p.su(lerp(170, 640, ease(clamp((t - 1.8 * B) / (1.2 * B))))); this.t(t); },
+  },
+  // la diretta per chi è a casa
+  link: {
+    async init(r) { const [a, b] = divisa(r), m = await M(); this.t0 = m.oggi[m.oggi.findIndex((p, i) => p.t > 200000 && i % 5 === 0 && p.s > 50 && m.oggi.slice(i, i + 26).every(q => Math.abs(q.l) < 16))]?.t ?? 232000; this.v = await vera(a, 'link', [['notte', 0, 4]]); const e = el('tel', '', b); this.c = new Cruscotto(e, m.oggi, { modo: 'Diretta', segui: true, bar: '<span><i class="dot ok"></i><span id="who">Marta</span></span><span class="num" id="clock">0:00</span><span><span class="pill">Piega</span></span>', acts: '<p class="small fstate" id="st">Aggiornato adesso</p><a class="btn" id="nav">Portami lì</a>', centro: [this.t0 - 6000, this.t0 + 8000], zoom: 16 }); await this.c.mappa(); teleB(e, SCH, cruY); this.t = titolo(r, DIV.t, DIV.c, [['', 'Chi è a casa', 0.02], ['oro', 'ti segue da un link.', B]], false); notaV(r); },
+    draw(t) { this.v(t); this.c.disegna(this.t0 + t * 1000, { scia: 20, clock: this.t0 + t * 1000 }); this.t(t); },
+  },
+  // una funzione ogni due colpi, ognuna con la sua pagina
+  altro: {
+    async init(r) { const [a, b] = divisa(r); this.v = await vera(a, 'altro', [['riva3', 0, 2], ['casco', 2, 4], ['albero', 4, 6], ['sole2', 6, 7], ['riva1', 7, 8]]); this.L = []; for (const [src, y0, y1, bianco, oro] of ALTRO) { const p = await pagina(b, src); this.L.push({ p, y0, y1, t: titolo(r, DIV.t, DIV.c, [['', bianco, this.L.length * 2 * B + 0.02], ['oro', oro, (this.L.length * 2 + 1) * B]], false) }); } notaV(r, 'Riprese vere.'); },
+    draw(t) { this.v(t); const i = Math.min(3, Math.floor((t + 1e-3) / (2 * B))); this.L.forEach((q, k) => { q.p.e.style.display = q.t.root.style.display = k === i ? '' : 'none'; q.t(t); }); const q = this.L[i]; q.p.su(lerp(q.y0, q.y1, ease((t - i * 2 * B) / (2 * B)))); },
+  },
   // addosso: la moto arriva piegata verso la macchina bassa sull'asfalto
   gancio: {
     async init(r) { const s = await ST(); this.k = await film(pieno(r), { samples: s.a, look: { kind: 'naked', color: RED } }); const { cv } = this.k; this.c = cv.find(c => c.lean > 36 && s.a[c.apex].t > 1240000); this.ap = s.a[this.c.apex].t; this.g = Math.round(this.c.lean); await this.k.carica(this.ap - 3000, this.ap + 3000);
@@ -61,9 +128,9 @@ const SC = {
     draw(t, d, T) { this.k.gira(this.ap - 500 + t * 420, q => [mescola([Math.PI + 0.34 * this.d, 0.10, P(2.3, 3.0), 1.9, 28, 0], [Math.PI - 0.06 * this.d, 0.14, P(2.1, 2.75), 1.8, 28, 0], (t + q * 0.03) / d), { dx: this.d * 0.12 + mano(T)[0], dy: P(0.14, 0.22) + mano(T)[1] }], { n: NES, clock: T, lampo: colpo(T, 'sporgi'), luna: 0.5, viso: [this.d * -1.4, 1.7, -2.2, 7], alone: 0.4, ms: 14, taglio: 1.3, macchina: terra(Math.PI - this.d * lerp(0.10, 0.34, t / d), P(lerp(4.0, 3.5, t / d), lerp(3.9, 3.55, t / d)), 0.62, P(0.52, 0.45), P(30, 32), mano(T), -this.d * 0.42, this.d * 0.06) }); this.t(t); },
   },
   gruppo: {
-    async init(r) { const s = await ST(), m = await M(); this.k = await film(riq(r, ...DIV.a), { samples: s.a, look: { kind: 'naked', color: RED }, altri: [{ samples: s.b, look: { kind: 'naked', color: '#2f7fe0' } }, { samples: s.c, look: { kind: 'sport', color: '#f0690a' } }] }); this.t0 = 215500; await this.k.carica(this.t0, this.t0 + 7000);
-      this.cru = await cruGruppo(riq(r, ...DIV.b), m, false); this.t = titolo(r, DIV.t, DIV.c, [['', 'In gruppo vi vedete sulla mappa', 0.02], ['oro', 'e vi parlate.', 3 * B]], false); },
-    draw(t, d, T) { this.k.gira(this.t0 + t * 1000, q => [mescola([Math.PI + 0.62, 0.02, 2.5, 3.2, 34, 0], [Math.PI + 0.14, 0.04, 2.0, 2.8, 34, 0], ease((t + q * 0.03) / d)), { dx: mano(T)[0], dy: 0.05 + mano(T)[1] }], { n: NES, clock: T, lampo: colpo(T, 'gruppo'), luna: 0.7, viso: [1.2, 1.8, -3, 9], alone: 0.45 }); this.cru(t); this.t(t); },
+    async init(r) { const s = await ST(), m = await M(); this.kb = riq(r, ...DIV.a); this.v = await vera(riq(r, ...DIV.a), 'gruppo', [['compagno', 0, 4]]); this.vb = r.lastChild; this.k = await film(this.kb, { samples: s.a, look: { kind: 'naked', color: RED }, altri: [{ samples: s.b, look: { kind: 'naked', color: '#2f7fe0' } }, { samples: s.c, look: { kind: 'sport', color: '#f0690a' } }] }); this.t0 = 215500; await this.k.carica(this.t0, this.t0 + 7000);
+      this.cru = await cruGruppo(riq(r, ...DIV.b), m, false); this.t = titolo(r, DIV.t, DIV.c, [['', 'In gruppo vi vedete sulla mappa', 0.02], ['oro', 'e vi parlate.', 3 * B]], false); notaV(r, 'Prima una ripresa vera, poi un giro simulato.'); },
+    draw(t, d, T) { const uno = t < 4 * B - 1e-3; this.vb.style.display = uno ? '' : 'none'; if (uno) this.v(t); else this.k.gira(this.t0 + t * 1000, q => [mescola([Math.PI + 0.62, 0.02, 2.5, 3.2, 34, 0], [Math.PI + 0.14, 0.04, 2.0, 2.8, 34, 0], ease((t + q * 0.03) / d)), { dx: mano(T)[0], dy: 0.05 + mano(T)[1] }], { n: NES, clock: T, lampo: colpo(T, 'gruppo'), luna: 0.7, viso: [1.2, 1.8, -3, 9], alone: 0.45 }); this.cru(t); this.t(t); },
   },
   // un faro solo, lontano, e l'avviso che arriva agli altri. La caduta non si fa vedere
   caduta: {
