@@ -126,9 +126,11 @@ alla volta (niente registrazione dello schermo, niente scatti). Tutto ciò che p
 Quarantadue secondi nello stile dei reel di storie in 3D: sera, pioggia, un solo colore acceso, titoli stretti bianchi e gialli che entrano sul colpo della cassa, niente voce. Verticale e orizzontale.
 Usa la stessa scena dell'app (strada, posizione, piega e quanto ci si sporge sono quelli del giro simulato): `film.js` cambia luci e superfici, `attori.js` mette moto e pilota dettagliati.
 1. `node scripts/video/reel/gira.mjs prova v replay:0.5 fine:0.8`: fotogrammi di prova in `<lavoro>/reel/prove/`.
-2. `node scripts/video/reel/gira.mjs v` (o `h`, o coi nomi delle scene): quattro processori ci mettono circa un quarto d'ora per formato. Un giro solo alla volta, scrivono sugli stessi file.
+2. `node scripts/video/reel/gira.mjs v` (o `h`, o coi nomi delle scene): quattro processori ci mettono 25-30 minuti per formato (`N=4` gira quattro scene insieme). Una scena non riuscita si riprova da sola una volta. Un giro solo alla volta, scrivono sugli stessi file.
 3. La musica: il brano va in `<lavoro>/reel/brano.wav` (**mai nel repository**: ha i suoi diritti) e `brano.py --bpm 98.25 brano.wav:<secondo>:<colpi> …` lo mette a tempo coi tagli (68 colpi in tutto, anche da più pezzi).
    Poi `scripts/video/reel/monta.sh v`: volume, `fuori/piega-reel-v.mp4` e la copia **senza musica**, per chi vuole mettere un brano da Instagram (che ha le licenze; noi no).
+4. Il ritmo sta in `batti` (`copione.js`): a ogni colpo il tempo della scena scatta e poi rallenta, e con lui luce, fari, camera, acqua, casco e scritte. Dove il brano tace (`VUOTI`) la scena si fa buia; se cambia il brano
+   vanno rimessi `VUOTI` e `FORTI`. Controllo sul video finito: la luce media deve salire di circa un terzo nei primi fotogrammi di ogni colpo.
 - Le scene stanno sulle battute di `copione.js` (97,5 al minuto): se cambia il tempo della musica cambiano anche i tagli. Quella scritta apposta al proprietario non è piaciuta per niente: è stata tolta.
 - **I modelli non sono nel repository**: vanno in `<lavoro>/scene/modelli/`. La moto principale è una CBR600RR 2021 (`cbr.glb`) data dal proprietario: su Sketchfab l'ha
   caricata dragos12_ con licenza CC BY e la scritta «Made by Milestone for "Ride 5"». `moto: 'sport'` in `film.js` rimette la sportiva di prima. Sportiva «SZH2I2 Demo» (ChamberSu1996), naked «Three Cylinder Naked Street Bike» (Jamie Hamel-Smith), pilota
